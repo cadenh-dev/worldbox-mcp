@@ -193,6 +193,7 @@ Verdict: **approve**, **changes** (fix round with the findings in the brief) or 
 - Escalated WPs: Opus decides. A contract change is a separate parent commit to CONTRACTS.md or GAME_API.md, made before the next fix round.
 - Merge: merge commit into the integration branch (no squash), then `make check` on it. Update STATUS.md.
 - Fix rounds: a new `delegate_task` (never a message to the finished child), same builder target or its pre-approved overflow, based on the branch head. Use the skill's `scripts/fix_brief.py`.
+- Gates for a fix round: the parent runs the mechanical check itself (`make check` in the fix worktree, the scope diff, a clean tree; about two minutes) instead of a Kiro unit, then a Sonnet re-review of the fix diff only, at medium effort. First attempts keep the full Kiro then Sonnet pipeline.
 - After 2 failed builder fix rounds, or when a merged WP breaks integration tests or a shared contract: one Sonnet escalation-fixer unit. If that fails, stop and ask the user.
 
 **C# WPs are accepted "build-verified".** Their behavior needs the live game. Add them to the LIVE_TESTS.md queue. They become "live-verified" when a human runs the checks. Phase milestones need live-verified WPs.
