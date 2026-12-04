@@ -124,8 +124,10 @@ def test_synthesize_god_state_prefers_character_sheets_and_portraits(tmp_path: P
     by_id = {god.god_id: god for god in message.root.gods}
     assert set(by_id) == {"ignis", "mira"}
     assert by_id["ignis"].name == "Ignis Prime"
+    assert by_id["ignis"].title == "Architect of Ash"
     assert by_id["ignis"].portrait_urls == {"neutral": "/portraits/ignis/neutral.png"}
     assert by_id["mira"].name == "Mira"
+    assert by_id["mira"].title is None
 
 
 async def test_play_orders_items_and_scales_delay_by_speed(

@@ -375,6 +375,7 @@ async def test_god_state_from_registry_order_and_character_sheet(tmp_path: Path)
     gods = message.root.gods
     assert [god.god_id for god in gods] == ["ignis"]
     assert gods[0].name == "Ignis"
+    assert gods[0].title == "Architect of Ash"
     assert gods[0].color_hex == "#E8572A"
     assert gods[0].mana == 80
     assert gods[0].mana_max == 300
@@ -428,6 +429,7 @@ async def test_god_state_falls_back_to_god_portraits_and_catches_hub_error(
     assert isinstance(plain.root, GodStateMessage)
     fallback = plain.root.gods[0]
     assert fallback.name == "ignis"
+    assert fallback.title is None
     assert fallback.color_hex == FALLBACK_COLOR
 
 

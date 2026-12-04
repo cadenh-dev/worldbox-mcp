@@ -62,6 +62,7 @@ def synthesize_god_state(
                 OverlayGod(
                     god_id=sheet.god_id,
                     name=sheet.name,
+                    title=sheet.title,
                     color_hex=sheet.color_hex,
                     mana=100,
                     mana_max=300,
@@ -81,6 +82,7 @@ def synthesize_god_state(
                 OverlayGod(
                     god_id=god_id,
                     name=god_id.replace("_", " ").title(),
+                    title=None,
                     color_hex=color,
                     mana=100,
                     mana_max=300,

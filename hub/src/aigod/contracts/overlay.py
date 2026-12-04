@@ -47,6 +47,7 @@ class OverlayGod(ContractModel):
 
     god_id: GodId
     name: str = Field(min_length=1)
+    title: str | None = None
     color_hex: ColorHex
     mana: int = Field(ge=0)
     mana_max: int = Field(ge=0)

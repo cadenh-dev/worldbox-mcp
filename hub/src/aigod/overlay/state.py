@@ -63,11 +63,13 @@ async def _one_god(
         _load_assets, data_dir, god_id, identity_portraits
     )
     name = _name(identity, sheet, god_id)
+    title = None if sheet is None else _text(sheet.title)
     color = _color(identity, sheet)
     try:
         return OverlayGod(
             god_id=god_id,
             name=name,
+            title=title,
             color_hex=color,
             mana=await _balance(ledger, god_id),
             mana_max=_mana_max(identity),
