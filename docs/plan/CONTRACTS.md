@@ -91,9 +91,11 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 | Command | Args | Result |
 |---|---|---|
 | `aigod_plot_types_list` *(no world)* | – | `{plot_types:[{id, group}]}` |
-| `aigod_plots_list` | `limit`, `offset` | `{plots:[{id, type_id, author_actor_id, state, progress}], has_more}` |
+| `aigod_plots_list` | `limit`, `offset` | `{plots:[{id, type_id, author_actor_id?, state, progress}], has_more}` |
 | `aigod_plot_start` | `author_actor_id`, `type_id` | `{plot_id}` |
 | `aigod_plot_cancel` | `plot_id` | `{cancelled:true}` |
+
+- `aigod_plots_list` lists what the game's plot manager holds (in practice the active plots; a finished plot can appear for a moment). `state` is `active|finished|cancelled|unknown`. `progress` is a 0..1 share (`getProgress()/getProgressMax()`). `author_actor_id` is the founder id the game keeps (also after the author dies), null when unknown.
 
 ### 2.7 Meta objects and families (g08)
 `MetaType = religion | culture | language | clan | family | subspecies | alliance | army | kingdom | city`.
@@ -407,7 +409,7 @@ powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
 ## 10. Episode folder
 ```
 episodes/<episode_id>/
-  episode.json        {episode_id, scenario_id?, started_wall, ended_wall?, gods:[...], world:{...}, recording:{file?, started_wall?}}
+  episode.json        {episode_id, scenario_id?, started_wall, ended_wall?, gods:[...], world:{...}, recording:{file?, started_wall?}, state:{chronicle_cursor?, ...}}   (state: hub bookkeeping, open keys, default {})
   events.jsonl        Event per line
   decisions.jsonl     ActionRecord per line
   mana.jsonl          ManaEntry per line
