@@ -146,6 +146,10 @@ Rules: `label` and `bubble` need `text`. A marker needs either `actor_id` (follo
 | `aigod_map_grid` | `cell:int=8 (2..32)`, `layer: terrain\|kingdom\|biome` | `{width, height, cell, rows:[str], legend:{<char>: <id>}}` |
 
 Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom ids for `kingdom` (`{"a": "12"}`). One character per cell. Majority value wins inside a cell. At most 62 legend entries (`0-9a-zA-Z`); rarer values map to `?`.
+- `width` and `height` are the map size in tiles. `rows` has `ceil(height/cell)` strings of `ceil(width/cell)` characters. Row 0 is the highest y band (row r starts at y = (R-1-r)·cell); column c covers x = c·cell … c·cell+cell-1. Edge cells may be smaller.
+- `~` is water (ocean tiles) on every layer; `.` is "no value": unclaimed land on `kingdom`, no biome on `biome`. Neither appears in `legend`.
+- On `kingdom`, only living civilized kingdoms count; tiles of wild or neutral kingdoms (ids 0 or below) are `.`.
+- Maps up to a fixed tile count (a named constant, first value 512×512, tuned from the g13 live timing) are scanned in full; larger maps sample each cell (corners and center). The choice depends only on the map size, so output is deterministic.
 
 ### 2.13 Kingdom and city edits (g14)
 | Command | Args | Result |
