@@ -97,12 +97,34 @@ Rules for pages:
 
 ---
 
-## o05-ticker — News ticker (needs-refine)
+## o05-ticker — News ticker
 
-| Phase 3 · implementation · 2 · Antigravity Hydrogen (medium) · depends on o01, h08 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 3 |
+| Role · depth | implementation · 2 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=medium) |
+| Depends on | o01-overlay-server, h08-event-bus |
+| Read | CONTRACTS.md §3.1, §11 (`ticker`, `god_state`, `clear`); this epic's context |
 
-**Objective.** A bottom ticker that scrolls the latest events with importance ≥ 50 (year, short text, god color dot), max 8 items, updated by `ticker` messages from `overlay/ticker.py`.
+**Objective.** A bottom ticker that scrolls the latest events with importance ≥ 50 (year, short text, god color dot), max 8 items, updated by `ticker` messages.
+
+**Write scope**: `hub/src/aigod/overlay/ticker/**` (package: `__init__.py`, `core.py`, `service.py`), `overlay/overlay/components/ticker.js`, `overlay/overlay/components/ticker.css`, `hub/tests/overlay/ticker/**`; for the contract change only: `hub/src/aigod/contracts/overlay.py` (`TickerItem` gains `year: int | None = None` (≥ 0) and `god_id: str | None = None`; nothing else), the regenerated `hub/schemas/TickerItem.json`, `TickerMessage.json`, `OverlayMessage.json` (`uv run python -m aigod.contracts.export_schemas`; no other schema may change) and `hub/tests/fixtures/contracts/valid/TickerItem.json`.
+
+**Spec**
+1. `ticker/core.py`: `TickerState(max_items=8, min_importance=50, max_text=90)`. `add(event) -> bool` keeps events with `importance >= min_importance`, newest first (by `seq`), drops duplicates by `seq`, keeps at most 8. Item text: the event `text` trimmed to 90 characters on a word boundary with `…`. `year` from the event (0 stays 0). `god_id` = `caused_by` when it is a god id (not `"nature"`, not null). `message() -> TickerMessage`.
+2. `ticker/service.py` (`PRIORITY = 21`, after the overlay service (20)): a task that subscribes to the event bus (the same way `aigod.overlay.titles.run_titles` does; skip quietly when `event_bus` or `overlay_sink` is missing) and sends a `ticker` message to `overlay_sink` after each kept event, at most once per second (coalesce bursts; always send the latest state). On a new episode the state starts empty.
+3. `ticker.js` (`export function mount(layer, ws)`, o01's component loader picks it up; do not edit `main.js`, `index.html` or `ws.js`): a bottom band 1920 wide, about 56 px high, above the stage bottom edge and below the caption zone (do not overlap o03 captions). Each item: god color dot (color from the latest `god_state` by `god_id`; neutral grey when absent or unknown), `Y<year>` (omitted when 0 or absent), text. Continuous right-to-left scroll with a CSS animation; the duration grows with content width so the speed is constant (about 120 px/s). A new `ticker` message replaces the list at the next loop start, without a jump. `clear` with `what: all` hides it. Transparent background outside the band. No external requests.
+4. Escape all text (`textContent`, never `innerHTML` with event text).
+
+**Acceptance**
+- `core.py` tests: importance filter, newest-first order, 8-item cap, duplicate `seq`, text trimming, `year` 0, `god_id` rules (god, `nature`, null).
+- Service test with an in-memory bus and a list sink: a burst of 20 events produces at most 2 messages within one second, and the last one holds the latest 8.
+- Contract tests pass with the new optional fields (old messages without them still validate).
+- Manual: `uv run aigod dev fake-hub --replay hub/tests/fixtures/overlay/two_gods.jsonl` shows the ticker scrolling with colored dots (human or browser check; note it in the report).
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/overlay/ticker tests/contracts`; `make check`.
 
 ---
 

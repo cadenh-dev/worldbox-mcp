@@ -43,7 +43,7 @@ Last update: 2026-12-04 15:08 (new orchestrator; Claude Zach limited until 15:30
 | h10-decision-log | 2 | accepted | Mistral Vibe GLM 5.3 (high, low-context) | h03-mcp-server | wp/h10-decision-log-r3 (63fe508) | – | Merged (Sonnet approve after fix round 1 by Codex astra): next_seq reserves, torn tail truncated, pipeline always publishes god_action. make check on ai-god-plan 1166 py, 241 C# |
 | h11-snapshots | 3 | todo | Cursor Grok 4.7 (high) | h05-tools-act, h08-event-bus | – | – |  |
 | h12-stats-reader | 3 | accepted | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | wp/h12-history-tools-r2 (ca98889) | – | Part 1 and part 2 merged (part 2 after fix round 1 on Mistral GLM: StatsReader.count_log, world wars from the log, honest descriptions; Sonnet approve). Follow-ups: close() keeps unlinkable copies; deleted cache_dir is INTERNAL; count_log([]) is BAD_ARGS. Live checks in LIVE_TESTS (ec63c33) |
-| h15-persona-prompts | 2 | running | Antigravity Hydrogen (medium) | h04-tools-observe, h05-tools-act | – | – | 15:05 launched on antigravity_zach Hydrogen (medium), wp/h15-persona-prompts from 03c5ce8, pipelined on built wp/h04-tools-observe (3148b6e; in fix round, public tool names only) |
+| h15-persona-prompts | 2 | review | Antigravity Hydrogen (medium) | h04-tools-observe, h05-tools-act | wp/h15-persona-prompts (cfc63fa) | – | Built on antigravity_zach (21 prompts tests). make check: 2 expected failures in h03 test_server.py:100 (asserts list_prompts() == []); integration fix at merge, plus gods.example.toml persona ids kind_healer/impartial_director -> pack ids. Kiro Gate 1 running |
 
 ## Phase 2
 
@@ -74,7 +74,7 @@ Last update: 2026-12-04 15:08 (new orchestrator; Claude Zach limited until 15:30
 | p07-thumbnails | 2 | needs-refine | Antigravity Hydrogen (medium) | g10, g11, c02 | – | – |  |
 | p08-music-sfx | 3 | needs-refine | Mistral Vibe Mistral Large 4 (high) | p01, h08 | – | – |  |
 | o04-charts | 3 | needs-refine | Antigravity Hydrogen (high) | o01, h12 | – | – |  |
-| o05-ticker | 2 | needs-refine | Antigravity Hydrogen (medium) | o01, h08 | – | – |  |
+| o05-ticker | 2 | running | Antigravity Hydrogen (medium) | o01, h08 | wp/o05-ticker | – | Expanded by Opus (HANDOFF 6): full section in E6; CONTRACTS 11 ticker items gain year? and god_id?. Launched on antigravity_zach Hydrogen (medium), pipelined on Sonnet-approved wp/o01-overlay-server-r2 (62c7b2d); merges after the o01 group |
 
 ## Phase 4
 

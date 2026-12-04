@@ -453,7 +453,7 @@ data/
 | `speak_end` | `cue_id, god_id` |
 | `subtitle` | `text, speaker?, duration_s` |
 | `title_card` | `title, subtitle?, duration_s, style: era\|chapter\|ending` |
-| `ticker` | `items:[{text, importance}]` |
+| `ticker` | `items:[{text, importance, year?, god_id?}]` (newest first, at most 8; `year` 0 or absent = unknown; `god_id` is the event's `caused_by` when it is a god, else absent; pages color the dot from the latest `god_state`) |
 | `chart` | `chart_id, title, series:[{name, color_hex, points:[[year, value]]}], duration_s` |
 | `event` | `event: Event` |
 | `clear` | `what: all\|subtitle\|chart\|title_card` |
