@@ -259,7 +259,11 @@ def _sync_with_world(world: FakeWorld) -> None:
 
 
 def _refusal_reason(world: FakeWorld, actor: Any, plot_type: dict[str, Any]) -> str | None:
-    """The first failed gate, in the order the real checker uses."""
+    """The first failed gate, in the order the real checker names them.
+
+    Same order as `Game/Plots/PlotStartCheck.Reason`: kingdom, role, then the
+    numeric requirements. The fake catalog has no world-law or delegate gates.
+    """
     if actor.kingdom_id is None:
         return "author has no kingdom"
     if not _has_role(world, actor, plot_type["roles"]):
