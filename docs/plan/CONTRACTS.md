@@ -134,6 +134,8 @@ Book **text** is not stored in the game. The hub stores it (l01).
 
 A new `move` cancels a running move or follow.
 
+- Coordinates are tile coordinates (integer = tile center; `aigod_camera_get` returns the same space, so its result can be passed back). A point outside the map (`x` or `y` outside -0.5 .. size-0.5) is `OUT_OF_BOUNDS`.
+
 ### 2.10 UI (g11)
 | Command | Args | Result |
 |---|---|---|
