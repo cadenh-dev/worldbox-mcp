@@ -1456,45 +1456,103 @@ def test_a_load_of_an_older_save_leaves_a_bridge_note_in_place() -> None:
 async def test_a_latent_load_keeps_no_world_rules_until_it_finishes(
     app: Starlette, fake_world: FakeWorld
 ) -> None:
-    """`load_latency_calls` models the async load: no-world rules while it runs."""
+    """`load_latency_calls` models the async load; every command steps it.
+
+    The command that scheduled the load does not count against it, and no
+    command can leave a hub waiting forever: the polling reads settle the
+    load themselves, and the bridge settles every other command, rejections
+    included (retrying GAME_REJECTED is a documented wait pattern).
+    """
     await post(app, "save_world", {"folder": "slow"})
-    fake_world.load_latency_calls = 3
+    fake_world.load_latency_calls = 5
 
     status, loaded = await post(app, "load_world", {"path": "/saves/slow"})
     assert status == 200
     assert loaded["result"]["scheduled"] is True
     assert fake_world.loading is True
     assert fake_world.is_playable is False
+    # The knob is configuration, not a countdown: it stays, and a new load
+    # resets the countdown to it. The scheduling command does not settle.
+    assert fake_world.load_latency_calls == 5
+    assert fake_world.is_pending_load() is True
+    # CONTRACTS.md 2.2: the loaded event is already in the ring, before the
+    # world is playable.
+    loaded_events = [e for e in fake_world.event_ring if e.asset_id == "aigod_world_loaded"]
+    assert len(loaded_events) == 1
 
     # While loading: state reads answer zeros, a tile read is out of bounds.
     _, state = await post(app, "get_world_state")
     assert state["result"]["width"] == 0
     assert state["result"]["population_alive"] == 0
-    assert fake_world.load_latency_calls == 2
+    assert fake_world.is_pending_load() is True
     status, tile = await post(app, "get_tile", {"x": 10, "y": 10})
     assert (status, tile["error"]["code"]) == (400, "OUT_OF_BOUNDS")
-    # pause/resume still work, and are not poll reads.
+    assert fake_world.is_pending_load() is True
+    # aigod_world_time rejects, and the rejection still settles the load.
+    status, rejected = await post(app, "aigod_world_time")
+    assert (status, rejected["error"]["code"]) == (422, "GAME_REJECTED")
+    assert fake_world.is_pending_load() is True
+    # Any other command settles too, not only the polling reads.
     status, paused = await post(app, "pause")
     assert status == 200
     assert paused["result"]["paused"] is True
-    assert fake_world.load_latency_calls == 2
-    # aigod_world_time rejects.
-    status, rejected = await post(app, "aigod_world_time")
-    assert (status, rejected["error"]["code"]) == (422, "GAME_REJECTED")
-    # get_ui_state is the other documented poll, and answers "still loading".
+    assert fake_world.is_pending_load() is True
+    # get_ui_state is the other documented poll; it answers "still loading"
+    # and its settle applies the load (one command of latency was left).
     _, ui = await post(app, "get_ui_state")
     assert ui["result"]["world_loading"] is True
-    assert fake_world.load_latency_calls == 1
-
-    _, state = await post(app, "get_world_state")
-    assert fake_world.load_latency_calls == 0
     assert fake_world.loading is False
     assert fake_world.is_playable is True
+    assert fake_world.is_pending_load() is False
 
     _, ready = await post(app, "get_world_state")
     assert ready["result"]["width"] == 96
+    # Exactly one loaded event: the apply after the countdown adds none.
     loaded_events = [e for e in fake_world.event_ring if e.asset_id == "aigod_world_loaded"]
     assert len(loaded_events) == 1
+
+
+async def test_ping_polling_settles_a_pending_load(app: Starlette, fake_world: FakeWorld) -> None:
+    """A hub that polls aigod_ping until the world loads terminates.
+
+    CONTRACTS.md 2.2 names aigod_ping as the wait command, so ping settles a
+    load in flight; before the fix only the two state reads did, and a hub
+    polling ping waited forever.
+    """
+    await post(app, "save_world", {"folder": "slow"})
+    fake_world.load_latency_calls = 2
+    await post(app, "load_world", {"path": "/saves/slow"})
+    seen = []
+    for _ in range(10):
+        _, ping = await post(app, "aigod_ping")
+        seen.append(ping["result"]["world_loaded"])
+        if ping["result"]["world_loaded"]:
+            break
+    # One ping per step of the latency, plus the one that sees the new world.
+    assert seen == [False, False, True]
+    assert fake_world.is_pending_load() is False
+
+
+async def test_a_latent_load_emits_the_loaded_event_before_playability(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """CONTRACTS.md 2.2: aigod_world_loaded can precede a playable world.
+
+    With latency the event is emitted at schedule time, before the world is
+    playable, and finishing the load adds no second event. With latency 0
+    nothing changes: one event, at the load
+    (test_world_replaced_appears_once_per_load).
+    """
+    await post(app, "save_world", {"folder": "slow"})
+    fake_world.load_latency_calls = 1
+    await post(app, "load_world", {"path": "/saves/slow"})
+    assert fake_world.is_pending_load() is True
+    assert fake_world.is_playable is False
+    assert len([e for e in fake_world.event_ring if e.asset_id == "aigod_world_loaded"]) == 1
+    # The load applies on the next command; still exactly one event.
+    await post(app, "get_world_state")
+    assert fake_world.is_playable is True
+    assert len([e for e in fake_world.event_ring if e.asset_id == "aigod_world_loaded"]) == 1
 
 
 async def test_a_latent_generate_stays_unloaded_until_it_finishes(

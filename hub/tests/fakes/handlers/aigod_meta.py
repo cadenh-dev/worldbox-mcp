@@ -8,6 +8,10 @@ null keys from `aigod_*` results; it does for upstream commands.
 
 `aigod_world_time` rejects with `GAME_REJECTED` / "no world loaded" when no world
 is playable, including a world whose era manager is not ready.
+
+`aigod_ping` is the command CONTRACTS.md 2.2 names for waiting out a world
+load, so it settles a pending load after it has read the state
+(`FakeWorld.settle_pending_load`); the bridge settles every other command.
 """
 
 from __future__ import annotations
@@ -23,15 +27,22 @@ GAME_VERSION = "0.51.2"
 
 
 def aigod_ping(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
-    """Plugin and game versions plus whether a world is loaded. Works with no world."""
+    """Plugin and game versions plus whether a world is loaded. Works with no world.
+
+    CONTRACTS.md 2.2 names this the wait command after `aigod_world_loaded`
+    arrives, so it counts itself against a load in flight like the other
+    polling reads do: it reports the world it saw, then the load moves on.
+    """
     reject_unknown(args, set())
     playable = world.is_playable
-    return {
+    result = {
         "plugin_version": PLUGIN_VERSION,
         "game_version": GAME_VERSION,
         "world_loaded": playable,
         "year": world.year if playable else None,
     }
+    world.settle_pending_load()
+    return result
 
 
 def aigod_world_time(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:

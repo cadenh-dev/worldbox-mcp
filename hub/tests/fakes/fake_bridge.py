@@ -17,6 +17,11 @@ repository's history (`mod/src/WorldBoxBridge/Http/HttpBridge.cs`, 0.6.0):
   `UNKNOWN_COMMAND`.
 - `BridgeRejectionException` maps to a status table whose default is 500.
 
+The async load model: every answered command steps a pending load forward
+(`FakeWorld.settle_after_command`), except the command that scheduled it and
+the polling reads that settle themselves, so a hub that polls any command
+while a load runs can never wait forever.
+
 Three endpoints, as upstream has:
 
 - `GET /health`
@@ -453,9 +458,17 @@ def make_app(
                 command=name,
                 args=args,
             )
+        # Marker for the settle hook after the handler: comparing it with the
+        # world's current progress says whether this command scheduled the
+        # pending load or already settled it.
+        progress = world.pending_load_progress()
         try:
             result = handler(world, args)
         except FakeBridgeError as error:
+            # A rejection is a normal game answer, so it settles a pending load
+            # like any other command: a hub retrying GAME_REJECTED in a loop
+            # while a world loads must make progress (CONTRACTS.md 2.2).
+            world.settle_after_command(progress)
             return _error_response(
                 error.code,
                 error.message,
@@ -466,7 +479,8 @@ def make_app(
             )
         except Exception as error:  # noqa: BLE001 - mirrors upstream GAME_CRASH
             # Argument validation raises FakeBridgeError above, so anything else
-            # here is a handler bug and must look like one, not like a 400.
+            # here is a handler bug and must look like one, not like a 400. The
+            # world may be half-mutated, so a pending load does not settle.
             return _error_response(
                 "GAME_CRASH",
                 f"{type(error).__name__}: {error}",
@@ -485,6 +499,10 @@ def make_app(
                 command=name,
                 args=args,
             )
+        # Every answered command steps a pending load forward, except the one
+        # that scheduled it and handlers that settle themselves (the polling
+        # reads). See `FakeWorld.settle_after_command`.
+        world.settle_after_command(progress)
         payload = result if _is_aigod_command(name) else strip_nulls(result)
         return JSONResponse({"ok": True, "result": payload, "tick": world.tick})
 
