@@ -38,8 +38,19 @@ def config_dir() -> Path:
 
 @pytest.fixture
 def fake_world() -> FakeWorld:
-    """The deterministic fixture world: 4 kingdoms, 8 cities, 40 actors, 1 war."""
+    """The deterministic fixture world: 4 kingdoms, 8 cities, 40 actors, 1 war.
+
+    Chronicle seqs run 1..4. No `aigod_world_loaded` event: this world already
+    existed before the test started. One appears per load or generate.
+    """
     return make_world(seed=1)
+
+
+@pytest.fixture
+def empty_world() -> FakeWorld:
+    """A world with no kingdoms, cities or actors: the state after generate_world."""
+    world = FakeWorld()
+    return world
 
 
 @pytest.fixture

@@ -1,9 +1,13 @@
 """`aigod_ping` and `aigod_world_time` per CONTRACTS.md section 2.1.
 
 Results validate against `aigod.contracts.bridge.PingResult` and
-`WorldTimeResult`; the tests parse them with those models. `aigod_world_time`
-rejects with `GAME_REJECTED` / "no world loaded" when no world is playable,
-including a world whose era manager is not ready.
+`WorldTimeResult`; the tests parse them with those models. Both commands emit
+every result key, with an explicit `null` for "no value" (CONTRACTS.md 1), so
+`aigod_ping` with no world has `"year": null`. The fake bridge does not strip
+null keys from `aigod_*` results; it does for upstream commands.
+
+`aigod_world_time` rejects with `GAME_REJECTED` / "no world loaded" when no world
+is playable, including a world whose era manager is not ready.
 """
 
 from __future__ import annotations
@@ -21,14 +25,13 @@ GAME_VERSION = "0.51.2"
 def aigod_ping(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Plugin and game versions plus whether a world is loaded. Works with no world."""
     reject_unknown(args, set())
-    result: dict[str, Any] = {
+    playable = world.is_playable
+    return {
         "plugin_version": PLUGIN_VERSION,
         "game_version": GAME_VERSION,
-        "world_loaded": world.world_loaded and not world.loading,
+        "world_loaded": playable,
+        "year": world.year if playable else None,
     }
-    if result["world_loaded"]:
-        result["year"] = world.year
-    return result
 
 
 def aigod_world_time(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
