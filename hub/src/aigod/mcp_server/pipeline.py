@@ -130,8 +130,8 @@ class ToolPipeline:
         ledger: ManaLedger | None = _optional(container, "mana_ledger")
         hooks = _optional(container, "pre_action_hooks") or ()
         log: DecisionLog | None = _optional(container, "decision_log")
-        # h10 publishes god_action as part of record(). The event bus also works on its own.
-        bus = _optional(container, "event_bus") if log is None else None
+        # The pipeline publishes god_action; the decision log does not (CONTRACTS 3.2).
+        bus = _optional(container, "event_bus")
         seq = None
         reservation_id = None
         intent = None
