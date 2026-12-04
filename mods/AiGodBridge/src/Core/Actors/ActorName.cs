@@ -17,6 +17,9 @@ public static class ActorName
     {
         if (value == null)
             return null;
+        foreach (var character in value)
+            if (char.IsControl(character))
+                return null;
         var trimmed = value.Trim();
         return CountCharacters(trimmed) is >= MinLength and <= MaxLength ? trimmed : null;
     }

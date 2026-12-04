@@ -114,7 +114,10 @@ public sealed class ActorNameTests
     [InlineData("")]
     [InlineData("   ")]
     [InlineData(" ")]
-    public void BlankNamesAreRejected(string input)
+    [InlineData("Ann\n")]
+    [InlineData("An\0n")]
+    [InlineData("\tAnn")]
+    public void InvalidNamesAreRejected(string input)
     {
         ActorName.Normalize(input).Should().BeNull();
     }

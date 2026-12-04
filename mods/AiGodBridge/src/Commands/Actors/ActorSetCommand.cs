@@ -41,7 +41,7 @@ internal sealed class ActorSetCommand : AiGodCommandBase
 
         var actor = ActorLookup.Require(world, actorId);
         if (name != null)
-            ActorLookup.Rename(actor, name);
+            ActorLookup.Rename(world, actor, name);
         if (favorite.HasValue)
             ActorLookup.SetFavorite(actor, favorite.Value);
 
@@ -60,6 +60,6 @@ internal sealed class ActorSetCommand : AiGodCommandBase
         return ActorName.Normalize(raw)
             ?? throw new ArgError("name",
                 FormattableString.Invariant(
-                    $"must be {ActorName.MinLength} to {ActorName.MaxLength} characters after trimming"));
+                    $"must be {ActorName.MinLength} to {ActorName.MaxLength} characters after trimming and contain no control characters"));
     }
 }
