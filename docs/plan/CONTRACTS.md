@@ -120,6 +120,8 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 
 Book **text** is not stored in the game. The hub stores it (l01).
 
+- The game picks the book type and title on create; `aigod_book_create` returns them. An author whose city has no free book slot is `GAME_REJECTED` ("city N has no free book slot"). `aigod_book_set` names follow the §2.3 rule (1..40 characters after trimming, no control characters).
+
 ### 2.9 Camera (g10)
 | Command | Args | Result |
 |---|---|---|
@@ -131,6 +133,8 @@ Book **text** is not stored in the game. The hub stores it (l01).
 | `aigod_camera_fit_world` | `duration_s=1.0` | `{started:true}` |
 
 A new `move` cancels a running move or follow.
+
+- Coordinates are tile coordinates (integer = tile center; `aigod_camera_get` returns the same space, so its result can be passed back). A point outside the map (`x` or `y` outside -0.5 .. size-0.5) is `OUT_OF_BOUNDS`.
 
 ### 2.10 UI (g11)
 | Command | Args | Result |
@@ -420,6 +424,7 @@ episodes/<episode_id>/
   decisions.jsonl     ActionRecord per line
   mana.jsonl          ManaEntry per line
   cues.jsonl          Cue per line
+  audio/<cue_id>.wav  speech audio (c04); a speech cue's audio is found by this path, Cue.audio_path may be null
   snapshots.json      [Snapshot]
   rules.json          triggers, prophecies, bets, prayers (current state)
   audio/<cue_id>.wav
