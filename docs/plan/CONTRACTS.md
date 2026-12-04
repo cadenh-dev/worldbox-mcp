@@ -288,7 +288,7 @@ Leaves: `event` (matches a new Event; keys are Event fields or `params.*`; the s
 `{prayer_id, kingdom_id, city_id?, need: famine|plague|war|monsters|disaster, severity: 1..5, text, patron_god_id?, created_year, expires_year, state: open|answered|ignored|expired, answered_by?}`.
 
 ### 6.5 Bet
-`{bet_id, proposer, acceptor?, claim_text, condition: Predicate, deadline_year, stake, state: proposed|active|won|lost|void}`.
+`{bet_id, proposer, acceptor?, claim_text, condition: Predicate, deadline_year, stake, state: proposed|active|won|lost|void}`. `state` is from the proposer's side (`won` = the claim came true by the deadline). Both stakes are escrowed (proposer at proposal, acceptor at acceptance); the winner gets `2*stake` (ManaEntry `bet_payout`); an unaccepted bet voids at its deadline and returns the proposer's stake. An event caused by the proposer never settles its own bet. At most 3 open bets per god. `bet_placed` (on acceptance) params: `bet_id, proposer, acceptor, stake, deadline_year, claim_text`; `bet_settled` params: `bet_id, proposer, acceptor?, winner?, outcome: won|lost|void, payout`.
 
 ### 6.6 Scenario (`config/scenarios/<id>.toml`)
 ```toml

@@ -94,14 +94,43 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ---
 
-## r04-bets — Bets between gods (needs-refine)
+## r04-bets — Bets between gods
 
-| Phase 4 · implementation · 2 · Mistral Vibe GLM 5.3 (high) · depends on r01 · contracts §6.5 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 2 |
+| Target | Mistral Vibe · GLM 5.3 (thinking=high) |
+| Depends on | r01-triggers |
+| Read | CONTRACTS.md §3.2, §4.2, §6.1, §6.5, §8; this epic's context; the r02 section (same patterns) |
 
 **Objective.** Gods bet mana on outcomes; the hub holds stakes and settles automatically.
 
-**Scope sketch**: `rules/bets/**`, `tools/rules_bets.py`. Tools `bet_propose(claim_text, condition, deadline_year, stake, to_god?)`, `bet_accept(bet_id)`, `bets()`. Both stakes are escrowed (`bet_stake`). Settlement on condition true (proposer wins) or deadline (acceptor wins). Publishes `bet_placed`, `bet_settled`.
+**Write scope**: `hub/src/aigod/rules/bets/**` (`__init__.py`, `models.py`, `manager.py`, `service.py`), `hub/src/aigod/tools/rules_bets.py`, `hub/tests/rules/test_rules_bets*.py`. Use r01's shared pieces as they are; model the package on `rules/triggers/` (and r02 if merged); do not edit them.
+
+**Spec**
+1. `Bet` exactly as CONTRACTS §6.5 plus internal fields in rules state (`to_god?`, `created_year`, `accepted_seq?`, `winner?`, `payout`). Persist under the rules-state key `bets` (`{"items": {...}, "next_id": int}`), keeping `null` match values (`dump_rule`). Ids `bet_<n>`. `state` is from the proposer's side: `won` = the claim came true.
+2. Tools (group `rules`; roles god and human; the caller must have a mana pool, else `BAD_ARGS` "betting needs a mana pool"):
+   - `bet_propose(claim_text, condition, deadline_year, stake, to_god=None)` (acting, `price_key=None`): `claim_text` 1..200; `condition` a §6.1 Predicate; `stake` 5..100; `deadline_year` in `current_year+1 .. current_year+100` (`rules_engine.current_year()`); `to_god` an enabled god other than the caller, or None (open to any god); condition already true → `BAD_ARGS`; at most 3 bets per god in `proposed` or `active` → `RATE_LIMITED`. The proposer's stake is escrowed at once: `mana_ledger.reserve(god, stake, "bet_propose")` then `commit` (logged as `reserve`; the ledger has no debit with kind `bet_stake` yet). State `proposed`.
+   - `bet_accept(bet_id)` (acting): `NOT_FOUND` for an unknown id; `BAD_ARGS` when the bet is not `proposed`, the caller is the proposer, `to_god` is someone else, or the deadline has passed. The acceptor's equal stake is escrowed the same way; state `active`; publish `bet_placed` (params `bet_id, proposer, acceptor, stake, deadline_year, claim_text`; caused_by the acceptor).
+   - `bets(state=None, limit=20, offset=0)` (all roles, free): all bets are public; newest first; `{bets, total, has_more}`.
+3. `manager.py` registers with `rules_engine` as `bets`:
+   - `on_event(event)`: for `active` bets, skip events `caused_by` the proposer and events at or below `accepted_seq`; condition true → proposer wins.
+   - `on_year(year)`: `active`: condition true (no event) → proposer wins; else `year > deadline_year` → acceptor wins. `proposed` and `year > deadline_year` → `void`, the proposer's stake comes back.
+   - Payout: `mana_ledger.grant(winner, 2*stake, "bet_payout", ref_seq)`; void: `grant(proposer, stake, "bet_payout")`. Grants are capped by the god's max (ledger rule). Save state before paying; each bet settles exactly once, also across restarts.
+   - Publish `bet_settled` (params `bet_id, proposer, acceptor?, winner?, outcome: won|lost|void, payout`).
+   - A predicate `HubError` leaves the bet open; warn once per bet and code, then debug.
+4. `service.py` with `PRIORITY = 57`; port `bet_manager`.
+
+**Acceptance** (each a test; real hub with fake bridge, mana and bus, as in r01's tests)
+- Propose: escrow and validation (text, stake, deadline, to_god, self, 4th open bet, already-true condition, no mana pool, insufficient mana).
+- Accept: escrow, `bet_placed`, refusals (own bet, wrong `to_god`, not proposed, deadline passed, unknown id).
+- Proposer wins on another god's event and on a stat or year leaf; the proposer's own event does not settle it; acceptor wins after the deadline; unaccepted bet voids with the stake back.
+- Restart: open bets reload and settle once; `null` match values survive.
+- `bets` listing, filter, pagination.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/rules`; `make check`.
 
 ---
 
