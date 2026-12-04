@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using AiGodBridge.Core.Chronicle;
 using BepInEx.Logging;
 
@@ -30,20 +31,22 @@ internal static class ChronicleState
 {
     internal static readonly EventRing Ring = new();
     internal static ManualLogSource? Log;
-    private static DateTime _nextWarning;
+    private static long _nextWarningTicks;
 
     private static int _suppressed;
 
     internal static void Report(Exception error)
     {
         var now = DateTime.UtcNow;
-        if (now < _nextWarning)
+        var next = Interlocked.Read(ref _nextWarningTicks);
+        if (now.Ticks < next ||
+            Interlocked.CompareExchange(ref _nextWarningTicks, now.AddMinutes(1).Ticks, next) != next)
         {
-            _suppressed++;
+            Interlocked.Increment(ref _suppressed);
             return;
         }
-        _nextWarning = now.AddMinutes(1);
-        Log?.LogWarning($"Could not record Chronicle event ({_suppressed} warnings suppressed): {error}");
-        _suppressed = 0;
+        var suppressed = Interlocked.Exchange(ref _suppressed, 0);
+        var suffix = suppressed > 0 ? $" ({suppressed} warnings suppressed)" : "";
+        Log?.LogWarning($"Could not record Chronicle event{suffix}: {error}");
     }
 }
