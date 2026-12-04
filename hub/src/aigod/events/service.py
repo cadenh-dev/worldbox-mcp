@@ -1,0 +1,67 @@
+"""Provides `event_bus` and the chronicle poller task."""
+
+from __future__ import annotations
+
+import logging
+import os
+from pathlib import Path
+
+from aigod.contracts.config import HubConfig, ImportanceConfig
+from aigod.contracts.ports import Clock
+from aigod.core.config import load_importance
+from aigod.core.container import ServiceContainer
+from aigod.events.bus import InMemoryEventBus
+from aigod.events.poller import ChroniclePoller
+
+logger = logging.getLogger(__name__)
+
+# After core (0) and the bridge (10). The clock port is not captured here:
+# a later service may replace it, and recording can start after provide().
+PRIORITY = 30
+
+
+def provide(container: ServiceContainer, config: HubConfig) -> None:
+    """Store the bus and register the poller."""
+    episode = container.get("episode")
+    bridge = container.get("bridge_port")
+    clock = container.get("clock")
+    importance = _importance()
+
+    def current_clock() -> Clock:
+        return clock
+
+    bus = InMemoryEventBus(episode, importance, clock_of=current_clock)
+    poller = ChroniclePoller(
+        bridge=bridge,
+        bus=bus,
+        episode=episode,
+        importance=importance,
+        interval_s=config.events.poll_interval_s,
+        clock_of=current_clock,
+    )
+    container.set("event_bus", bus)
+    container.add_task(poller.run)
+
+
+def _importance() -> ImportanceConfig:
+    path = _importance_path()
+    if path is None:
+        logger.warning("importance.toml was not found; scores use the default")
+        return ImportanceConfig(importance={}, attribution={})
+    return load_importance(path)
+
+
+def _importance_path() -> Path | None:
+    candidates: list[Path] = []
+    env = os.environ.get("AIGOD_CONFIG_DIR", "").strip()
+    if env:
+        candidates.append(Path(env) / "importance.toml")
+    cwd = Path.cwd()
+    candidates.append(cwd / "config" / "importance.toml")
+    candidates.append(cwd.parent / "config" / "importance.toml")
+    here = Path(__file__).resolve()
+    candidates.extend(parent / "config" / "importance.toml" for parent in here.parents)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
