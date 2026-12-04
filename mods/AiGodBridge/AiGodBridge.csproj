@@ -1,0 +1,56 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>10</LangVersion>
+    <Nullable>enable</Nullable>
+    <AssemblyName>AiGodBridge</AssemblyName>
+    <RootNamespace>AiGodBridge</RootNamespace>
+    <Version>0.1.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- No default globs: with the test project's bin/ output under tests/, the default
+         item globs would add its Newtonsoft.Json as a candidate reference. -->
+    <EnableDefaultItems>false</EnableDefaultItems>
+    <!-- true = copy the DLL into the game on build. Set false to skip it, e.g. while the
+         game runs and holds the DLL: dotnet build -p:DeployToWorldBox=false -->
+    <DeployToWorldBox Condition="'$(DeployToWorldBox)' == ''">true</DeployToWorldBox>
+    <!-- WorldBox install root. Override with: dotnet build -p:WorldBoxDir=/path/to/worldbox -->
+    <WorldBoxDir Condition="'$(WorldBoxDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\worldbox</WorldBoxDir>
+    <ManagedDir>$(WorldBoxDir)/worldbox_Data/Managed</ManagedDir>
+    <BepInExCore>$(WorldBoxDir)/BepInEx/core</BepInExCore>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <PackageReference Include="BepInEx.AssemblyPublicizer.MSBuild" Version="0.4.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp" HintPath="$(ManagedDir)/Assembly-CSharp.dll" Private="false" Publicize="true" />
+    <Reference Include="UnityEngine" HintPath="$(ManagedDir)/UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(ManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.UI" HintPath="$(ManagedDir)/UnityEngine.UI.dll" Private="false" />
+    <Reference Include="UnityEngine.UIModule" HintPath="$(ManagedDir)/UnityEngine.UIModule.dll" Private="false" />
+    <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(ManagedDir)/UnityEngine.TextRenderingModule.dll" Private="false" />
+    <Reference Include="UnityEngine.ImageConversionModule" HintPath="$(ManagedDir)/UnityEngine.ImageConversionModule.dll" Private="false" />
+    <Reference Include="UnityEngine.IMGUIModule" HintPath="$(ManagedDir)/UnityEngine.IMGUIModule.dll" Private="false" />
+    <Reference Include="Newtonsoft.Json" HintPath="$(ManagedDir)/Newtonsoft.Json.dll" Private="false" />
+    <Reference Include="BepInEx" HintPath="$(BepInExCore)/BepInEx.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(BepInExCore)/0Harmony.dll" Private="false" />
+    <Reference Include="WorldBoxBridge" HintPath="$(WorldBoxDir)/BepInEx/plugins/WorldBoxBridge.dll" Private="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="src/**/*.cs" />
+  </ItemGroup>
+
+  <!-- Copy the built plugin into the game's BepInEx/plugins folder. A plain build deploys;
+       build with -p:DeployToWorldBox=false to skip it. -->
+  <Target Name="DeployToWorldBox" AfterTargets="Build"
+          Condition="Exists('$(WorldBoxDir)/BepInEx/plugins') And '$(DeployToWorldBox)' != 'false'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(WorldBoxDir)/BepInEx/plugins" />
+    <Message Importance="high" Text="Deployed $(TargetFileName) to $(WorldBoxDir)/BepInEx/plugins" />
+  </Target>
+
+</Project>

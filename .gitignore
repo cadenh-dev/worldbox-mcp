@@ -1,2 +1,19 @@
 bin/
 obj/
+
+# runtime output
+episodes/
+data/
+
+# local config and secrets
+config/gods.toml
+.env
+
+# game data copies
+*.s3db
+
+# python
+hub/.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/

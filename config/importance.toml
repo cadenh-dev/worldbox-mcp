@@ -1,0 +1,85 @@
+# Event importance. `[importance]` maps an event type to a score 0..100.
+# Types are WorldLog asset ids (GAME_API.md §3) and hub event types (CONTRACTS.md §3.2).
+# Values not listed here use the default 30.
+
+[importance]
+# WorldLog ids
+king_new = 40
+king_left = 30
+king_fled_capital = 30
+king_fled_city = 30
+king_dead = 30
+king_killed = 70
+favorite_dead = 30
+favorite_killed = 30
+city_new = 25
+log_city_revolted = 60
+diplomacy_war_ended = 30
+diplomacy_war_started = 65
+total_war_started = 80
+alliance_new = 45
+alliance_dissolved = 30
+kingdom_new = 55
+kingdom_destroyed = 90
+kingdom_shattered = 30
+kingdom_fractured = 30
+kingdom_royal_clan_new = 30
+kingdom_royal_clan_changed = 30
+kingdom_royal_clan_dead = 30
+city_destroyed = 70
+worldlog_disaster_tornado = 60
+worldlog_disaster_meteorite = 60
+worldlog_disaster_hellspawn = 60
+worldlog_disaster_earthquake = 60
+worldlog_disaster_greg_abominations = 60
+worldlog_disaster_ice_ones = 60
+worldlog_disaster_sudden_snowman = 60
+worldlog_disaster_garden_surprise = 60
+worldlog_disaster_dragon_from_farlands = 60
+worldlog_disaster_bandits = 60
+worldlog_disaster_alien_invasion = 60
+worldlog_disaster_biomass = 60
+worldlog_disaster_tumor = 60
+worldlog_disaster_heatwave = 60
+worldlog_disaster_evil_mage = 60
+worldlog_disaster_underground_necromancer = 60
+worldlog_disaster_mad_thoughts = 60
+
+# Hub event types (CONTRACTS.md §3.2)
+episode_started = 30
+episode_ended = 30
+world_loaded = 30
+god_action = 30
+god_spoke = 35
+mana_changed = 30
+time_changed = 30
+age_changed = 30
+snapshot_taken = 30
+prophecy_declared = 30
+prophecy_resolved = 75
+trigger_fired = 30
+prayer = 30
+prayer_answered = 30
+bet_placed = 30
+bet_settled = 30
+objective_progress = 30
+audience_message = 30
+audience_vote_result = 30
+champion_named = 30
+human_action = 30
+
+# Power category (CONTRACTS.md §9.3 tier) -> event types it can cause.
+# Values may use a trailing `*` as a glob.
+[attribution]
+disaster = ["worldlog_disaster_*", "city_destroyed", "king_dead", "kingdom_destroyed"]
+spawn_monster = ["king_killed", "favorite_killed", "city_destroyed", "kingdom_destroyed"]
+diplomacy = [
+    "diplomacy_war_started",
+    "diplomacy_war_ended",
+    "alliance_new",
+    "alliance_dissolved",
+    "log_city_revolted",
+    "kingdom_new",
+]
+blessing = ["king_new", "king_dead", "favorite_dead"]
+curse = ["king_new", "king_dead", "favorite_dead"]
