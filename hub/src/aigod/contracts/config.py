@@ -6,7 +6,7 @@ These models parse data. They do not read files.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
@@ -79,11 +79,19 @@ class SnapshotsConfig(ContractModel):
 
 
 class ObsConfig(ContractModel):
-    """`[obs]` in `config/hub.toml`."""
+    """`[obs]` in `config/hub.toml`.
+
+    `scenes` (`[obs.scenes]`, CONTRACTS.md section 9.1) maps a preset name
+    (`main`, `map`, `credits`) to an OBS scene name. An empty map means a
+    caller passes raw OBS scene names.
+    """
 
     enabled: bool
     url: str = Field(min_length=1)
     password_env: str = Field(min_length=1)
+    scenes: dict[Annotated[str, Field(min_length=1)], Annotated[str, Field(min_length=1)]] = Field(
+        default_factory=dict
+    )
 
 
 class TtsConfig(ContractModel):
@@ -95,9 +103,29 @@ class TtsConfig(ContractModel):
 
 
 class ImagesConfig(ContractModel):
-    """`[images]` in `config/hub.toml`."""
+    """`[images]` in `config/hub.toml`.
+
+    `model` applies to `openai_images` only; the empty string means the backend
+    default, so it parses as `None`.
+    """
 
     backend: str = Field(min_length=1)
+    model: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_empty_strings(cls, data: Any) -> Any:
+        """`model = ""` means the backend default here, not a literal empty model."""
+        if isinstance(data, dict) and data.get("model") == "":
+            data = {**data, "model": None}
+        return super().reject_empty_strings(data)
+
+    @field_validator("model", mode="before")
+    @classmethod
+    def empty_model_is_default(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        return value.strip() or None
 
 
 class TimectlConfig(ContractModel):
