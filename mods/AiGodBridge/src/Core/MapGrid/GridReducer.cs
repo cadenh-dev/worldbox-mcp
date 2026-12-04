@@ -45,6 +45,12 @@ public static class GridReducer
     private const string EmptyKey = "\0.";
     private const string WaterKey = "\0~";
 
+    public const int FullScanMaxTiles = 512 * 512;
+
+    public static GridSampleMode ModeForSize(int width, int height) =>
+        (long)width * height <= FullScanMaxTiles ? GridSampleMode.Full : GridSampleMode.CornersAndCenter;
+
+    /// <summary>The reader may add to waterIds before returning a sampled id.</summary>
     public static GridResult Reduce(
         int width,
         int height,

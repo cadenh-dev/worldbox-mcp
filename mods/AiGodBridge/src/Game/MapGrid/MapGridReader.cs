@@ -18,12 +18,52 @@ internal static class MapGridReader
         var width = global::MapBox.width;
         var height = global::MapBox.height;
         var water = new HashSet<string>(StringComparer.Ordinal);
+        global::Kingdom? lastOwner = null;
+        string? lastId = null;
+        string? KingdomId(global::WorldTile tile)
+        {
+            var kingdom = tile.zone?.getKingdomOnZone(OwnCityKingdom) as global::Kingdom;
+            if (ReferenceEquals(kingdom, lastOwner))
+                return lastId;
+            lastOwner = kingdom;
+            lastId = null;
+            if (kingdom != null && !kingdom.wild && !kingdom.isNeutral() && kingdom.isAlive())
+            {
+                var id = kingdom.getID();
+                if (id > 0)
+                    lastId = id.ToString(CultureInfo.InvariantCulture);
+            }
+            return lastId;
+        }
+
+        Func<global::WorldTile, string?> landId = layer switch
+        {
+            "terrain" => tile => tile.main_type?.id ?? tile.Type?.id,
+            "kingdom" => KingdomId,
+            "biome" => BiomeId,
+            _ => throw new ArgError("layer", "must be one of: terrain, kingdom, biome"),
+        };
+        string? IdAt(int x, int y)
+        {
+            var tile = world.GetTile(x, y);
+            if (tile == null)
+                return null;
+            var ground = tile.main_type;
+            if (ground != null && ground.ocean)
+            {
+                water.Add(ground.id);
+                return ground.id;
+            }
+            return landId(tile);
+        }
+
         var reduced = GridReducer.Reduce(
             width,
             height,
             cell,
-            (x, y) => IdAt(world, layer, x, y, water),
-            water);
+            IdAt,
+            water,
+            GridReducer.ModeForSize(width, height));
 
         var rows = new JArray();
         foreach (var row in reduced.Rows)
@@ -44,48 +84,6 @@ internal static class MapGridReader
             ["rows"] = rows,
             ["legend"] = legend,
         };
-    }
-
-    private static string? IdAt(global::MapBox world, string layer, int x, int y, ISet<string> water)
-    {
-        var tile = world.GetTile(x, y);
-        if (tile == null)
-            return null;
-
-        switch (layer)
-        {
-            case "terrain":
-                return TerrainId(tile, water);
-            case "kingdom":
-                return KingdomId(tile);
-            case "biome":
-                return BiomeId(tile);
-            default:
-                throw new ArgError("layer", "must be one of: terrain, kingdom, biome");
-        }
-    }
-
-    private static string? TerrainId(global::WorldTile tile, ISet<string> water)
-    {
-        global::TileTypeBase? ground = tile.main_type != null ? tile.main_type : tile.Type;
-        if (ground == null || string.IsNullOrEmpty(ground.id))
-            return null;
-        if (ground.ocean)
-            water.Add(ground.id);
-        return ground.id;
-    }
-
-    private static string? KingdomId(global::WorldTile tile)
-    {
-        var zone = tile.zone;
-        if (zone == null)
-            return null;
-
-        var owner = zone.getKingdomOnZone(OwnCityKingdom);
-        if (owner == null || !owner.isAlive())
-            return null;
-
-        return owner.getID().ToString(CultureInfo.InvariantCulture);
     }
 
     private static string? BiomeId(global::WorldTile tile)
