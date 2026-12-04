@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import logging
 import os
@@ -57,6 +58,7 @@ class GodRegistry:
         dashboard = _present(env.get(DASHBOARD_TOKEN_ENV))
         self._dashboard: bytes | None = None if dashboard is None else dashboard.encode("utf-8")
         self._human = _human_identity()
+        self._reject_equal_tokens()
 
     def __repr__(self) -> str:
         parts = [
@@ -93,7 +95,10 @@ class GodRegistry:
         of comparisons does not reveal which god matched. Disabled gods do not
         authenticate. The dashboard token matches only when no god token does.
         """
-        presented = token.encode("utf-8")
+        stripped = token.strip()
+        if stripped == "":
+            return None
+        presented = stripped.encode("utf-8")
         found: GodIdentity | None = None
         for god_id in self._order:
             secret = self._secrets.get(god_id)
@@ -136,7 +141,34 @@ class GodRegistry:
             claimed.add(chosen)
             self._identities[god_id] = replace(identity, patron_kingdom_id=chosen)
 
+    def _reject_equal_tokens(self) -> None:
+        """Refuse to start when two sources hold the same token value.
+
+        Compared by digest. The error names the sources (god ids and
+        `dashboard`), never the values.
+        """
+        owners: dict[bytes, list[str]] = {}
+        for god_id in self._order:
+            secret = self._secrets.get(god_id)
+            if secret is not None:
+                owners.setdefault(hashlib.sha256(secret).digest(), []).append(god_id)
+        if self._dashboard is not None:
+            owners.setdefault(hashlib.sha256(self._dashboard).digest(), []).append("dashboard")
+        groups = [names for names in owners.values() if len(names) > 1]
+        if groups:
+            listed = "; ".join(" and ".join(names) for names in groups)
+            raise HubError(
+                HubErrorCode.BAD_ARGS,
+                f"equal bearer tokens would be ambiguous: {listed} share a token value. "
+                "Give each god and the dashboard its own token.",
+            )
+
     def _add(self, entry: GodConfig, env: Mapping[str, str]) -> None:
+        if entry.id == HUMAN_GOD_ID:
+            raise HubError(
+                HubErrorCode.BAD_ARGS,
+                f"god id {HUMAN_GOD_ID!r} is reserved for the dashboard identity",
+            )
         token = _present(env.get(entry.token_env))
         patron = entry.patron_kingdom if isinstance(entry.patron_kingdom, int) else None
         self._order.append(entry.id)
@@ -169,10 +201,11 @@ def _human_identity() -> GodIdentity:
 
 
 def _present(value: str | None) -> str | None:
-    """A token from the environment, or None when the variable is missing or blank."""
-    if value is None or value.strip() == "":
+    """A stripped token from the environment, or None when it is missing or blank."""
+    if value is None:
         return None
-    return value
+    stripped = value.strip()
+    return stripped or None
 
 
 def _same_token(stored: bytes, presented: bytes) -> bool:
