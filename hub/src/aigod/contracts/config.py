@@ -100,6 +100,20 @@ class ImagesConfig(ContractModel):
     backend: str = Field(min_length=1)
 
 
+class TimectlConfig(ContractModel):
+    """`[timectl]` in `config/hub.toml` (h07; DECISIONS D-11).
+
+    `turns` enables round-robin turn-taking over the enabled gods.
+    `turn_timeout_s` is how long a god may hold the turn without acting.
+    `auto_apply_every_s` rate-limits the automatic application of
+    `request_time_change` when no director is enabled.
+    """
+
+    turns: bool = False
+    turn_timeout_s: float = Field(default=60, gt=0, allow_inf_nan=False)
+    auto_apply_every_s: float = Field(default=30, gt=0, allow_inf_nan=False)
+
+
 class HubConfig(ContractModel):
     """`config/hub.toml`."""
 
@@ -111,6 +125,7 @@ class HubConfig(ContractModel):
     obs: ObsConfig
     tts: TtsConfig
     images: ImagesConfig
+    timectl: TimectlConfig = Field(default_factory=TimectlConfig)
 
 
 class ManaPool(ContractModel):
