@@ -203,6 +203,8 @@ class ToolResult:
 
 **From h03 (2026-12-04)**: `price` takes `price_key` and `units` from the pipeline (CONTRACTS §7). Handle `god = "human"` before any registry lookup (`registry.get("human")` raises `NOT_FOUND`).
 
+**From h03 review (2026-12-04)**: `commit` is all-or-nothing; `refund` of an already-committed reservation raises instead of crediting twice. `balance(god)` answers for every role, including observers and `"human"` (whoami and prompts call it).
+
 ## h07-time-control — Time arbitration
 
 | Field | Value |
@@ -224,6 +226,8 @@ class ToolResult:
 ---
 
 **From h03 (2026-12-04)**: the turn gate implements CONTRACTS §7 `TurnGate`; the turn passes in `settled(identity, spec, ok)`, which the pipeline calls once per call.
+
+**From h03 review (2026-12-04)**: the pipeline calls `settled` only for calls that passed `check`; a rejected out-of-turn call never reaches `settled`.
 
 ## h08-event-bus — Events: poll, normalize, attribute, publish
 
@@ -292,6 +296,8 @@ class ToolResult:
 ---
 
 **From h03 (2026-12-04)**: implement CONTRACTS §7 `DecisionLog` including sync `next_seq()`; the pipeline uses it instead of reading `decisions.jsonl`. Resume after a torn last line.
+
+**From h03 review (2026-12-04)**: `seq` is allocated before the call; cancelled calls leave a gap and no record. Readers tolerate gaps.
 
 ## h11-snapshots — Periodic and safety saves
 
