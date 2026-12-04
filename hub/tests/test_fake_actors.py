@@ -363,6 +363,22 @@ async def test_actor_traits_reports_a_duplicate_add_as_game_refused(
     assert fake_world.actor(actor.id).traits == ["strong"]
 
 
+async def test_actor_traits_counts_a_repeated_add_once(
+    bridge: FakeBridgeClient, fake_world: FakeWorld
+) -> None:
+    actor = a_plain_actor(fake_world)
+    actor.traits = []
+
+    result = await bridge.call(
+        "aigod_actor_traits", {"actor_id": actor.id, "add": ["strong", "strong"]}
+    )
+
+    model = ActorTraitsResult.model_validate(result)
+    assert model.added == ["strong"]
+    assert model.rejected == []
+    assert fake_world.actor(actor.id).traits == ["strong"]
+
+
 async def test_actor_traits_refuses_a_mind_trait_for_a_strong_mind(
     bridge: FakeBridgeClient, fake_world: FakeWorld
 ) -> None:

@@ -11,6 +11,7 @@ the original name, favorite flag and traits at the end.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from itertools import islice
 from typing import Any
 
 WP_ID = "g02"
@@ -62,6 +63,7 @@ PLAIN_TRAIT = "quick"
 LIVE_NAME = "AiGod Test"
 # Actor ids start at 1 in a new world. This bound finds a unit in a busy world fast.
 MAX_ACTOR_ID_SCAN = 5000
+MAX_EVENT_PAGES = 10
 
 
 def _validate_catalog(result: Any, rows_key: str, keys: set[str]) -> str | None:
@@ -86,20 +88,39 @@ def _validate_catalog(result: Any, rows_key: str, keys: set[str]) -> str | None:
     return None
 
 
-async def _first_living_actor(bridge: Any) -> tuple[Mapping[str, Any] | None, str]:
-    """Prefer a living kingdom member. Keep the first wild actor as a fallback."""
-    candidates = []
+async def _recent_unit_ids(bridge: Any) -> list[int]:
+    """Unit ids from the event feed, newest event first.
+
+    `aigod_events_since` returns the oldest events first, so this pages on `next_cursor`
+    (at most `MAX_EVENT_PAGES` pages) and reverses what it collected.
+    """
+    ids: list[int] = []
+    cursor = 0
     try:
-        feed = await bridge.call("aigod_events_since", {"cursor": 0, "limit": 1000})
-        candidates = [
-            event["unit_id"]
-            for event in reversed(feed["events"])
-            if isinstance(event.get("unit_id"), int) and event["unit_id"] >= 0
-        ]
+        for _ in range(MAX_EVENT_PAGES):
+            feed = await bridge.call("aigod_events_since", {"cursor": cursor, "limit": 1000})
+            events = feed["events"]
+            ids.extend(
+                event["unit_id"]
+                for event in events
+                if isinstance(event.get("unit_id"), int) and event["unit_id"] >= 0
+            )
+            next_cursor = feed["next_cursor"]
+            if not events or not isinstance(next_cursor, int) or next_cursor <= cursor:
+                break
+            cursor = next_cursor
     except Exception:  # noqa: BLE001 - the chronicle plugin is optional
         pass
+    ids.reverse()
+    return ids
+
+
+async def _first_living_actor(bridge: Any) -> tuple[Mapping[str, Any] | None, str]:
+    """Prefer a living kingdom member. Keep the first wild actor as a fallback."""
+    candidates = await _recent_unit_ids(bridge)
     fallback = None
-    for actor_id in dict.fromkeys([*candidates, *range(1, MAX_ACTOR_ID_SCAN + 1)]):
+    scan = dict.fromkeys([*candidates, *range(1, MAX_ACTOR_ID_SCAN + 1)])
+    for actor_id in islice(scan, MAX_ACTOR_ID_SCAN):
         try:
             detail = await bridge.call("aigod_actor_get", {"actor_id": actor_id})
         except Exception as error:  # noqa: BLE001 - a not-found id is expected

@@ -269,7 +269,11 @@ def aigod_actor_set(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def aigod_actor_traits(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
-    """Adds and removes actor traits in one call. Unknown ids reject the whole call."""
+    """Adds and removes actor traits in one call. Unknown ids reject the whole call.
+
+    A repeated id in a list counts once. The game stuns the unit for about 5 seconds after
+    an accepted change; the fake has no stun to model.
+    """
     reject_unknown(args, {"actor_id", "add", "remove"})
     require_world(world)
     actor = _require_actor(world, req_int(args, "actor_id", minimum=0))
