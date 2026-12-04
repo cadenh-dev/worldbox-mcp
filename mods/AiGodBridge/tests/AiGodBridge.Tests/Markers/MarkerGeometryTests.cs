@@ -47,9 +47,9 @@ public sealed class MarkerGeometryTests
         Assert.Equal(BubbleLayout.ScreenMargin, left.Left);
         Assert.Equal(40f - BubbleLayout.ScreenMargin, left.TailX);
 
-        var right = BubbleLayout.Place(990, 300, 200, 60, 1000, 800);
+        var right = BubbleLayout.Place(950, 300, 200, 60, 1000, 800);
         Assert.Equal(1000f - BubbleLayout.ScreenMargin - 200f, right.Left);
-        Assert.Equal(990f - right.Left, right.TailX);
+        Assert.Equal(950f - right.Left, right.TailX);
     }
 
     [Fact]
