@@ -24,11 +24,12 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
     """Store the bus and register the poller."""
     episode = container.get("episode")
     bridge = container.get("bridge_port")
-    clock = container.get("clock")
     importance = _importance()
 
     def current_clock() -> Clock:
-        return clock
+        # Looked up on each stamp, not captured. Recording may start later,
+        # and another service may replace this port after provide().
+        return container.get("clock")
 
     bus = InMemoryEventBus(episode, importance, clock_of=current_clock)
     poller = ChroniclePoller(
