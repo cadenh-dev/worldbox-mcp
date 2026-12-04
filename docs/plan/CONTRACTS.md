@@ -36,6 +36,9 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 
 `RawEvent = {seq:int, asset_id:str, game_time:float, year:int, special1?, special2?, special3?, unit_id?, kingdom_id?, x?, y?}`.
 `seq` starts at 1 and increases by 1 for every captured message, also across world loads. The buffer holds the last 5000 messages. `dropped` = messages older than the buffer that the caller missed. A new world load adds a synthetic event with `asset_id = "aigod_world_loaded"`.
+- `seq` resets only when the game restarts. The hub keeps its cursor in memory only; after the bridge was unavailable (a possible restart) it reads `aigod_ping` and starts again from `cursor = 0`. A cursor above the newest seq returns no events and `next_cursor = cursor`.
+- `aigod_world_loaded` (one per generate and per load) can arrive a few frames before the world is playable. Consumers wait until `aigod_ping` says `world_loaded = true` (or retry `GAME_REJECTED`) before acting on it.
+- `types: []` matches nothing. To get every type, omit `types`.
 
 ### 2.3 Actors (g02, g03, g04)
 | Command | Args | Result |
