@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
+using BepInEx.Logging;
 using HarmonyLib;
 
 namespace AiGodBridge.Game.CameraWork;
@@ -14,6 +15,7 @@ internal sealed class CameraStartup : IAiGodStartup
         ctx.RootObject.AddComponent<CameraDirector>();
         Patch(ctx, typeof(CameraUpdatePatch));
         Patch(ctx, typeof(CameraInputPatch));
+        CameraInputPatch.WarnIfTargetsChanged(ctx.Log);
     }
 
     private static void Patch(AiGodStartupContext ctx, System.Type patch)
@@ -39,20 +41,32 @@ internal static class CameraUpdatePatch
 [HarmonyPatch]
 internal static class CameraInputPatch
 {
-    private static IEnumerable<MethodBase> TargetMethods()
+    private const int ExpectedTargetCount = 9;
+
+    private static readonly HashSet<string> TargetNames = new()
     {
-        var names = new HashSet<string>
-        {
-            nameof(global::MoveCamera.move),
-            nameof(global::MoveCamera.zoomIn),
-            nameof(global::MoveCamera.zoomOut),
-            nameof(global::MoveCamera.zoomInWheel),
-            nameof(global::MoveCamera.zoomOutWheel),
-            nameof(global::MoveCamera.focusOn),
-            nameof(global::MoveCamera.focusOnAndFollow),
-        };
-        return AccessTools.GetDeclaredMethods(typeof(global::MoveCamera))
-            .Where(method => names.Contains(method.Name));
+        nameof(global::MoveCamera.move),
+        nameof(global::MoveCamera.zoomIn),
+        nameof(global::MoveCamera.zoomOut),
+        nameof(global::MoveCamera.zoomInWheel),
+        nameof(global::MoveCamera.zoomOutWheel),
+        nameof(global::MoveCamera.focusOn),
+        nameof(global::MoveCamera.focusOnAndFollow),
+    };
+
+    private static IEnumerable<MethodBase> TargetMethods() =>
+        AccessTools.GetDeclaredMethods(typeof(global::MoveCamera))
+            .Where(method => TargetNames.Contains(method.Name));
+
+    internal static void WarnIfTargetsChanged(ManualLogSource log)
+    {
+        var targets = TargetMethods().ToArray();
+        if (targets.Length != ExpectedTargetCount)
+            log.LogWarning($"{nameof(CameraInputPatch)} expected {ExpectedTargetCount} targets "
+                + $"but found {targets.Length}");
+
+        foreach (var name in TargetNames.Except(targets.Select(method => method.Name)))
+            log.LogWarning($"{nameof(CameraInputPatch)} could not find MoveCamera.{name}");
     }
 
     private static void Prefix()
