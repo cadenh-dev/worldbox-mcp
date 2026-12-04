@@ -59,6 +59,7 @@ Run with the game closed or a world saved, on a read-only copy of `stats.s3db` (
 | WP | What to confirm |
 |---|---|
 | h12 | After 60+ game years: `history_summary()` and `history_summary(kingdom_id=<a kingdom that fought>)` match the in-game history; `WorldYearly1` `wars_started`, `cities_created`, `cities_destroyed` are per-year flows (not monotonic); world `wars_ended` and `peaces_made` agree with the log; whether `diplomacy_war_started` rows name only the attacker in `kingdom_id`; `history_summary` takes under 2 s on a large log; `stats_series` on a long-lived kingdom's population returns at most 200 points with a plausible interval |
+| p07 | With the game running and a world loaded after an episode: `aigod thumbnail <episode>` writes `images/atlas.png` (whole map, kingdom colors, no UI) and `images/thumbnail.png` (1280x720, highlight scene, two portraits or color discs, readable title); afterwards the UI, map layers and camera are back as they were |
 
 ## Milestones
 
