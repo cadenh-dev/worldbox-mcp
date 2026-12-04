@@ -12,10 +12,11 @@ god commented on is worth more than the same moment without the line.
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
-from aigod.contracts.errors import HubError
+from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Event
 from aigod.stats.reader import StatsReader
 
@@ -24,6 +25,16 @@ SHOCK_BONUS = 20.0
 SHOCK_DROP_THRESHOLD = 0.30
 SPEECH_BONUS = 15.0
 SPEECH_EVENT = "god_spoke"
+BOOKKEEPING_EVENTS = frozenset(
+    {
+        "god_action",
+        "mana_changed",
+        "time_changed",
+        "snapshot_taken",
+        "character_needed",
+        "trigger_fired",
+    }
+)
 NATURE = "nature"
 SCORE_DECIMALS = 2
 POPULATION_META = "Kingdom"
@@ -62,7 +73,7 @@ def score_cluster(
 ) -> ClusterScore:
     """Score one cluster. `population` is the optional h12 drop lookup."""
     gods = cluster_gods(events)
-    importance = sum(event.importance for event in events)
+    importance = sum(event.importance for event in events if event.type not in BOOKKEEPING_EVENTS)
     speech = any(event.type == SPEECH_EVENT for event in events)
     shock = has_shock(events, population)
     score = importance * (1 + GOD_MULTIPLIER * len(gods))
@@ -107,7 +118,12 @@ def reader_population_drop(reader: StatsReader) -> PopulationDrop:
     failed export.
     """
 
+    unavailable = False
+
     def drop(kingdom_id: int, from_year: int, to_year: int) -> float | None:
+        nonlocal unavailable
+        if unavailable:
+            return None
         try:
             points = reader.series(
                 POPULATION_META,
@@ -116,7 +132,8 @@ def reader_population_drop(reader: StatsReader) -> PopulationDrop:
                 from_year=from_year,
                 to_year=to_year,
             )
-        except HubError:
+        except (HubError, sqlite3.Error, OSError) as exc:
+            unavailable = not isinstance(exc, HubError) or exc.code != HubErrorCode.BAD_ARGS
             return None
         if len(points) < 2:
             return None

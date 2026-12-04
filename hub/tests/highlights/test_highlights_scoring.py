@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import sqlite3
 from typing import Any
 
+import pytest
 from highlights_support import make_event
 
 from aigod.contracts.errors import HubError, HubErrorCode
@@ -156,5 +158,19 @@ def test_reader_population_drop_ignores_an_empty_start() -> None:
 
 def test_reader_population_drop_swallows_an_unknown_kingdom() -> None:
     error = HubError(HubErrorCode.BAD_ARGS, "unknown meta kingdom 99")
-    drop = reader_population_drop(FakeReader(error))
+    reader = FakeReader(error)
+    drop = reader_population_drop(reader)
     assert drop(99, 1, 2) is None
+    assert drop(100, 1, 2) is None
+    assert len(reader.calls) == 2
+
+
+@pytest.mark.parametrize(
+    "error", [HubError(HubErrorCode.INTERNAL, "locked"), sqlite3.DatabaseError(), OSError()]
+)
+def test_unreadable_stats_disable_lookup_for_this_build(error: Exception) -> None:
+    reader = FakeReader(error)
+    drop = reader_population_drop(reader)
+    assert drop(7, 1, 2) is None
+    assert drop(8, 3, 4) is None
+    assert len(reader.calls) == 1

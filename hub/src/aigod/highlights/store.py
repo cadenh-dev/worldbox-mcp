@@ -13,6 +13,8 @@ import os
 from collections.abc import Sequence
 from pathlib import Path
 
+from pydantic import ValidationError
+
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Event
 from aigod.contracts.studio import Highlight
@@ -29,7 +31,10 @@ def read_events(episode_path: str | Path) -> list[Event]:
     path = Path(episode_path) / EVENTS_FILE
     if not path.is_file():
         raise HubError(HubErrorCode.NOT_FOUND, f"event log not found: {path}")
-    return list(JsonlReader(path, Event))
+    try:
+        return list(JsonlReader(path, Event))
+    except (ValidationError, ValueError, UnicodeDecodeError) as exc:
+        raise HubError(HubErrorCode.INTERNAL, f"invalid events.jsonl: {exc}") from exc
 
 
 def highlights_payload(highlights: Sequence[Highlight]) -> str:
@@ -45,5 +50,8 @@ def write_highlights(episode_path: str | Path, highlights: Sequence[Highlight]) 
     target = exports / HIGHLIGHTS_FILE
     temporary = exports / TEMPORARY_FILE
     temporary.write_text(highlights_payload(highlights), encoding="utf-8", newline="\n")
-    os.replace(temporary, target)
+    try:
+        os.replace(temporary, target)
+    except PermissionError as exc:
+        raise HubError(HubErrorCode.INTERNAL, f"cannot replace {target}: {exc}") from exc
     return target

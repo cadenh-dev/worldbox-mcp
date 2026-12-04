@@ -145,3 +145,15 @@ def test_cli_missing_episode_returns_1(tmp_path: Path, capsys: pytest.CaptureFix
     exit_code = cli.main(["highlights", "nope", "--config-dir", str(config_dir)])
     assert exit_code == 1
     assert "NOT_FOUND" in capsys.readouterr().err
+
+
+def test_cli_reports_invalid_event_log(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    config_dir = _config(tmp_path, stats_db=tmp_path / "missing.s3db")
+    episode = _episode(tmp_path)
+    (episode.path / "events.jsonl").write_text(
+        "invalid\n" + make_event(2).model_dump_json(), encoding="utf-8"
+    )
+    assert cli.main(["highlights", str(episode.path), "--config-dir", str(config_dir)]) == 1
+    err = capsys.readouterr().err
+    assert "INTERNAL" in err and "invalid events.jsonl" in err
+    assert "Traceback" not in err

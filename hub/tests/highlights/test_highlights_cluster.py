@@ -92,3 +92,8 @@ def test_event_place_needs_both_tiles() -> None:
     event: Event = make_event(2, x=3)
     assert event.y is None
     assert event_place(event) is None
+
+
+def test_diagonal_outside_forty_tiles_splits_clusters() -> None:
+    events = [make_event(1, x=0, y=0), make_event(2, x=29, y=29)]
+    assert len(cluster_events(events)) == 2

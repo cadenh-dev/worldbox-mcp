@@ -32,8 +32,8 @@ def _find(episodes_dir: str, name: str) -> Episode:
 def _stats(config: HubConfig) -> tuple[StatsReader | None, PopulationDrop | None]:
     """A stats reader and its drop lookup, or (None, None) without a database.
 
-    `game.stats_db` may be `"auto"` or a path that does not exist yet (a
-    fresh machine). Highlights still work: they just carry no shock bonus.
+    Config loading resolves `"auto"`. If the resolved path does not exist,
+    highlights are scored without the shock bonus.
     """
     path = Path(config.game.stats_db)
     if not path.is_file():

@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 from highlights_support import make_event, write_events
+from pydantic import ValidationError
 
 from aigod.contracts.common import Role
 from aigod.contracts.config import GodConfig
@@ -150,3 +151,20 @@ def test_every_role_can_ask_for_highlights() -> None:
         config = GodConfig(id="seer", role=role, token_env="H13_TOKEN", persona="watcher")
         identity = GodIdentity(god_id="seer", role=role, patron_kingdom_id=None, config=config)
         assert [spec.name for spec in registry.list_for(identity)] == ["highlights"]
+
+
+def test_highlights_limit() -> None:
+    assert HighlightsArgs().limit == 10
+    with pytest.raises(ValidationError):
+        HighlightsArgs(limit=51)
+
+
+@pytest.mark.parametrize("bad_line", [b"invalid", b"{}", b"\xff"])
+async def test_invalid_event_log_reports_internal(bridge, tmp_path: Path, bad_line: bytes) -> None:
+    episode = _episode(tmp_path)
+    (episode.path / "events.jsonl").write_bytes(
+        bad_line + b"\n" + make_event(2).model_dump_json().encode()
+    )
+    with pytest.raises(HubError, match="invalid events.jsonl") as exc:
+        await highlights(make_ctx(episode, bridge), HighlightsArgs())
+    assert exc.value.code == HubErrorCode.INTERNAL

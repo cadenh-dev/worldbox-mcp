@@ -124,3 +124,15 @@ def test_the_output_is_deterministic_for_any_input_order() -> None:
     backward = [item.model_dump(mode="json") for item in build_highlights(reversed(events))]
     assert forward == backward
     assert [item.model_dump(mode="json") for item in build_highlights(events)] == forward
+
+
+def test_bookkeeping_keeps_god_credit_without_inflating_rank() -> None:
+    actions = [make_event(i, type="god_action", caused_by="seer") for i in range(1, 21)]
+    destruction = make_event(21, type="kingdom_destroyed", year=200, importance=90)
+    change = make_event(22, type="mana_changed", year=200, caused_by="seer")
+    first, second = build_highlights([*actions, destruction, change])
+    assert first.event_seqs == [21, 22]
+    assert first.score == 117
+    assert second.event_seqs == list(range(1, 21))
+    assert second.score == 0
+    assert second.gods == ["seer"]

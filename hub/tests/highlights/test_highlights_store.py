@@ -68,3 +68,25 @@ def test_write_highlights_creates_the_exports_folder(tmp_path: Path) -> None:
     assert target.name == "highlights.json"
     assert target.parent == episode.path / "exports"
     assert [entry.name for entry in target.parent.iterdir()] == ["highlights.json"]
+
+
+def test_existing_export_is_replaced(tmp_path: Path) -> None:
+    target = write_highlights(tmp_path, build_highlights([make_event(1)]))
+    assert target.read_bytes() != b"[]\n"
+    write_highlights(tmp_path, [])
+    assert target.read_bytes() == b"[]\n"
+
+
+def test_replace_permission_error_is_internal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = write_highlights(tmp_path, [])
+
+    def denied(source: Path, destination: Path) -> None:
+        raise PermissionError("locked")
+
+    monkeypatch.setattr("aigod.highlights.store.os.replace", denied)
+    with pytest.raises(HubError) as exc:
+        write_highlights(tmp_path, build_highlights([make_event(1)]))
+    assert exc.value.code == HubErrorCode.INTERNAL
+    assert target.read_bytes() == b"[]\n"
