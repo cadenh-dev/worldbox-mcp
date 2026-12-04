@@ -4,6 +4,10 @@ Wars and alliances live on `FakeWorld.wars` and `FakeWorld.alliances`. A rebelli
 records the plot in `world.ext["diplomacy"]` and returns `new_kingdom_id: null`,
 matching WorldBox 0.51.2: `tryStartPlot` starts the rebellion plot and the new
 kingdom appears only when that plot later finishes.
+
+After an alliance join, the fake leaves duplicate wars active. WorldBox compares
+both sets of participants (even with sides reversed) and ends the newer war
+with the Merged winner. Equal creation times end the first war compared.
 """
 
 from __future__ import annotations
@@ -208,7 +212,7 @@ def _join_alliance_wars(world: FakeWorld, alliance: Alliance, kingdom_id: int) -
                 if not opponents:
                     war.alive = False
                     break
-            if kingdom_id not in allies and (allies is war.attacker_ids or war.type_id != "spite"):
+            if kingdom_id not in allies:
                 allies.append(kingdom_id)
 
 
