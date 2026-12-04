@@ -222,7 +222,8 @@ LOG_MESSAGE_COLUMNS = (
 
 SECONDS_PER_YEAR = 60
 
-# (asset_id, year, offset_s, special1, special2, unit_id, kingdom_id, x, y)
+# (asset_id, year, offset_s, special1, special2, unit_id, kingdom_id, x, y);
+# kingdom_id is None when the row names no kingdom (a nullable column).
 LogRow = tuple[
     str,
     int,
@@ -230,7 +231,7 @@ LogRow = tuple[
     str | None,
     str | None,
     int,
-    int,
+    int | None,
     int | None,
     int | None,
 ]

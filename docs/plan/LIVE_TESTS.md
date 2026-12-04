@@ -46,6 +46,18 @@ Each C# WP adds `hub/livecheck/checks/<wp>.py`. Run `uv run aigod livecheck <wp-
 | g11 | The UI hides and returns; map layers toggle |
 | g12 | A colored sigil, a label and a speech bubble appear over the map and vanish on time |
 | g13 | The ASCII grid matches the map shape |
+| g07 | A plot started for a leader at war shows in the plots window and is cancelled at the end |
+| g08 | Kingdom, city, culture and family facts match the game's windows; the king's family tree looks right |
+| g09 | A new book appears in a library and its renamed title shows in the tooltip |
+| g14 | A kingdom and a city are renamed and recolored on the map and banners, then restored |
+
+## Hub checks against real game data
+
+Run with the game closed or a world saved, on a read-only copy of `stats.s3db` (never edit the real file).
+
+| WP | What to confirm |
+|---|---|
+| h12 | After 60+ game years: `history_summary()` and `history_summary(kingdom_id=<a kingdom that fought>)` match the in-game history; `WorldYearly1` `wars_started`, `cities_created`, `cities_destroyed` are per-year flows (not monotonic); world `wars_ended` and `peaces_made` agree with the log; whether `diplomacy_war_started` rows name only the attacker in `kingdom_id`; `history_summary` takes under 2 s on a large log; `stats_series` on a long-lived kingdom's population returns at most 200 points with a plausible interval |
 
 ## Milestones
 
