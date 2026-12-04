@@ -6,11 +6,8 @@ needs is a property of the action, not of the schema (the contract declares `x`,
 `target_actor_id` optional for the command as a whole), so an argument that belongs to
 another action is `BAD_ARGS`, exactly like the C# command's `Core/Orders/OrderRequest`.
 
-The fake records every accepted order and moves nothing: a tile off the map is
-`OUT_OF_BOUNDS`, and a living actor is `accepted: true`. It cannot model what the game's
-pathfinder refuses (`ai.ExecuteEvent.False`: another island, deep water, blocked ground)
-or when the AI replaces the order, so those two cases belong to the live check. A caller
-therefore sees `accepted: false` with a `reason` only against the real game.
+The fake records accepted orders without moving units. Tests can mark tiles as
+unreachable in world.ext["unreachable_tiles"] to simulate a refused path.
 
 Records live in `world.ext[ORDERS_KEY]`, oldest first, one entry per accepted order with
 every key, and the key is world state (a standing order is part of the world), so it is in
@@ -89,6 +86,8 @@ def aigod_actor_order(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
         # The actor lookup follows the argument checks, as the C# command does.
         _require_actor(world, actor_id)
         require_cell(world, x, y)
+        if (x, y) in world.ext.get("unreachable_tiles", ()):
+            return {"accepted": False, "reason": "no path to the tile"}
     elif action == ATTACK:
         _reject_other(args, action, "x", "y")
         target_id = _req_long(args, "target_actor_id", 0, LONG_MAX)
@@ -159,9 +158,8 @@ SCHEMAS: dict[str, dict[str, Any]] = {
         "properties": {
             "actor_id": {"type": "integer", "minimum": 0, "maximum": LONG_MAX},
             "action": {"type": "string", "enum": list(ACTIONS)},
-            # No range: an off-map tile is OUT_OF_BOUNDS, which a schema cannot express.
-            "x": {"type": "integer"},
-            "y": {"type": "integer"},
+            "x": {"type": "integer", "minimum": TILE_MIN, "maximum": TILE_MAX},
+            "y": {"type": "integer", "minimum": TILE_MIN, "maximum": TILE_MAX},
             "target_actor_id": {"type": "integer", "minimum": 0, "maximum": LONG_MAX},
         },
         "required": ["actor_id", "action"],

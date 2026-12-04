@@ -449,9 +449,22 @@ def test_the_schema_declares_the_contract_arguments() -> None:
     assert set(schema["properties"]) == {"actor_id", "action", "x", "y", "target_actor_id"}
     assert schema["required"] == ["actor_id", "action"]
     assert schema["properties"]["action"]["enum"] == list(aigod_orders.ACTIONS)
-    # An off-map tile must reach the handler: the schema has no range for x and y.
-    assert set(schema["properties"]["x"]) == {"type"}
-    assert set(schema["properties"]["y"]) == {"type"}
+    for key in ("x", "y"):
+        assert schema["properties"][key] == {
+            "type": "integer",
+            "minimum": -(2**31),
+            "maximum": 2**31 - 1,
+        }
+
+
+def test_unreachable_tile_refuses_without_recording(fake_world: FakeWorld) -> None:
+    unit = a_king(fake_world)
+    fake_world.ext["unreachable_tiles"] = {(unit.x, unit.y)}
+    result = aigod_orders.aigod_actor_order(
+        fake_world, {"action": "go_to", "actor_id": unit.id, "x": unit.x, "y": unit.y}
+    )
+    assert result == {"accepted": False, "reason": "no path to the tile"}
+    assert not recorded(fake_world)
 
 
 # The live check module
@@ -481,72 +494,105 @@ async def test_livecheck_stops_without_a_world() -> None:
     assert not aigod_orders.orders(world)
 
 
-@pytest.mark.parametrize(("x", "y"), [(12, 40), (60, 40), (75, 40)])
-def test_the_walk_target_is_twenty_tiles_away_and_on_the_map(x: int, y: int) -> None:
-    target = g04_orders.walk_target(x, y, 96, 96)
-
-    assert abs(target[0] - x) + abs(target[1] - y) == g04_orders.WALK_TILES
-    assert 0 <= target[0] < 96
-    assert g04_orders.WALK_MARGIN <= target[1] < 96
+def test_walk_targets_try_cardinal_directions_before_shorter_walks() -> None:
+    targets = list(g04_orders.walk_targets(30, 30, 60, 60))
+    assert targets[:4] == [(50, 30), (10, 30), (30, 50), (30, 10)]
+    assert targets[4] == (35, 30)
+    assert list(g04_orders.walk_targets(0, 0, 2, 1)) == [(1, 0)]
 
 
-async def test_livecheck_walks_a_unit_and_stops_it(fake_world: FakeWorld) -> None:
-    asked: list[str] = []
-    operations: list[dict[str, Any]] = []
-    king = a_king(fake_world)
+async def test_livecheck_walks_spawned_unit_and_probes_its_death(
+    fake_world: FakeWorld, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spawned = []
+    operations = []
 
+    def identify(_prompt: str) -> str:
+        spawned.append(fake_world.actors[-1])
+        return str(spawned[-1].id)
+
+    async def advance(seconds: int) -> None:
+        assert seconds == 10
+        spawned[0].x += 3
+        spawned[0].y += 4
+
+    def ask(prompt: str) -> bool:
+        if prompt.startswith("Kill only"):
+            assert spawned[0].name in prompt
+            spawned[0].alive = False
+        return True
+
+    monkeypatch.setattr("builtins.input", identify)
+    monkeypatch.setattr(g04_orders, "_sleep", advance)
     async with FakeBridgeClient(make_app(fake_world)) as client:
 
         class RecordingBridge:
-            async def call(self, command: str, args: dict[str, Any] | None = None) -> Any:
-                operations.append({"command": command, "args": args or {}})
-                return await client.call(command, args or {})
-
-        def ask(question: str) -> bool:
-            asked.append(question)
-            return True
+            async def call(self, command, args):
+                if command == COMMAND:
+                    operations.append(args)
+                    if len(operations) == 1:
+                        fake_world.ext["unreachable_tiles"] = {(args["x"], args["y"])}
+                return await client.call(command, args)
 
         steps = await g04_orders.run(RecordingBridge(), ask)
 
-    passed = {name: ok for name, ok, _detail in steps}
-    assert passed[g04_orders.STEP_UNIT] is True
-    assert passed[g04_orders.STEP_WALK] is True
-    assert passed[g04_orders.STEP_WALKED] is True
-    assert passed[g04_orders.STEP_STOP] is True
-    assert passed[g04_orders.STEP_OFF_MAP] is True
-    assert passed[g04_orders.STEP_UNKNOWN_TARGET] is True
-    assert passed[g04_orders.STEP_SELF] is True
-    # The fake cannot kill a unit, so the dead-actor probe reports what it saw.
-    assert g04_orders.STEP_DEAD_TARGET in passed
+    assert all(ok for _, ok, _ in steps), steps
+    details = {step: note for step, _, note in steps}
+    assert "5.0 tiles" in details[g04_orders.STEP_WALKED]
+    assert g04_orders.STEP_DEAD_TARGET in details
+    assert operations[0]["action"] == operations[1]["action"] == "go_to"
+    assert operations[0] != operations[1]
+    assert all(order["actor_id"] == spawned[0].id for order in operations[:-1])
+    assert operations[-1] == {
+        "action": "attack",
+        "actor_id": spawned[1].id,
+        "target_actor_id": spawned[0].id,
+    }
 
-    orders_sent = [entry for entry in operations if entry["command"] == COMMAND]
-    first = orders_sent[0]["args"]
-    assert first["action"] == "go_to"
-    assert first["actor_id"] == king.id
-    assert abs(first["x"] - king.x) + abs(first["y"] - king.y) == g04_orders.WALK_TILES
-    assert any(entry["args"].get("action") == "stop" for entry in orders_sent)
-    assert asked  # the human confirmed the walk, the stop and the kill
 
-    # The orders are what the fake recorded: nothing was simulated.
-    actions = [record["action"] for record in aigod_orders.orders(fake_world)]
-    assert actions[:2] == ["go_to", "stop"]
+@pytest.mark.parametrize("failure", ["spawn", "duplicate", "wrong_id", "dimensions"])
+async def test_livecheck_fails_safely_before_orders(
+    fake_world: FakeWorld, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    king = a_king(fake_world)
+    monkeypatch.setattr("builtins.input", lambda _: str(king.id))
+    calls = []
+    async with FakeBridgeClient(make_app(fake_world)) as client:
+
+        class FaultyBridge:
+            async def call(self, command, args):
+                calls.append(command)
+                if command == "spawn":
+                    if failure == "spawn":
+                        raise ValueError("refused")
+                    if failure == "duplicate":
+                        return {"names": [king.name]}
+                if command == "get_world_state" and failure == "dimensions":
+                    return {"height": 0}
+                return await client.call(command, args)
+
+        steps = await g04_orders.run(FaultyBridge(), lambda _: pytest.fail("unsafe prompt"))
+
+    assert COMMAND not in calls
+    if failure == "dimensions":
+        assert "spawn" not in calls
+        assert "cannot read map size" in steps[0][2]
+    else:
+        assert all(not ok and "skipped" in note for _, ok, note in steps[1:])
 
 
 async def test_livecheck_reports_a_refused_order(fake_world: FakeWorld) -> None:
-    """A game that answers accepted false fails the walk step instead of hiding it."""
-
+    unit = a_king(fake_world)
+    fake_world.ext["unreachable_tiles"] = set(
+        g04_orders.walk_targets(unit.x, unit.y, fake_world.width, fake_world.height)
+    )
     async with FakeBridgeClient(make_app(fake_world)) as client:
-
-        class RefusingBridge:
-            async def call(self, command: str, args: dict[str, Any] | None = None) -> Any:
-                if command == COMMAND and (args or {}).get("action") == "go_to":
-                    return {"accepted": False, "reason": "no path to the tile"}
-                return await client.call(command, args or {})
-
-        steps = await g04_orders.run(RefusingBridge(), lambda _question: True)
-
-    details = {name: (ok, detail) for name, ok, detail in steps}
-    assert details[g04_orders.STEP_WALK][0] is False
-    assert "no path to the tile" in details[g04_orders.STEP_WALK][1]
-    # A refused walk is never confirmed, so the human is not asked to watch it.
-    assert g04_orders.STEP_WALKED not in details
+        detail = await client.call("aigod_actor_get", {"actor_id": unit.id})
+        steps = await g04_orders._walk(
+            client,
+            lambda _: pytest.fail("unexpected prompt"),
+            detail,
+            fake_world.width,
+            fake_world.height,
+        )
+    assert steps == [(g04_orders.STEP_WALK, False, "refused: no path to the tile")]

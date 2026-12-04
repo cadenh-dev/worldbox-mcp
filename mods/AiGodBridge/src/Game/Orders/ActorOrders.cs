@@ -16,6 +16,8 @@ internal static class ActorOrders
     /// </summary>
     public static MoveAnswer GoTo(global::Actor actor, global::WorldTile tile)
     {
+        actor.stopSleeping();
+        Stop(actor);
         switch (actor.goTo(tile))
         {
             case global::ai.ExecuteEvent.True:
@@ -27,9 +29,12 @@ internal static class ActorOrders
         }
     }
 
-    /// <summary><c>Actor.setAttackTarget(BaseSimObject)</c> (GAME_API.md section 5).</summary>
-    public static void Attack(global::Actor actor, global::Actor target) =>
-        actor.setAttackTarget(target);
+    public static void Attack(global::Actor actor, global::Actor target)
+    {
+        actor.cancelAllBeh();
+        actor.addAggro(target);
+        actor.startFightingWith(target);
+    }
 
     /// <summary>
     /// Cancel the current task and the movement. <c>Actor.cancelAllBeh()</c> is the game's own
