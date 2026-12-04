@@ -1,10 +1,12 @@
 """Which roles may call which tool groups.
 
 The sets match CONTRACTS.md section 8.2. A tool that sets `roles` uses that
-set instead of the group. `time` follows DECISIONS D-11: the group covers
-`pause`, `resume`, and `set_speed` (director and human). `request_time_change`
-sets its own roles. `rules` covers the acting tools (god). List tools in that
-group set `roles` to every role.
+set instead of the group; an empty set denies every role, and `None` means
+use the group table. `time` follows DECISIONS D-11: the group covers `pause`,
+`resume`, and `set_speed` (director and human). `request_time_change` sets its
+own roles (god, narrator, observer). `rules` covers the acting tools (god and
+human). List tools in that group set `roles` to every role. The human role
+appears in every row of the table, so it holds every group.
 """
 
 from __future__ import annotations
@@ -70,8 +72,10 @@ ROLE_GROUPS: dict[Role, frozenset[str]] = {
             "history",
             "speech",
             "memory",
+            "rules",
             "camera",
             "snapshots",
+            "lore",
         }
     ),
 }

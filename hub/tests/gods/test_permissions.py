@@ -11,6 +11,7 @@ from aigod.gods.permissions import ROLE_GROUPS, can_use
 
 # Roles for each group when the tool does not set `roles`.
 # `time` is D-11 (pause, resume, set_speed). `rules` is the acting tools.
+# The human role is in every row (CONTRACTS 8.2).
 GROUP_ROLES: dict[str, frozenset[Role]] = {
     "observe": frozenset(Role),
     "act": frozenset({Role.god, Role.human}),
@@ -20,10 +21,10 @@ GROUP_ROLES: dict[str, frozenset[Role]] = {
     "history": frozenset(Role),
     "speech": frozenset({Role.god, Role.narrator, Role.director, Role.human}),
     "memory": frozenset(Role),
-    "rules": frozenset({Role.god}),
+    "rules": frozenset({Role.god, Role.human}),
     "camera": frozenset({Role.director, Role.human}),
     "snapshots": frozenset({Role.director, Role.human}),
-    "lore": frozenset({Role.god, Role.narrator}),
+    "lore": frozenset({Role.god, Role.narrator, Role.human}),
 }
 
 TIME_REQUEST_ROLES = frozenset({Role.god, Role.narrator, Role.observer})
@@ -88,3 +89,8 @@ def test_empty_role_set_denies_everyone() -> None:
 def test_unknown_group_is_denied() -> None:
     spec = _Spec(group="nope", roles=None)
     assert all(can_use(role, spec) is False for role in Role)
+
+
+def test_human_holds_every_group() -> None:
+    assert ROLE_GROUPS[Role.human] == frozenset(GROUP_ROLES)
+    assert all(Role.human in roles for roles in GROUP_ROLES.values())
