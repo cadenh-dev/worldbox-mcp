@@ -79,11 +79,19 @@ class SnapshotsConfig(ContractModel):
 
 
 class ObsConfig(ContractModel):
-    """`[obs]` in `config/hub.toml`."""
+    """`[obs]` in `config/hub.toml`.
+
+    `scenes` (`[obs.scenes]`, CONTRACTS.md section 9.1) maps a preset name
+    (`main`, `map`, `credits`) to an OBS scene name. An empty map means a
+    caller passes raw OBS scene names.
+    """
 
     enabled: bool
     url: str = Field(min_length=1)
     password_env: str = Field(min_length=1)
+    scenes: dict[Annotated[str, Field(min_length=1)], Annotated[str, Field(min_length=1)]] = Field(
+        default_factory=dict
+    )
 
 
 class TtsConfig(ContractModel):

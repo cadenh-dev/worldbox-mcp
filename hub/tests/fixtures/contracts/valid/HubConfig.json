@@ -24,7 +24,8 @@
   "obs": {
     "enabled": true,
     "url": "value",
-    "password_env": "value"
+    "password_env": "value",
+    "scenes": {}
   },
   "tts": {
     "engine": "value",
