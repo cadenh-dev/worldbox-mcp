@@ -27,7 +27,7 @@ internal sealed class ActorTraitsCommand : AiGodCommandBase
         "Adds and/or removes actor traits. Every id is validated first: one unknown id rejects "
         + "the whole call and nothing changes. Removals run before additions, and an add strips "
         + "the traits the game lists as opposites. Returns the traits the actor has after the "
-        + "call, the traits gained and lost, and the ids the game refused.";
+        + "call, the traits gained and lost, and the ids the game refused. The game editor hides traits for some species.";
 
     public override CommandCategory Category => CommandCategory.Action;
 
@@ -56,20 +56,26 @@ internal sealed class ActorTraitsCommand : AiGodCommandBase
         var plan = TraitPlan.Build(
             before, add, remove, TraitRulesReader.Lookup, TraitRulesReader.HasStrongMind(actor));
 
-        var refused = new List<string>();
-        foreach (var operation in plan.Operations)
-        {
-            if (operation.Op == TraitPlan.RemoveOperation)
-            {
-                // removeTrait is void: a trait the plan saw is gone afterwards either way.
-                actor.removeTrait(operation.Id);
-                continue;
-            }
+        var removals = plan.Remove;
+        foreach (var id in removals)
+            actor.removeTrait(id);
 
-            // pRemoveOpposites: true, matching the trait editor.
-            if (!actor.addTrait(operation.Id, true))
-                refused.Add(operation.Id);
+        var changed = removals.Count > 0;
+        var refused = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var id in add)
+        {
+            if (!seen.Add(id))
+                continue;
+            if (actor.addTrait(id, true))
+                changed = true;
+            else
+                refused.Add(id);
         }
+
+        // The game helper stuns the actor and calls updateStats().
+        if (changed)
+            actor.makeStunnedFromUI();
 
         return TraitChangeResult.Build(before, ActorMapper.TraitIds(actor), refused).ToJson();
     }
