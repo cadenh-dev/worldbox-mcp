@@ -5,7 +5,7 @@
 The hub is one Python process (`uv run aigod serve`). Read ARCHITECTURE.md §3–§5 for its packages, the tool call pipeline and the event flow.
 
 **Drop-in wiring (defined by h01 and h03, used by everyone):**
-- **Services.** A package that provides a service has a module `aigod/<pkg>/service.py` with `PRIORITY: int` (lower runs first) and `def provide(container: ServiceContainer, config: HubConfig) -> None`. The composition root (`aigod/core/app.py`, h01) imports every `aigod.*.service` module and calls `provide` in priority order. Port names are the Protocol names from CONTRACTS.md §7 in snake case (`bridge_port`, `event_bus`, `mana_ledger`, …). Background tasks: `provide` may call `container.add_task(coro_factory)`; the app starts them on serve.
+- **Services.** A package that provides a service has a module `aigod/<pkg>/service.py` with `PRIORITY: int` (lower runs first) and `def provide(container: ServiceContainer, config: HubConfig) -> None`. The composition root (`aigod/core/app.py`, h01) imports every `aigod.*.service` module and calls `provide` in priority order. Port names are the Protocol names from CONTRACTS.md §7 in snake case (`bridge_port`, `event_bus`, `mana_ledger`, …). Background tasks: `provide` may call `container.add_task(coro_factory)`; the app starts them on serve. `container.config_dir: Path | None` is the config directory the CLI resolved (`--config-dir`, `AIGOD_CONFIG_DIR`, ...); services read other config files (`gods.toml`, `balance.toml`, ...) from it. `None` only in tests that build the app without the CLI.
 - **Tools.** A tool group is a module `aigod/tools/<group>.py` with `def register(registry: ToolRegistry) -> None` (h03 defines `ToolRegistry` and `ToolSpec`).
 - **CLI.** A subcommand is a module `aigod/core/commands/<name>.py` with `def register(subparsers)` (f01).
 
@@ -17,7 +17,7 @@ class ToolSpec:
     group: str                      # observe, act, time, mana, events, history, speech, memory, rules, camera, snapshots, lore
     description: str                # shown to models; 1–3 sentences; say what it costs
     params: type[BaseModel]         # pydantic args model; acting tools include `intent: str | None`
-    roles: frozenset[Role]
+    roles: frozenset[Role] | None   # None: use the CONTRACTS §8.2 group table (h02 can_use); a set overrides it; an empty set is rejected at registration
     acting: bool                    # True: goes through mana, snapshot hook, decision log
     price_key: str | None           # balance.toml key, or "power" to price by power_id
     handler: Callable[[ToolContext, BaseModel], Awaitable[ToolResult]]
@@ -84,7 +84,7 @@ class ToolResult:
 **Spec**
 1. `GodIdentity` (frozen): `god_id`, `role`, `patron_kingdom_id: int | None`, `config: GodConfig`.
 2. `GodRegistry`: loads `GodsFile`; token per god from `token_env`; a god whose env var is missing is **disabled** (warning; it cannot authenticate). Lookup `by_token(token)` uses `hmac.compare_digest` against every token. Dashboard token from `AIGOD_DASHBOARD_TOKEN` maps to a synthetic `human` identity `god_id="human"`.
-3. `resolve_patrons(bridge)`: for `patron_kingdom = "auto"`, assign the largest kingdom (by population from `list_kingdoms`) not already claimed, in gods.toml order. Store on identities. Publishes nothing (h08 not required).
+3. `resolve_patrons(bridge)`: for `patron_kingdom = "auto"`, assign the largest kingdom (by population from `list_kingdoms`) not already claimed, in gods.toml order. Store on identities. Publishes nothing (h08 not required). h02's service runs it in a background task once the bridge answers, and again after every `aigod_world_loaded` event when an `event_bus` exists. A missing or invalid `gods.toml` stops `serve` with a clear `HubError`; there is no gods-less mode.
 4. `permissions.py`: `ROLE_GROUPS: dict[Role, frozenset[str]]` from CONTRACTS.md §8.2 (as data), plus `can_use(role, spec: ToolSpec) -> bool` (a tool's own `roles` wins over the group table when set).
 5. Kill switch: `disable(god_id)` / `enable(god_id)` at runtime (dashboard uses it).
 6. `service.py` provides `god_registry`.

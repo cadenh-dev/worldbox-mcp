@@ -44,7 +44,7 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 | Command | Args | Result |
 |---|---|---|
 | `aigod_actor_get` | `actor_id` | `ActorDetail` |
-| `aigod_actor_set` | `actor_id`, `name?:str (1..40)`, `favorite?:bool` | `ActorDetail` |
+| `aigod_actor_set` | `actor_id`, `name?:str (1..40 characters after trimming; no control characters)`, `favorite?:bool` | `ActorDetail` |
 | `aigod_actor_traits` | `actor_id`, `add:[str]=[]`, `remove:[str]=[]` | `{traits:[str], added:[str], removed:[str], rejected:[{id, reason}]}` |
 | `aigod_traits_list` *(no world)* | `kind: actor\|culture\|religion\|kingdom\|clan\|language\|subspecies` | `{traits:[{id, group, name}]}` |
 | `aigod_items_list` *(no world)* | – | `{items:[{id, slot, name}]}` |
@@ -53,6 +53,12 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 | `aigod_actor_order` (g04) | `actor_id`, `action: go_to\|attack\|stop`, `x?`, `y?`, `target_actor_id?` | `{accepted:bool, reason?}` |
 
 `ActorDetail = {id, name, species_id, alive, x, y, age, level, health, max_health, kills, kingdom_id?, city_id?, clan_id?, family_id?, culture_id?, religion_id?, language_id?, parent_ids:[int], is_king, is_city_leader, is_favorite, traits:[str], equipment:[{slot, item_id, name}]}`.
+
+- `kingdom_id` is null for an actor in a wild kingdom (animals; `Kingdom.wild`).
+- `aigod_actor_set` with `name` renames the way the game's unit window does: it sets `custom_name` and refreshes the cached copies of the name (rulers, founders, authors). The hub trims names before sending.
+- `rejected` lists every refused add, in request order, including adds the game would refuse before trying (already present, mind traits on a strong-minded actor). Removing a trait the actor lacks is a silent no-op.
+- `aigod_traits_list` returns group ids (`mind`, `physique`, ...), not group names.
+- `aigod_items_list` lists only items the game's equipment editor offers (`show_in_meta_editor`); g03 equip accepts the same set.
 
 ### 2.4 World laws and ages (g05)
 | Command | Args | Result |
@@ -66,13 +72,17 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 | Command | Args | Result |
 |---|---|---|
 | `aigod_wars_list` | `limit`, `offset` | `{wars:[{id, name, type_id, attackers:[int], defenders:[int], started_year}], has_more}` |
-| `aigod_war_start` | `attacker_kingdom_id`, `defender_kingdom_id`, `type_id="normal"` | `{war_id}` |
+| `aigod_war_start` | `attacker_kingdom_id`, `defender_kingdom_id`, `type_id="normal"` (`normal\|inspire\|rebellion\|whisper_of_war`) | `{war_id}` |
 | `aigod_war_end` | `war_id`, `winner: attackers\|defenders\|nobody` | `{ended:true}` |
 | `aigod_alliances_list` | – | `{alliances:[{id, name, kingdom_ids:[int]}]}` |
 | `aigod_alliance_create` | `kingdom_ids:[int,int]` | `{alliance_id}` |
 | `aigod_alliance_join` | `alliance_id`, `kingdom_id` | `{kingdom_ids}` |
 | `aigod_alliance_dissolve` | `alliance_id` | `{dissolved:true}` |
-| `aigod_city_rebel` | `city_id` | `{new_kingdom_id?}` |
+| `aigod_city_rebel` | `city_id` | `{plot_id:int, new_kingdom_id?}` |
+
+- Total-war types (`spite` in 0.51.2) take no defender, so `aigod_war_start` rejects them: `GAME_REJECTED` "war type '<id>' is a total war and takes no defender". Any other unknown id is `UNKNOWN_ASSET`.
+- `aigod_alliance_join` respects the game's opinion check (no force). A refusal is `GAME_REJECTED` with the reason, for example "kingdom N does not like the alliance's members". Joining makes the kingdom leave its wars with members, as in the game.
+- `aigod_city_rebel` starts the game's rebellion plot. It is `GAME_REJECTED` with a specific message when the plot cannot be forced (the leader is the king, the city is the capital, the kingdom has one city), when a world law forbids rebellions, or when the leader already has a plot. `plot_id` is the started plot (follow it with §2.6 and the chronicle). The new kingdom appears later, so `new_kingdom_id` is normally null.
 
 ### 2.6 Plots (g07)
 | Command | Args | Result |
