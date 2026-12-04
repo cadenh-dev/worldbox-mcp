@@ -34,10 +34,29 @@ class GodIdentity:
 class GodRegistry:
     """Tokens from the environment, and the kill switch.
 
-    A god whose `token_env` is unset is disabled and cannot authenticate.
-    `by_token` compares the presented bearer with every stored token.
-    `AIGOD_DASHBOARD_TOKEN` maps to a synthetic human (`god_id` `human`).
-    The registry's repr and logs never include a token value.
+    A god whose `token_env` is unset or blank is disabled and cannot
+    authenticate. `by_token` compares the presented bearer with every stored
+    token. `AIGOD_DASHBOARD_TOKEN` maps to a synthetic human (`god_id` `human`).
+    The registry's repr, logs and errors never include a token value.
+
+    Construction raises `HubError` (BAD_ARGS) when a `gods.toml` entry uses the
+    reserved id `human`, or when two enabled gods, or a god and the dashboard,
+    share a token value.
+
+    Notes for callers (h03):
+
+    - Environment variables are read once, in `__init__`. Rotating a token needs
+      a hub restart.
+    - `by_token` returns a snapshot identity. Its `patron_kingdom_id` does not
+      follow later `resolve_patrons` runs. Call `is_enabled(god_id)` and
+      `get(god_id)` on every tool call, so the kill switch and the current
+      patron apply.
+    - The dashboard human is not in the map: `get("human")` and
+      `is_enabled("human")` raise NOT_FOUND. Use the identity `by_token`
+      returned, and skip the kill switch check for it.
+    - `len(registry)` counts the gods in `gods.toml` (the human is not one), so
+      a registry built with no gods is falsy. Compare with `None`, not
+      truthiness.
     """
 
     def __init__(
@@ -66,8 +85,23 @@ class GodRegistry:
         ]
         return "GodRegistry(" + ", ".join(parts) + ")"
 
+    def __len__(self) -> int:
+        """Number of gods loaded from `gods.toml`. The dashboard human is not counted."""
+        return len(self._order)
+
+    def identities(self) -> list[GodIdentity]:
+        """Every god from `gods.toml`, in file order, with the current patron values.
+
+        Disabled gods are included. The dashboard human is not.
+        """
+        return [self._identities[god_id] for god_id in self._order]
+
     def get(self, god_id: str) -> GodIdentity:
-        """Return the identity loaded from `gods.toml`."""
+        """Return the identity loaded from `gods.toml`, with the current patron value.
+
+        Raises NOT_FOUND for an unknown id and for `human`: the dashboard human
+        is not in the map.
+        """
         try:
             return self._identities[god_id]
         except KeyError:
@@ -91,9 +125,15 @@ class GodRegistry:
     def by_token(self, token: str) -> GodIdentity | None:
         """Return the identity for this bearer, or None.
 
-        Every stored token is compared, including after a match, so the number
-        of comparisons does not reveal which god matched. Disabled gods do not
-        authenticate. The dashboard token matches only when no god token does.
+        The bearer is stripped first, and a blank bearer never matches. Every
+        stored token is compared, including after a match, so the number of
+        comparisons does not reveal which god matched. Disabled gods do not
+        authenticate. Construction rejects equal tokens, so at most one source
+        matches.
+
+        The result is a snapshot: check `is_enabled(god_id)` and `get(god_id)`
+        on every tool call (see the class docstring). The dashboard human is
+        returned here only.
         """
         stripped = token.strip()
         if stripped == "":
@@ -115,18 +155,42 @@ class GodRegistry:
     async def resolve_patrons(self, bridge: BridgePort) -> None:
         """Assign `auto` patrons from `list_kingdoms`.
 
-        Integer ids are kept and count as claimed. Entries with no
-        `patron_kingdom` are skipped. Auto gods run in `gods.toml` order and
-        each takes the largest unclaimed kingdom. Equal populations keep the
-        list order from the bridge.
+        Safe to run again (after a new world loads): every value is recomputed
+        from `gods.toml` and the new kingdom list.
+
+        - Integer ids are kept and count as claimed. One that is not in
+          `list_kingdoms`, or that two gods claim, logs a warning; the value is
+          kept.
+        - Entries with no `patron_kingdom` are skipped.
+        - Auto gods run in `gods.toml` order and each takes the largest
+          unclaimed kingdom. A god that is disabled or has no token still takes
+          one, so the assignment does not change when the kill switch flips.
+        - Equal populations keep the order `list_kingdoms` returned.
         """
         result = await bridge.call("list_kingdoms", {})
         sizes = kingdom_sizes(result)
+        known = {kingdom_id for kingdom_id, _population in sizes}
         claimed: set[int] = set()
+        owners: dict[int, str] = {}
         for god_id in self._order:
             identity = self._identities[god_id]
             patron = identity.config.patron_kingdom
             if isinstance(patron, int):
+                if patron not in known:
+                    logger.warning(
+                        "god %s has patron_kingdom %d, which is not in list_kingdoms",
+                        god_id,
+                        patron,
+                    )
+                if patron in owners:
+                    logger.warning(
+                        "gods %s and %s both claim patron_kingdom %d",
+                        owners[patron],
+                        god_id,
+                        patron,
+                    )
+                else:
+                    owners[patron] = god_id
                 claimed.add(patron)
                 self._identities[god_id] = replace(identity, patron_kingdom_id=patron)
         for god_id in self._order:

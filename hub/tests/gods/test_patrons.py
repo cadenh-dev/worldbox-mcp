@@ -159,3 +159,139 @@ async def test_auto_stays_unset_when_no_kingdom_is_left(caplog: pytest.LogCaptur
     assert "mira" in caplog.text
     assert "ignis-token" not in caplog.text
     assert "mira-token" not in caplog.text
+
+
+async def test_by_token_identity_is_a_snapshot_and_get_is_current() -> None:
+    registry = registry_of(god_config("ignis"), environ={"AIGOD_TOKEN_IGNIS": "i"})
+    snapshot = registry.by_token("i")
+    assert snapshot is not None
+    await registry.resolve_patrons(_Kingdoms([{"id": 7, "units_count": 3}]))
+    assert snapshot.patron_kingdom_id is None
+    assert registry.get("ignis").patron_kingdom_id == 7
+    again = registry.by_token("i")
+    assert again is not None
+    assert again.patron_kingdom_id == 7  # a new lookup sees the current value
+
+
+async def test_identities_show_the_resolved_patrons() -> None:
+    registry = registry_of(
+        god_config("ignis"),
+        god_config("mira", patron=4),
+        environ={"AIGOD_TOKEN_IGNIS": "i", "AIGOD_TOKEN_MIRA": "m"},
+    )
+    await registry.resolve_patrons(
+        _Kingdoms([{"id": 4, "units_count": 9}, {"id": 8, "units_count": 5}])
+    )
+    assert [(i.god_id, i.patron_kingdom_id) for i in registry.identities()] == [
+        ("ignis", 8),
+        ("mira", 4),
+    ]
+
+
+async def test_configured_id_missing_from_list_kingdoms_warns_and_is_kept(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    registry = registry_of(
+        god_config("ignis", patron=99),
+        god_config("mira", patron="auto"),
+        environ={"AIGOD_TOKEN_IGNIS": "ignis-token", "AIGOD_TOKEN_MIRA": "mira-token"},
+    )
+    with caplog.at_level("WARNING"):
+        await registry.resolve_patrons(
+            _Kingdoms([{"id": 1, "units_count": 5}, {"id": 2, "units_count": 9}])
+        )
+    assert registry.get("ignis").patron_kingdom_id == 99
+    assert registry.get("mira").patron_kingdom_id == 2
+    assert "ignis" in caplog.text
+    assert "99" in caplog.text
+    assert "ignis-token" not in caplog.text
+
+
+async def test_two_gods_claiming_the_same_id_warn_and_keep_both(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    registry = registry_of(
+        god_config("ignis", patron=2),
+        god_config("mira", patron=2),
+        god_config("sol", patron="auto"),
+        environ={"AIGOD_TOKEN_IGNIS": "i", "AIGOD_TOKEN_MIRA": "m", "AIGOD_TOKEN_SOL": "s"},
+    )
+    with caplog.at_level("WARNING"):
+        await registry.resolve_patrons(
+            _Kingdoms([{"id": 1, "units_count": 5}, {"id": 2, "units_count": 9}])
+        )
+    assert registry.get("ignis").patron_kingdom_id == 2
+    assert registry.get("mira").patron_kingdom_id == 2
+    assert registry.get("sol").patron_kingdom_id == 1
+    assert "ignis" in caplog.text
+    assert "mira" in caplog.text
+    assert "both claim" in caplog.text
+
+
+async def test_valid_distinct_integer_ids_log_no_warning(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    registry = registry_of(
+        god_config("ignis", patron=1),
+        god_config("mira", patron=2),
+        environ={"AIGOD_TOKEN_IGNIS": "i", "AIGOD_TOKEN_MIRA": "m"},
+    )
+    with caplog.at_level("WARNING"):
+        await registry.resolve_patrons(
+            _Kingdoms([{"id": 1, "units_count": 5}, {"id": 2, "units_count": 9}])
+        )
+    assert caplog.text == ""
+
+
+async def test_equal_populations_keep_the_bridge_order() -> None:
+    registry = registry_of(
+        god_config("ignis"),
+        god_config("mira"),
+        god_config("sol"),
+        environ={"AIGOD_TOKEN_IGNIS": "i", "AIGOD_TOKEN_MIRA": "m", "AIGOD_TOKEN_SOL": "s"},
+    )
+    await registry.resolve_patrons(
+        _Kingdoms(
+            [
+                {"id": 5, "units_count": 10},
+                {"id": 3, "units_count": 10},
+                {"id": 9, "units_count": 10},
+                {"id": 1, "units_count": 2},
+            ]
+        )
+    )
+    assert [i.patron_kingdom_id for i in registry.identities()] == [5, 3, 9]
+
+
+async def test_disabled_and_tokenless_auto_gods_still_take_a_kingdom() -> None:
+    registry = registry_of(
+        god_config("ignis"),  # no token: disabled
+        god_config("mira"),
+        god_config("sol"),
+        environ={"AIGOD_TOKEN_MIRA": "m", "AIGOD_TOKEN_SOL": "s"},
+    )
+    registry.disable("mira")
+    await registry.resolve_patrons(
+        _Kingdoms(
+            [
+                {"id": 1, "units_count": 30},
+                {"id": 2, "units_count": 20},
+                {"id": 3, "units_count": 10},
+            ]
+        )
+    )
+    assert [i.patron_kingdom_id for i in registry.identities()] == [1, 2, 3]
+
+
+async def test_resolve_patrons_can_run_again_for_a_new_world() -> None:
+    registry = registry_of(
+        god_config("ignis"),
+        god_config("mira"),
+        environ={"AIGOD_TOKEN_IGNIS": "i", "AIGOD_TOKEN_MIRA": "m"},
+    )
+    await registry.resolve_patrons(
+        _Kingdoms([{"id": 1, "units_count": 9}, {"id": 2, "units_count": 5}])
+    )
+    assert [i.patron_kingdom_id for i in registry.identities()] == [1, 2]
+    await registry.resolve_patrons(_Kingdoms([{"id": 7, "units_count": 1}]))
+    assert [i.patron_kingdom_id for i in registry.identities()] == [7, None]

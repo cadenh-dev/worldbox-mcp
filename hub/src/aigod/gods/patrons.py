@@ -1,7 +1,9 @@
 """Kingdom population from a `list_kingdoms` result.
 
-The fake bridge returns `{"items": [{"id", "units_count", ...}, ...]}`.
-`kingdom_population` is the only place that names the population field.
+`list_kingdoms` returns `{"items": [{"id", "units_count", ...}, ...]}`, the
+upstream WorldBoxBridge shape (`ListKingdomsCommand` at ec3dbab); the fake
+bridge follows it. `kingdom_population` is the only place that names the
+population field.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from aigod.contracts.errors import HubError, HubErrorCode
 
 
 def kingdom_population(row: Mapping[str, Any]) -> int:
-    """Population of one kingdom row. The fake bridge calls this `units_count`."""
+    """Population of one kingdom row. The upstream field is `units_count`."""
     return int(row["units_count"])
 
 

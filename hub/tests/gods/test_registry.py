@@ -298,3 +298,46 @@ def test_whitespace_only_dashboard_env_means_no_dashboard() -> None:
     )
     assert registry.by_token("") is None
     assert registry.by_token("  ") is None
+
+
+def test_identities_and_len_follow_file_order() -> None:
+    registry = registry_of(
+        god_config("mira"),
+        god_config("ignis"),
+        god_config("sol", role="observer", patron=None),
+        environ={"AIGOD_TOKEN_MIRA": MIRA, DASHBOARD_TOKEN_ENV: DASHBOARD},
+    )
+    assert len(registry) == 3
+    assert [identity.god_id for identity in registry.identities()] == ["mira", "ignis", "sol"]
+    assert [identity.role for identity in registry.identities()] == [
+        Role.god,
+        Role.god,
+        Role.observer,
+    ]
+    # Disabled gods are listed; the dashboard human is not.
+    assert registry.is_enabled("ignis") is False
+    assert "human" not in [identity.god_id for identity in registry.identities()]
+
+
+def test_identities_returns_a_copy() -> None:
+    registry = registry_of(god_config("ignis"), environ={"AIGOD_TOKEN_IGNIS": IGNIS})
+    registry.identities().clear()
+    assert len(registry.identities()) == 1
+
+
+def test_empty_registry_has_no_gods() -> None:
+    registry = GodRegistry(environ={DASHBOARD_TOKEN_ENV: DASHBOARD})
+    assert len(registry) == 0
+    assert registry.identities() == []
+    human = registry.by_token(DASHBOARD)
+    assert human is not None
+    assert human.god_id == "human"
+
+
+def test_the_human_is_not_in_the_map() -> None:
+    registry = registry_of(god_config("ignis"), environ={DASHBOARD_TOKEN_ENV: DASHBOARD})
+    assert registry.by_token(DASHBOARD) is not None
+    for lookup in (registry.get, registry.is_enabled):
+        with pytest.raises(HubError) as excinfo:
+            lookup("human")
+        assert excinfo.value.code == HubErrorCode.NOT_FOUND
