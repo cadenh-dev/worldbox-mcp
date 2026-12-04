@@ -60,6 +60,9 @@ Commands, tools, fake handlers and live checks are discovered by convention. Par
 ### D-16 Event attribution is a labeled guess — default
 A game event is attributed to a god when the god acted within 20 tiles and 2 in-game years before it, and the god's power category can cause that event type (table in CONTRACTS.md §3.3). Such events carry `attribution: "heuristic"`. Direct effects of a hub action carry `attribution: "direct"`.
 
+### D-17 Runs on Windows and Linux; a GPU is optional — decided
+The hub, the plugin build and the live setup must work on Windows and Linux PCs (2026-12-04, user). Paths are resolved per OS (`"auto"` in hub.toml, an OS-conditional `WorldBoxDir` in the csproj); nothing hard-codes one machine. Local models (TTS first) use a CUDA GPU when present and fall back to CPU. The Windows mini PC is the build and test machine for agents, not the only target.
+
 ## Open (needs the user)
 
 | Id | Question | Default used until answered | Blocks |

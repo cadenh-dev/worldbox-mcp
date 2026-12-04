@@ -119,3 +119,46 @@ def test_event_match_schema_documents_keys() -> None:
     assert key.fullmatch("kingdom_ids")
     assert key.fullmatch("params") is None
     assert key.fullmatch("kingdom") is None
+
+
+def test_event_match_rejects_coercion_and_non_finite_params() -> None:
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"params.": 1})
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"seq": True})
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"x": "120"})
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"type": 1})
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"wall_time": "2026-12-03T19:40:00+01:00"})
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"game_time": True})
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"game_time": "1.5"})
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"kingdom_ids": [True]})
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"actor_ids": ["1"]})
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"params.n": float("nan")})
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"params.n": float("inf")})
+    with pytest.raises(ValidationError):
+        EventMatch.model_validate({"params.nested": [float("-inf")]})
+    ok = EventMatch.model_validate(
+        {
+            "wall_time": "2026-12-03T19:40:00Z",
+            "source": "game",
+            "attribution": "heuristic",
+            "seq": 2,
+            "x": 120,
+            "game_time": 1,
+            "params.note": "",
+            "params.n": 1.5,
+        }
+    )
+    assert ok.model_extra is not None
+    assert ok.model_extra["seq"] == 2
+    assert ok.model_extra["source"] == "game"
+    assert ok.model_extra["params.n"] == 1.5

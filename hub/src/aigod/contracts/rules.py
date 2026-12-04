@@ -7,9 +7,11 @@ one key: a leaf (`event`, `stat`, `year`, `exists`) or a combinator
 
 from __future__ import annotations
 
+import math
 import re
 from enum import StrEnum
-from typing import Annotated, Any
+from types import UnionType
+from typing import Annotated, Any, Union, get_args, get_origin
 
 from pydantic import (
     ConfigDict,
@@ -51,8 +53,10 @@ _FIELD_ADAPTERS = _field_adapters()
 
 
 def _json_value(value: Any) -> bool:
-    """True when `value` is JSON: null, bool, number, string, list, or object."""
-    if value is None or isinstance(value, str | bool | int | float):
+    """True when `value` is finite JSON: null, bool, number, string, list, or object."""
+    if isinstance(value, float):
+        return math.isfinite(value)
+    if value is None or isinstance(value, str | bool | int):
         return True
     if isinstance(value, list):
         return all(_json_value(item) for item in value)
@@ -61,22 +65,49 @@ def _json_value(value: Any) -> bool:
     return False
 
 
+def _unwrap(annotation: Any) -> Any:
+    if get_origin(annotation) is Annotated:
+        return _unwrap(get_args(annotation)[0])
+    return annotation
+
+
+def _bool_or_str_for_number(value: Any, annotation: Any) -> bool:
+    """True when a bool or str was given for an int or float field."""
+    annotation = _unwrap(annotation)
+    origin = get_origin(annotation)
+    if origin in (Union, UnionType):
+        args = [arg for arg in get_args(annotation) if arg is not type(None)]
+        if value is None or len(args) != 1:
+            return False
+        return _bool_or_str_for_number(value, args[0])
+    if origin is list:
+        if not isinstance(value, list):
+            return False
+        (item,) = get_args(annotation)
+        return any(_bool_or_str_for_number(entry, item) for entry in value)
+    if annotation is int or annotation is float:
+        return isinstance(value, bool) or isinstance(value, str)
+    return False
+
+
 def _coerce_match(key: str, value: Any) -> Any:
     """Return `value` checked against the Event field `key` names."""
     if _MATCH_KEY_RE.fullmatch(key) is None:
-        raise ValueError(f"unknown event field: {key}")
+        raise ValueError(f"misspelled event field: {key}")
     if key.startswith("params."):
         if not _json_value(value):
             raise ValueError(f"{key} must be a JSON value")
         return value
     if key in _SINGULAR_IDS:
         if type(value) is not int:
-            raise ValueError(f"{key} must be an int")
+            raise ValueError(f"{key} has the wrong type")
         return value
     try:
         coerced = _FIELD_ADAPTERS[key].validate_python(value)
     except ValidationError as exc:
         raise ValueError(f"{key} does not match the event field") from exc
+    if _bool_or_str_for_number(value, Event.model_fields[key].annotation):
+        raise ValueError(f"{key} does not match the event field")
     if key == "caused_by":
         if coerced is None or coerced == "nature":
             return coerced

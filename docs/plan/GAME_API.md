@@ -5,7 +5,7 @@ Researched on the installed build: WorldBox native Linux, Unity 2022.3.60f1 (Mon
 **How to look up more:** decompile once, then grep.
 ```
 export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_ROLL_FORWARD=Major
-M="/c/Program Files (x86)/Steam/steamapps/common/worldbox/worldbox_Data/Managed"
+M="/c/Program Files (x86)/Steam/steamapps/common/worldbox/worldbox_Data/Managed"   # Linux: M=$HOME/.local/share/Steam/steamapps/common/worldbox/worldbox_Data/Managed
 ~/.dotnet/tools/ilspycmd -p -o /tmp/wb-decomp -r "$M" "$M/Assembly-CSharp.dll"
 grep -rn "void startWar" /tmp/wb-decomp
 ```

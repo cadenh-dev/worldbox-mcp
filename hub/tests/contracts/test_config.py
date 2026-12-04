@@ -83,6 +83,9 @@ def test_hub_balance_and_importance_parse(config_dir) -> None:
     )
     assert hub.hub.port == 8730
     assert hub.bridge.token_env == "WORLDBOX_MCP_TOKEN"
+    assert hub.game.dir == "auto"
+    assert hub.game.stats_db == "auto"
+    assert hub.tts.device == "auto"
     balance = BalanceConfig.model_validate(
         tomllib.loads((config_dir / "balance.toml").read_text(encoding="utf-8"))
     )

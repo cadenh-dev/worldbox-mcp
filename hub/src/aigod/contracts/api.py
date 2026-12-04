@@ -73,7 +73,7 @@ class ApiTime(ContractModel):
     wall_time: WallTime
     rec_time: float | None = Field(default=None, ge=0)
     paused: bool
-    speed_id: str | None = None
+    speed_id: str | None = Field(default=None, min_length=1)
     age_id: str | None = None
 
 
@@ -138,7 +138,7 @@ class _SpeedControl(ContractModel):
     """Set the game speed."""
 
     action: Literal[ControlAction.speed]
-    speed_id: str
+    speed_id: str = Field(min_length=1)
 
 
 class _KillGodControl(ContractModel):
@@ -159,14 +159,14 @@ class _ApproveControl(ContractModel):
     """Approve a queued time-change request."""
 
     action: Literal[ControlAction.approve]
-    request_id: str
+    request_id: str = Field(min_length=1)
 
 
 class _RejectControl(ContractModel):
     """Reject a queued time-change request."""
 
     action: Literal[ControlAction.reject]
-    request_id: str
+    request_id: str = Field(min_length=1)
 
 
 ControlUnion = Annotated[

@@ -59,7 +59,7 @@ Many agents work in parallel. Do not edit shared registration files. Add new fil
   dotnet build mods/AiGodBridge -c Release
   dotnet test  mods/AiGodBridge/tests/AiGodBridge.Tests
   ```
-  The game folder is `C:\Program Files (x86)\Steam\steamapps\common\worldbox` (in Git Bash: `/c/Program Files (x86)/Steam/steamapps/common/worldbox`). Builds never copy the DLL into the game. Only the orchestrator deploys, with `make deploy` from the integration checkout, so the game always runs merged code.
+  Code must work on Windows and Linux (DECISIONS D-17): use `pathlib`, never hard-code one machine's paths, and resolve game paths through config (`"auto"`). The game folder on this build machine is `C:\Program Files (x86)\Steam\steamapps\common\worldbox` (Git Bash: `/c/Program Files (x86)/Steam/steamapps/common/worldbox`); on Linux it is usually `~/.local/share/Steam/steamapps/common/worldbox`. Builds never copy the DLL into the game. Only the orchestrator deploys, with `make deploy` from the integration checkout, so the game always runs merged code.
 - Python: 3.12, uv, pydantic v2, mcp SDK 2.x, httpx, starlette/uvicorn, pytest + pytest-asyncio, ruff.
   ```
   cd hub && uv sync          # core + dev group only

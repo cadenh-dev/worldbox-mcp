@@ -18,7 +18,11 @@ Review pipeline, in order: **Kiro Haiku 5.5 (mechanical) → Claude Code Sonnet 
 
 1. Read live targets with `orchestrator_capabilities`. The ids below were read on 2026-12-03 on DESKTOP-BQN5VN2; re-check them.
 2. **DeepSeek units (any harness):** run the `offpeak-scheduler` gate before each launch (user rule). If it says defer, defer.
-3. Check that the WP's `depends_on` are all **accepted** (§4), not just "done".
+3. **Pipeline, do not wait for reviews.** A WP may launch as soon as every `depends_on` is either merged or **built** (its builder finished with `make check` green), even while that dependency is still in Gate 1, Gate 2 or a fix round. The brief then tells the builder to create its branch and merge the unreviewed dependency branches into it first (`git merge --no-ff --no-edit wp/<dep>`). Rules:
+   - Only the dependency's **public interface** may be relied on. If a review later changes that interface, the dependent gets a small fix round.
+   - Merge order into the integration branch stays dependency-first: a dependent is merged only after every dependency is accepted and merged, and it is re-checked (`make check`) on top of the accepted version.
+   - A dependency that fails its gates twice blocks its dependents again; cancel or pause them.
+   - Cap: 6 builders at once (review capacity is the limit, not dependencies).
 4. Commit everything the WP needs to the integration branch (§7) first. Worktrees start from the parent's checked-out commit; uncommitted files stay out.
 5. Tier F (low-context) WPs: write the brief under the context budget in §3.1.
 6. Check the machine prerequisites in §1.1 for the WP's language.

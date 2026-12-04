@@ -221,3 +221,24 @@ def test_blank_llm_content_is_null() -> None:
         LlmResponse(content="x", model="m", tokens_in=-1, tokens_out=0)
     with pytest.raises(ValidationError):
         LlmResponse(content="x", model="m", tokens_in=0, tokens_out=0, usd=-0.01)
+
+
+def test_llm_args_must_be_a_dict_and_model_must_not_be_empty() -> None:
+    with pytest.raises(ValidationError) as caught:
+        LlmToolCall(id="call-1", name="cast", args="bless")
+    assert any(
+        err["loc"] == ("args",) and "dict" in err["msg"].lower() for err in caught.value.errors()
+    )
+    with pytest.raises(ValidationError) as caught:
+        LlmResponse(content="x", model="", tokens_in=0, tokens_out=0)
+    assert any("model" in err["msg"] and "empty" in err["msg"] for err in caught.value.errors())
+
+
+def test_llm_response_rejects_non_finite_numbers() -> None:
+    for bad in (float("inf"), float("nan")):
+        with pytest.raises(ValidationError):
+            LlmResponse(content="x", model="m", tokens_in=0, tokens_out=0, usd=bad)
+        with pytest.raises(ValidationError):
+            LlmResponse(content="x", model="m", tokens_in=bad, tokens_out=0)
+        with pytest.raises(ValidationError):
+            LlmResponse(content="x", model="m", tokens_in=0, tokens_out=bad)

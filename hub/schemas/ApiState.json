@@ -96,6 +96,7 @@
         "speed_id": {
           "anyOf": [
             {
+              "minLength": 1,
               "type": "string"
             },
             {

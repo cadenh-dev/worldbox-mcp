@@ -50,12 +50,15 @@ class SnapshotReason(StrEnum):
 
 
 class Voice(ContractModel):
-    """TTS settings stored on a character sheet."""
+    """TTS settings stored on a character sheet.
+
+    `speed` is 0.5 to 2.0. `pitch` is -12 to 12 semitones.
+    """
 
     engine: str = Field(min_length=1)
     voice_id: str = Field(min_length=1)
-    speed: float = Field(default=1.0, gt=0)
-    pitch: float = 0.0
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    pitch: float = Field(default=0.0, ge=-12, le=12)
 
 
 class CreatedWith(ContractModel):

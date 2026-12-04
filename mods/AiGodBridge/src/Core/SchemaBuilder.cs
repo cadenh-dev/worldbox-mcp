@@ -30,12 +30,17 @@ public sealed class SchemaBuilder
     public SchemaBuilder Enum(string name, string[] allowed, bool required = true) =>
         Property(name, new JObject { ["type"] = "string", ["enum"] = new JArray(allowed) }, required);
 
-    public SchemaBuilder IntList(string name, int min, int max, int maxCount, bool required = true) =>
-        Array(name, new JObject { ["type"] = "integer", ["minimum"] = min, ["maximum"] = max },
-            maxCount, required);
+    public SchemaBuilder IntList(string name, int min, int max, int maxItems, bool required = true,
+        int? minItems = null) => LongList(name, min, max, maxItems, required, minItems);
 
-    public SchemaBuilder StrList(string name, int maxLen, int maxCount, bool required = true) =>
-        Array(name, new JObject { ["type"] = "string", ["maxLength"] = maxLen }, maxCount, required);
+    public SchemaBuilder LongList(string name, long min, long max, int maxItems, bool required = true,
+        int? minItems = null) =>
+        Array(name, new JObject { ["type"] = "integer", ["minimum"] = min, ["maximum"] = max },
+            minItems, maxItems, required);
+
+    public SchemaBuilder StrList(string name, int maxLen, int maxItems, bool required = true,
+        int? minItems = null) =>
+        Array(name, new JObject { ["type"] = "string", ["maxLength"] = maxLen }, minItems, maxItems, required);
 
     public SchemaBuilder Property(string name, JObject schema, bool required = true)
     {
@@ -58,7 +63,11 @@ public sealed class SchemaBuilder
         return schema;
     }
 
-    private SchemaBuilder Array(string name, JObject itemSchema, int maxCount, bool required) =>
-        Property(name, new JObject { ["type"] = "array", ["items"] = itemSchema, ["maxItems"] = maxCount },
-            required);
+    private SchemaBuilder Array(string name, JObject itemSchema, int? minItems, int maxItems, bool required)
+    {
+        var schema = new JObject { ["type"] = "array", ["items"] = itemSchema, ["maxItems"] = maxItems };
+        if (minItems.HasValue)
+            schema["minItems"] = minItems.Value;
+        return Property(name, schema, required);
+    }
 }

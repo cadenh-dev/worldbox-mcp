@@ -65,9 +65,6 @@ EXPECTED_INVALID: dict[str, tuple[tuple[str | int, ...], str]] = {
     "Event__extra_field.json": (("nope",), "extra_forbidden"),
     "Event__importance.json": (("importance",), "less_than_equal"),
     "Event__unknown_source.json": (("source",), "enum"),
-    "EventMatch__empty.json": ((), "value_error"),
-    "EventMatch__misspelled.json": ((), "value_error"),
-    "EventMatch__wrong_type.json": ((), "value_error"),
     "GodConfig__bad_god_id.json": (("id",), "value_error"),
     "ManaPool__negative.json": (("start",), "greater_than_equal"),
     "OverlayMessage__unknown_type.json": ((), "union_tag_invalid"),
@@ -76,6 +73,15 @@ EXPECTED_INVALID: dict[str, tuple[tuple[str | int, ...], str]] = {
     "Snapshot__bad_save_name.json": (("save_name",), "value_error"),
     "SpeechRequest__text_too_long.json": (("text",), "string_too_long"),
     "SpeechRequest__unknown_emotion.json": (("emotion",), "enum"),
+    "Voice__speed.json": (("speed",), "less_than_equal"),
+}
+
+
+# Message substrings for the three EventMatch fixtures, instead of one shared value_error.
+EVENT_MATCH_MESSAGES = {
+    "EventMatch__empty.json": "empty",
+    "EventMatch__misspelled.json": "misspelled",
+    "EventMatch__wrong_type.json": "wrong type",
 }
 
 
@@ -87,15 +93,20 @@ EXPECTED_INVALID: dict[str, tuple[tuple[str | int, ...], str]] = {
 def test_invalid_fixture_fails(path: Path) -> None:
     model_name = path.name.split("__", 1)[0]
     model = _models()[model_name]
-    loc, kind = EXPECTED_INVALID[path.name]
     with pytest.raises(ValidationError) as caught:
         model.model_validate_json(path.read_text(encoding="utf-8"))
-    assert any(tuple(err["loc"]) == loc and err["type"] == kind for err in caught.value.errors())
+    errors = caught.value.errors()
+    if path.name in EVENT_MATCH_MESSAGES:
+        needle = EVENT_MATCH_MESSAGES[path.name]
+        assert any(needle in err["msg"] for err in errors)
+        return
+    loc, kind = EXPECTED_INVALID[path.name]
+    assert any(tuple(err["loc"]) == loc and err["type"] == kind for err in errors)
 
 
 def test_at_least_ten_invalid_fixtures() -> None:
     names = {path.name for path in INVALID.glob("*.json")}
-    assert names == set(EXPECTED_INVALID)
+    assert names == set(EXPECTED_INVALID) | set(EVENT_MATCH_MESSAGES)
     assert len(names) >= 10
 
 
@@ -279,8 +290,16 @@ def test_id_patterns_are_in_the_schema() -> None:
     assert god["properties"]["id"]["pattern"] == GOD_ID_RE.pattern
     patron = god["properties"]["patron_kingdom"]["anyOf"]
     assert {"const": "auto", "type": "string"} in patron
-    assert {"type": "integer"} in patron
+    assert {"minimum": 1, "type": "integer"} in patron
     assert {"type": "null"} in patron
+    control = ControlRequest.model_json_schema()
+    assert control["$defs"]["_ApproveControl"]["properties"]["request_id"]["minLength"] == 1
+    assert control["$defs"]["_RejectControl"]["properties"]["request_id"]["minLength"] == 1
+    assert control["$defs"]["_SpeedControl"]["properties"]["speed_id"]["minLength"] == 1
+    api_speed = ApiTime.model_json_schema()["properties"]["speed_id"]["anyOf"]
+    assert {"minLength": 1, "type": "string"} in api_speed
+    world_speed = WorldTimeResult.model_json_schema()["properties"]["speed_id"]["anyOf"]
+    assert {"minLength": 1, "type": "string"} in world_speed
     sheet = CharacterSheet.model_json_schema()
     assert sheet["properties"]["color_hex"]["pattern"] == COLOR_HEX_RE.pattern
     episode = EpisodeRecord.model_json_schema()

@@ -2,16 +2,26 @@ namespace AiGodBridge.Game;
 
 public static class WorldGuard
 {
-    public static MapBox? LoadedWorld()
-    {
-        var world = World.world;
-        if (world == null || Config.worldLoading || world.map_stats == null ||
-            world.era_manager?.getCurrentAge()?.id is null)
-            return null;
+    public static global::MapBox? LoadedWorld() => LoadedWorld(out _);
 
+    public static global::MapBox RequireWorld() => RequireWorld(out _);
+
+    public static global::MapBox RequireWorld(out string ageId)
+    {
+        var world = LoadedWorld(out var currentAgeId)
+            ?? throw new WorldRejection("GAME_REJECTED", "no world loaded");
+        ageId = currentAgeId!;
         return world;
     }
 
-    public static MapBox RequireWorld() =>
-        LoadedWorld() ?? throw new WorldRejection("GAME_REJECTED", "no world loaded");
+    private static global::MapBox? LoadedWorld(out string? ageId)
+    {
+        ageId = null;
+        var world = global::World.world;
+        if (world == null || global::Config.worldLoading || world.map_stats == null)
+            return null;
+
+        ageId = world.era_manager?.getCurrentAge()?.id;
+        return ageId is null ? null : world;
+    }
 }

@@ -9,5 +9,12 @@ public sealed class ArgError : Exception
         Field = field;
     }
 
-    public string Field { get; }
+    private ArgError(string message) : base(message)
+    {
+    }
+
+    public string Field { get; } = "";
+
+    public static ArgError NotFound(string kind, long id) =>
+        new(FormattableString.Invariant($"{kind} {id} not found"));
 }

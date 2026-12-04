@@ -189,7 +189,10 @@ WallTime = Annotated[
     BeforeValidator(_wall_time),
     PlainSerializer(format_wall_time, when_used="json"),
 ]
-PatronKingdom = Annotated[Literal["auto"] | int | None, BeforeValidator(_patron_kingdom)]
+PatronKingdom = Annotated[
+    Literal["auto"] | Annotated[int, Field(ge=1)] | None,
+    BeforeValidator(_patron_kingdom),
+]
 
 
 class PageParams(ContractModel):

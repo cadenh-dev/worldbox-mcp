@@ -40,7 +40,7 @@
     },
     "GamePaths": {
       "additionalProperties": false,
-      "description": "`[game]` in `config/hub.toml`.",
+      "description": "`[game]` in `config/hub.toml`.\n\n`dir` and `stats_db` accept `\"auto\"` or a path. Resolution lives in\n`aigod.core.config` (h01).",
       "properties": {
         "dir": {
           "minLength": 1,
@@ -167,8 +167,18 @@
     },
     "TtsConfig": {
       "additionalProperties": false,
-      "description": "`[tts]` in `config/hub.toml`.",
+      "description": "`[tts]` in `config/hub.toml`. `device` is `auto`, `cpu`, or `cuda`.",
       "properties": {
+        "device": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "cpu",
+            "cuda"
+          ],
+          "title": "Device",
+          "type": "string"
+        },
         "engine": {
           "minLength": 1,
           "title": "Engine",

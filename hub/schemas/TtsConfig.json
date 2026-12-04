@@ -1,7 +1,17 @@
 {
   "additionalProperties": false,
-  "description": "`[tts]` in `config/hub.toml`.",
+  "description": "`[tts]` in `config/hub.toml`. `device` is `auto`, `cpu`, or `cuda`.",
   "properties": {
+    "device": {
+      "default": "auto",
+      "enum": [
+        "auto",
+        "cpu",
+        "cuda"
+      ],
+      "title": "Device",
+      "type": "string"
+    },
     "engine": {
       "minLength": 1,
       "title": "Engine",
