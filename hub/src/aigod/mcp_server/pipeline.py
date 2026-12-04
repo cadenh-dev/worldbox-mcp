@@ -15,7 +15,6 @@ from typing import Any, Protocol
 from anyio import CancelScope, move_on_after
 from pydantic import BaseModel, ValidationError
 
-from aigod.contracts.common import Role
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Attribution, Event, EventSource, HubEventType
 from aigod.contracts.logs import ActionRecord, Via
@@ -23,7 +22,7 @@ from aigod.contracts.ports import ManaLedger as BaseManaLedger
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
 from aigod.gods.permissions import can_use
-from aigod.gods.registry import DASHBOARD_TOKEN_ENV, HUMAN_GOD_ID, GodIdentity
+from aigod.gods.registry import HUMAN_GOD_ID, GodIdentity
 from aigod.tools._registry import ActionIntent, ToolContext, ToolResult, ToolSpec
 
 logger = logging.getLogger(__name__)
@@ -105,20 +104,18 @@ class ToolPipeline:
 
     def _authenticate(self, identity: GodIdentity) -> GodIdentity:
         if isinstance(identity, GodIdentity):
-            if (
-                identity.god_id == HUMAN_GOD_ID
-                and identity.role == Role.human
-                and identity.config.token_env == DASHBOARD_TOKEN_ENV
-            ):
-                # The registry only issues the synthetic human through bearer auth.
-                return identity
             registry = self._container.get("god_registry")
-            try:
-                if registry.is_enabled(identity.god_id):
-                    return registry.get(identity.god_id)
-            except HubError as exc:
-                if exc.code != HubErrorCode.NOT_FOUND:
-                    raise
+            if identity.god_id == HUMAN_GOD_ID:
+                # by_token() issues this exact object for the dashboard bearer.
+                if identity is registry._human:
+                    return identity
+            else:
+                try:
+                    if registry.is_enabled(identity.god_id):
+                        return registry.get(identity.god_id)
+                except HubError as exc:
+                    if exc.code != HubErrorCode.NOT_FOUND:
+                        raise
         raise HubError(HubErrorCode.UNAUTHORIZED, "god is not authenticated or enabled")
 
     async def _next_seq(self, episode: Episode, log: DecisionLog) -> int:
@@ -250,7 +247,7 @@ class ToolPipeline:
             if not committed and (reservation_id is not None or (log is not None and error)):
                 _, cancelled = await _finish_shielded(cleanup(error))
                 if cancelled is not None:
-                    raise cancelled
+                    raise cancelled from exc
             if error is None:
                 raise
             if error is exc:

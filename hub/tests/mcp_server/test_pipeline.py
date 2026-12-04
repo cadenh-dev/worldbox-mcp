@@ -1,9 +1,11 @@
 """Pipeline ordering and failures without an HTTP server."""
 
 import asyncio
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
+from conftest import DASHBOARD_TOKEN
 
 from aigod.contracts.common import ContractModel
 from aigod.contracts.errors import HubError, HubErrorCode
@@ -350,6 +352,18 @@ async def test_whoami_reports_mana(hub_app):
         "mana": 20,
     }
     assert calls == []
+
+
+async def test_only_registry_issued_dashboard_identity_can_call(hub_app):
+    container = hub_app.container
+    identity = container.get("god_registry").by_token(DASHBOARD_TOKEN)
+    assert identity is not None
+    pipeline = container.get("tool_pipeline")
+    result = await pipeline.call(identity, "whoami", {}, via="dashboard")
+    assert result.data["god_id"] == "human"
+    with pytest.raises(HubError) as error:
+        await pipeline.call(replace(identity), "whoami", {}, via="dashboard")
+    assert error.value.code == HubErrorCode.UNAUTHORIZED
 
 
 @pytest.mark.parametrize("stage", ["reserve", "handler", "commit"])
