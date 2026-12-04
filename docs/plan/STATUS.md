@@ -4,7 +4,7 @@ Owned by the orchestrating agent. Delegated agents never edit this file. Update 
 
 States: `todo` (dependencies not accepted) · `ready` (can launch) · `needs-refine` (run a design unit first, HANDOFF.md §6) · `running` · `review` · `accepted-build` (C#: built and tested without the game) · `accepted-live` (C#: live checks passed) · `accepted` (Python/web) · `blocked`.
 
-Last update: 2026-12-04 15:08 (new orchestrator; Claude Zach limited until 15:30, Codex until 15:25; Mistral 4 of 4: h04 fix, g03 fix, h13, h09; Antigravity 2 of 2: h15, c05). Merged today: x02, h01, h12 parts 1 and 2, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03, c01, h07, g09, g14, g10, g12, g07, h08, h05, h06 (make check 1876 py, 517 C#; deployed incl. g07, g09, g10, g12, g14); Codex limited until 15:25; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Routing (10:40, user rule): Cursor is out for weeks and Grok is not used; every Cursor-targeted WP builds on Mistral Vibe DeepSeek V4.1 Flash (thinking max), Mistral cap 4 (HANDOFF 2). Claude and Codex limits reset at 10:00/10:03. User rule (11:00): never use Claude Caden for subtasks (HANDOFF 2.2).
+Last update: 2026-12-04 15:24 (new orchestrator; Claude Zach limited until 15:30, Codex back at 15:25; Mistral 4 of 4: h04 fix, g03 fix, h13, h09; Antigravity 1 of 2: o04; Sonnet Gate 2 queue: c02, r01, p02, g04, h15, c05, o05). Merged today: x02, h01, h12 parts 1 and 2, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03, c01, h07, g09, g14, g10, g12, g07, h08, h05, h06 (make check 1876 py, 517 C#; deployed incl. g07, g09, g10, g12, g14); Codex limited until 15:25; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Routing (10:40, user rule): Cursor is out for weeks and Grok is not used; every Cursor-targeted WP builds on Mistral Vibe DeepSeek V4.1 Flash (thinking max), Mistral cap 4 (HANDOFF 2). Claude and Codex limits reset at 10:00/10:03. User rule (11:00): never use Claude Caden for subtasks (HANDOFF 2.2).
 
 ## Phase 0
 
@@ -73,8 +73,8 @@ Last update: 2026-12-04 15:08 (new orchestrator; Claude Zach limited until 15:30
 | p06-shorts | 3 | needs-refine | Antigravity Hydrogen (high) | h13, p03 | – | – |  |
 | p07-thumbnails | 2 | needs-refine | Antigravity Hydrogen (medium) | g10, g11, c02 | – | – |  |
 | p08-music-sfx | 3 | needs-refine | Mistral Vibe Mistral Large 4 (high) | p01, h08 | – | – |  |
-| o04-charts | 3 | running | Antigravity Hydrogen (high) | o01, h12 | wp/o04-charts | – | Expanded by Opus (HANDOFF 6) with dataviz rules (validated dark categorical steps, one axis, legend + direct labels); CONTRACTS 8.2 show_chart row. Launched on antigravity_zach Hydrogen (high), pipelined on wp/o01-overlay-server-r2 (62c7b2d) |
-| o05-ticker | 2 | review | Antigravity Hydrogen (medium) | o01, h08 | wp/o05-ticker (2401b0e) | – | Expanded by Opus; CONTRACTS 11 ticker year?/god_id?. Built on antigravity_zach, pipelined on o01-r2 (make check 2028 py, 517 C#). Kiro Gate 1 running. Check heads.css bottom 52px vs the 56 px ticker band. Merges after the o01 group |
+| o04-charts | 3 | running | Antigravity Hydrogen (high) | o01, h12 | wp/o04-charts | – | Expanded by Opus with dataviz rules; CONTRACTS 8.2 show_chart. Builder asked about the tool group; answer: group history with explicit roles (b806ab1), sent to the builder thread on antigravity_zach. Pipelined on wp/o01-overlay-server-r2 |
+| o05-ticker | 2 | review | Antigravity Hydrogen (medium) | o01, h08 | wp/o05-ticker (2401b0e) | – | Expanded by Opus; CONTRACTS 11 ticker year?/god_id?. Built on antigravity_zach, pipelined on o01-r2. Kiro Gate 1 PASS (2028 py, 517 C#; contract diff TickerItem year/god_id only). Heads dock (o02, bottom 52px) overlaps the 56 px ticker band by 4 px: settle in Gate 2. Kiro gaps: default 1 s interval untested, run_ticker skip test has no asserts, ticker.js untested. Next: Sonnet Gate 2; merges after the o01 group |
 
 ## Phase 4
 
