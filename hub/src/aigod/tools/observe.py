@@ -22,14 +22,21 @@ they are used:
 - No command lists the age or war-type catalogs, so `catalog` answers those two
   kinds from the ids GAME_API.md section 6 and CONTRACTS.md section 2.5 name.
 
-`catalog` answers are cached per episode (the registry is static for a game
-build, so one read per kind per episode is enough).
+`catalog` answers are cached per episode for the kinds that cannot change
+during one (the asset registries of a game build). Laws are read every time: a
+god or a player can switch one mid-episode.
+
+`look` moves the camera with `duration_s: 0` and waits `LOOK_SETTLE_S` before
+the screenshot, so the frame shows the tile the caller asked for instead of a
+glide's first frame.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+from collections.abc import AsyncIterator
 from enum import StrEnum
 from math import ceil
 from typing import Any
@@ -47,26 +54,41 @@ GOD_REGISTRY_PORT = "god_registry"
 MANA_PORT = "mana_ledger"
 CATALOG_CACHE_PORT = "catalog_cache"
 
+# A page of an observe list: one request is cheap, a catalogue is not.
+MAX_PAGE = 100
+
 # `world_overview` stays under this many characters of JSON (section h04).
 SIZE_BUDGET = 1500
 TOP_KINGDOMS = 8
 MAX_WARS = 10
+# Wars read for `at_war_with`; the payload shows `MAX_WARS` of them.
+WAR_SCAN_LIMIT = 500
 
 # `map_summary` keeps every row at MAX_MAP_ROWS characters or fewer.
 MAX_MAP_ROWS = 48
 CELL_MIN = 2
 CELL_MAX = 32
+# Glyphs `aigod_map_grid` reserves on every layer (CONTRACTS.md section 2.12).
+MAP_KEYS: dict[str, str] = {
+    "~": "water",
+    ".": "none or unclaimed",
+    "?": "other",
+}
+MAP_ORIENTATION = "row 0 is north, column 0 is west"
 
 # `look` always asks for the same downscaled frame.
 SCREENSHOT_MAX_DIMENSION = 1024
 SCREENSHOT_FORMAT = "jpg"
+# The camera glide runs with duration_s 0, so the frame is not a flight path.
+LOOK_SETTLE_S = 0.25
 
 FIND_ACTORS_MAX_LIMIT = 50
 # Kingdoms and cities read for `find_actors`, and the actor reads that follow.
 META_SCAN_LIMIT = 500
 ACTOR_SCAN_LIMIT = 60
 
-# Age ids from GAME_API.md section 6 (`AssetManager.era_library`).
+# Age ids from GAME_API.md section 6 (`AssetManager.era_library`), minus
+# `age_unknown`: the bridge and the age tools reject it.
 AGE_IDS: tuple[str, ...] = (
     "age_hope",
     "age_sun",
@@ -78,11 +100,10 @@ AGE_IDS: tuple[str, ...] = (
     "age_ice",
     "age_ash",
     "age_despair",
-    "age_unknown",
 )
-# `aigod_war_start` type ids (CONTRACTS.md section 2.5); `spite` is the total
-# war of 0.51.2, which takes no defender.
-WAR_TYPE_IDS: tuple[str, ...] = ("normal", "spite", "inspire", "rebellion", "whisper_of_war")
+# `aigod_war_start` type ids (CONTRACTS.md section 2.5), minus the total war
+# `spite`, which takes no defender and is rejected.
+WAR_TYPE_IDS: tuple[str, ...] = ("normal", "inspire", "rebellion", "whisper_of_war")
 
 
 class MapLayer(StrEnum):
@@ -106,6 +127,22 @@ class CatalogKind(StrEnum):
     war_types = "war_types"
 
 
+# The asset catalogs are static for a game build, so one read per episode is
+# enough. `laws` is not here: a law can be switched during an episode, so every
+# read asks the bridge.
+CACHED_KINDS = frozenset(
+    {
+        CatalogKind.powers,
+        CatalogKind.actors,
+        CatalogKind.traits,
+        CatalogKind.items,
+        CatalogKind.plots,
+        CatalogKind.ages,
+        CatalogKind.war_types,
+    }
+)
+
+
 async def _call(
     ctx: ToolContext, command: str, args: dict[str, Any] | None = None
 ) -> dict[str, Any]:
@@ -114,8 +151,21 @@ async def _call(
         return await ctx.bridge.call(command, args or {})
     except HubError as error:
         if error.detail.get("bridge_code") == UNKNOWN_COMMAND:
-            raise HubError(HubErrorCode.INTERNAL, f"bridge command missing: {command}") from None
+            raise HubError(
+                HubErrorCode.INTERNAL,
+                f"bridge command missing: {command}",
+                {"bridge_code": UNKNOWN_COMMAND, "command": command},
+            ) from error
         raise
+
+
+def _json_size(data: dict[str, Any]) -> int:
+    """Characters the MCP server sends, the form the size budget is about.
+
+    `mcp_server/server.py` writes tool data with `ensure_ascii=False` and no
+    separator spaces, so escaping and padding must not be counted here.
+    """
+    return len(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
 
 def _items(payload: dict[str, Any], key: str) -> list[dict[str, Any]]:
@@ -220,7 +270,7 @@ def _fit_budget(
         data["top_kingdoms"] = kept_kingdoms
         _flag(data, "more_wars", wars_more or len(kept_wars) < len(wars))
         _flag(data, "more_kingdoms", kingdoms_more or len(kept_kingdoms) < len(kingdoms))
-        if len(json.dumps(data)) <= SIZE_BUDGET:
+        if _json_size(data) <= SIZE_BUDGET:
             return data
         if kept_wars:
             kept_wars.pop()
@@ -239,10 +289,12 @@ async def world_overview(ctx: ToolContext, _args: WorldOverviewArgs) -> ToolResu
     world_time = await _call(ctx, "aigod_world_time")
     state = await _call(ctx, "get_world_state")
     kingdoms = _items(await _call(ctx, "list_kingdoms"), "items")
-    war_page = await _call(ctx, "aigod_wars_list", {"limit": MAX_WARS, "offset": 0})
-    wars = [compact(_war_row(war)) for war in _items(war_page, "wars")]
+    war_page = await _call(ctx, "aigod_wars_list", {"limit": WAR_SCAN_LIMIT, "offset": 0})
+    every_war = _items(war_page, "wars")
+    # `at_war_with` comes from every war read; the payload shows the first ten.
+    enemies = _wars_by_kingdom(every_war)
+    wars, more_wars = truncate([compact(_war_row(war)) for war in every_war], MAX_WARS)
     patrons = _patrons(ctx)
-    enemies = _wars_by_kingdom(_items(war_page, "wars"))
 
     ranked = sorted(
         kingdoms,
@@ -270,7 +322,7 @@ async def world_overview(ctx: ToolContext, _args: WorldOverviewArgs) -> ToolResu
             data,
             wars=wars,
             kingdoms=top,
-            wars_more=bool(war_page.get("has_more")),
+            wars_more=more_wars > 0 or bool(war_page.get("has_more")),
             kingdoms_more=more_kingdoms > 0,
         )
     )
@@ -282,15 +334,14 @@ def _cell_for(width: int, height: int) -> int:
     return min(CELL_MAX, max(CELL_MIN, ceil(longest / MAX_MAP_ROWS)))
 
 
-def _asset_label(asset_id: str) -> str:
-    """A readable label for an asset id; the game's locale files are not readable here."""
-    return asset_id.replace("_", " ")
-
-
 async def _legend(
     ctx: ToolContext, layer: MapLayer, legend: dict[str, Any]
 ) -> dict[str, dict[str, Any]]:
-    """One legend entry per glyph: the id the map holds and a readable name."""
+    """One entry per glyph: the id the map holds, plus the owner name for kingdoms.
+
+    A terrain or biome glyph already is the asset id, so a name would only
+    repeat it; a kingdom glyph is a bare number, and the name is what it means.
+    """
     names: dict[str, str] = {}
     if layer is MapLayer.kingdom:
         kingdoms = await _call(
@@ -300,7 +351,7 @@ async def _legend(
     entries: dict[str, dict[str, Any]] = {}
     for glyph, value in legend.items():
         entry: dict[str, Any] = {"id": value}
-        name = names.get(str(value)) if layer is MapLayer.kingdom else _asset_label(str(value))
+        name = names.get(str(value)) if layer is MapLayer.kingdom else None
         if name:
             entry["name"] = name
         entries[glyph] = entry
@@ -327,6 +378,8 @@ async def map_summary(ctx: ToolContext, args: MapSummaryArgs) -> ToolResult:
             "layer": args.layer.value,
             "cell": grid.get("cell", cell),
             "size": {"width": grid.get("width"), "height": grid.get("height")},
+            "keys": MAP_KEYS,
+            "orientation": MAP_ORIENTATION,
             "rows": grid.get("rows") or [],
             "legend": legend,
         }
@@ -336,7 +389,9 @@ async def map_summary(ctx: ToolContext, args: MapSummaryArgs) -> ToolResult:
 class PageArgs(ContractModel):
     """A page of a list (CONTRACTS.md section 1)."""
 
-    limit: int = Field(default=50, ge=1, le=500, description="Rows to return.")
+    limit: int = Field(
+        default=50, ge=1, le=MAX_PAGE, description=f"Rows to return (at most {MAX_PAGE})."
+    )
     offset: int = Field(default=0, ge=0, description="Rows to skip.")
 
 
@@ -497,10 +552,12 @@ async def family_tree(ctx: ToolContext, args: FamilyTreeArgs) -> ToolResult:
     ]
     kept, has_more = page(rows, args.limit, args.offset)
     on_page = {row["id"] for row in kept}
+    # An edge is kept when either end is on the page: a page of children still
+    # shows who their parents are.
     edges = [
         {"parent": edge.get("parent_id"), "child": edge.get("child_id")}
         for edge in _items(tree, "edges")
-        if edge.get("parent_id") in on_page and edge.get("child_id") in on_page
+        if edge.get("parent_id") in on_page or edge.get("child_id") in on_page
     ]
     return ToolResult(
         {
@@ -547,13 +604,8 @@ def _actor_matches(detail: dict[str, Any], args: FindActorsArgs) -> bool:
         return False
     if args.species is not None and detail.get("species_id") != args.species:
         return False
-    near = args.near
-    if near is not None:
-        x, y = detail.get("x"), detail.get("y")
-        if not isinstance(x, int | float) or not isinstance(y, int | float):
-            return False
-        if (x - near.x) ** 2 + (y - near.y) ** 2 > near.r**2:
-            return False
+    if args.near is not None and not _within_radius(detail, args.near):
+        return False
     return True
 
 
@@ -573,48 +625,89 @@ def _notable_row(detail: dict[str, Any], notable: str) -> dict[str, Any]:
     return row
 
 
-async def _notable_candidates(ctx: ToolContext, args: FindActorsArgs) -> dict[int, str]:
-    """King and city-leader ids, with why; no bridge command lists favorites."""
-    candidates: dict[int, str] = {}
-    kingdoms = await _call(
-        ctx, "aigod_meta_list", {"type": "kingdom", "limit": META_SCAN_LIMIT, "offset": 0}
-    )
-    for kingdom in _items(kingdoms, "items"):
-        if args.kingdom_id is not None and kingdom.get("id") != args.kingdom_id:
-            continue
+def _extra(detail: dict[str, Any]) -> dict[str, Any]:
+    """The `extra` block of an `aigod_meta_get` result, or an empty one."""
+    extra = detail.get("extra")
+    return extra if isinstance(extra, dict) else {}
+
+
+async def _notable_candidates(
+    ctx: ToolContext, args: FindActorsArgs
+) -> AsyncIterator[tuple[int, str]]:
+    """King and city-leader ids, read lazily; no bridge command lists favorites.
+
+    With `kingdom_id` only that kingdom and its own cities are read, so a call
+    costs three bridge commands plus one per city instead of walking the whole
+    world. Without it, every kingdom's king comes first, then every city leader.
+    """
+    seen: set[int] = set()
+
+    def first_time(actor_id: Any) -> int | None:
+        if not isinstance(actor_id, int) or actor_id in seen:
+            return None
+        seen.add(actor_id)
+        return actor_id
+
+    if args.kingdom_id is not None:
+        kingdoms: list[dict[str, Any]] = [{"id": args.kingdom_id}]
+    else:
+        page = await _call(
+            ctx, "aigod_meta_list", {"type": "kingdom", "limit": META_SCAN_LIMIT, "offset": 0}
+        )
+        kingdoms = _items(page, "items")
+    for kingdom in kingdoms:
         detail = await _call(ctx, "aigod_meta_get", {"type": "kingdom", "id": kingdom.get("id")})
-        extra = detail.get("extra") if isinstance(detail.get("extra"), dict) else {}
-        king_id = extra.get("king_id")
-        if isinstance(king_id, int):
-            candidates.setdefault(king_id, "king")
-    cities = await _call(
-        ctx, "aigod_meta_list", {"type": "city", "limit": META_SCAN_LIMIT, "offset": 0}
-    )
-    for city in _items(cities, "items"):
+        king_id = first_time(_extra(detail).get("king_id"))
+        if king_id is not None:
+            yield king_id, "king"
+
+    if args.kingdom_id is not None:
+        page = await _call(ctx, "list_cities", {"kingdom_id": args.kingdom_id})
+    else:
+        page = await _call(
+            ctx, "aigod_meta_list", {"type": "city", "limit": META_SCAN_LIMIT, "offset": 0}
+        )
+    for city in _items(page, "items"):
         detail = await _call(ctx, "aigod_meta_get", {"type": "city", "id": city.get("id")})
-        extra = detail.get("extra") if isinstance(detail.get("extra"), dict) else {}
-        if args.kingdom_id is not None and extra.get("kingdom_id") != args.kingdom_id:
-            continue
-        leader_id = extra.get("leader_id")
-        if isinstance(leader_id, int):
-            candidates.setdefault(leader_id, "leader")
-    return candidates
+        leader_id = first_time(_extra(detail).get("leader_id"))
+        if leader_id is not None:
+            yield leader_id, "leader"
 
 
 async def _notable_actors(
     ctx: ToolContext, args: FindActorsArgs
 ) -> tuple[list[dict[str, Any]], bool]:
-    candidates = await _notable_candidates(ctx, args)
+    """Notable rows, read lazily: nothing past the page is fetched from the bridge."""
     rows: list[dict[str, Any]] = []
     scanned = 0
-    for actor_id, notable in candidates.items():
-        if len(rows) >= args.limit or scanned >= ACTOR_SCAN_LIMIT:
-            break
-        scanned += 1
-        detail = await _call(ctx, "aigod_actor_get", {"actor_id": actor_id})
-        if _actor_matches(detail, args):
-            rows.append(_notable_row(detail, notable))
-    return rows, scanned < len(candidates)
+    source = _notable_candidates(ctx, args)
+    try:
+        while len(rows) < args.limit and scanned < ACTOR_SCAN_LIMIT:
+            try:
+                actor_id, notable = await anext(source)
+            except StopAsyncIteration:
+                return rows, False
+            scanned += 1
+            try:
+                detail = await _call(ctx, "aigod_actor_get", {"actor_id": actor_id})
+            except HubError as error:
+                if error.code == HubErrorCode.BAD_ARGS:
+                    # "actor N not found": the unit died since the meta read.
+                    continue
+                raise
+            if _actor_matches(detail, args):
+                rows.append(_notable_row(detail, notable))
+    finally:
+        await source.aclose()
+    return rows, True
+
+
+def _within_radius(row: dict[str, Any], near: NearArgs) -> bool:
+    """True when the row's tile is inside the search circle."""
+    x, y = row.get("x"), row.get("y")
+    if not isinstance(x, int | float) or not isinstance(y, int | float):
+        return False
+    return (x - near.x) ** 2 + (y - near.y) ** 2 <= near.r**2
 
 
 async def _queried_actors(
@@ -626,6 +719,9 @@ async def _queried_actors(
     if args.species is not None:
         query["race"] = args.species
     if args.near is not None:
+        # `query_actors` filters a half-open square; the radius is a circle, so
+        # the square narrows the read and the distance check below narrows it
+        # to what `near` promises.
         query["in_rect"] = {
             "x": int(args.near.x - args.near.r),
             "y": int(args.near.y - args.near.r),
@@ -643,6 +739,8 @@ async def _queried_actors(
         }
         for actor in _items(payload, "items")
     ]
+    if args.near is not None:
+        rows = [row for row in rows if _within_radius(row, args.near)]
     return compact(rows), bool(payload.get("has_more"))
 
 
@@ -702,10 +800,13 @@ async def look(ctx: ToolContext, args: LookArgs) -> ToolResult:
     data: dict[str, Any] = {}
     if args.x is not None and args.y is not None:
         if _can_move_camera(ctx.god.role):
-            query: dict[str, Any] = {"x": args.x, "y": args.y}
+            # `duration_s: 0` puts the camera on the tile at once; the settle
+            # pause lets the game draw that frame before the screenshot is taken.
+            query: dict[str, Any] = {"x": args.x, "y": args.y, "duration_s": 0}
             if args.zoom is not None:
                 query["zoom"] = args.zoom
             camera = await _call(ctx, "aigod_camera_move", query)
+            await asyncio.sleep(LOOK_SETTLE_S)
             data["camera"] = {"moved": True, "eta_s": camera.get("eta_s")}
         else:
             data["camera"] = {"moved": False, "reason": "your role cannot move the camera"}
@@ -784,6 +885,9 @@ async def _fetch_catalog(ctx: ToolContext, kind: CatalogKind) -> list[dict[str, 
 
 
 async def _catalog_rows(ctx: ToolContext, kind: CatalogKind) -> list[dict[str, Any]]:
+    """One catalog, from the cache when the ids cannot change during an episode."""
+    if kind not in CACHED_KINDS:
+        return [compact(row) for row in await _fetch_catalog(ctx, kind)]
     cache = _cache(ctx)
     key = (ctx.episode.record.episode_id, kind.value)
     if key not in cache:
@@ -841,8 +945,9 @@ def register(registry: ToolRegistry) -> None:
             "map_summary",
             (
                 "A coarse map: one character per cell (cell size chosen so rows stay short)"
-                " with a legend naming every character. Layers: terrain, kingdom, biome."
-                " Never a full tile array; read one tile at a time with other tools." + NO_MANA
+                " with a legend for every character. Layers: terrain, kingdom, biome."
+                " `~` is water, `.` is unclaimed or no biome, `?` is other; row 0 is"
+                " north. Never a full tile array." + NO_MANA
             ),
             MapSummaryArgs,
             map_summary,
@@ -935,7 +1040,7 @@ def register(registry: ToolRegistry) -> None:
             (
                 "The asset ids the acting tools accept: powers, actors, traits, items,"
                 " laws, ages, plots or war_types. `filter` keeps ids and names containing"
-                " a text. Cached per episode, paged." + NO_MANA
+                " a text. Cached per episode, except laws, which are read fresh; paged." + NO_MANA
             ),
             CatalogArgs,
             catalog,

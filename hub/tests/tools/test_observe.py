@@ -3,13 +3,14 @@
 Each tool is called through its handler with a `ToolContext` built here: the
 fake bridge for the game, a container holding only the ports a test wants
 (`mana_ledger`, `god_registry`), a throwaway episode and `FixedClock`. The tests
-assert shapes, paging, the size budget and the missing-command path, not just
-that a call succeeded.
+assert shapes, paging, bridge traffic, the size budget and the missing-command
+path, not just that a call succeeded.
 """
 
 from __future__ import annotations
 
 import json
+import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -18,7 +19,6 @@ import pytest
 from fakes.client import FakeBridgeClient
 from fakes.fake_bridge import make_app
 from fakes.fake_world import FakeWorld, Kingdom, War
-from fakes.handlers.aigod_camerawork import camera_state
 from pydantic import ValidationError
 
 from aigod.contracts.common import Role
@@ -46,6 +46,8 @@ OBSERVE_TOOLS = (
     "look",
     "catalog",
 )
+CAMERA_ROLES = (Role.director, Role.human)
+OTHER_ROLES = (Role.god, Role.narrator, Role.observer)
 
 
 def _identity(god_id: str, role: Role, patron_kingdom_id: int | None = None) -> GodIdentity:
@@ -59,12 +61,13 @@ def make_context(
     *,
     role: Role = Role.observer,
     container: ServiceContainer | None = None,
+    slug: str = "h04-observe",
 ) -> ToolContext:
     """A tool context over `bridge`, with only the ports the test set."""
     return ToolContext(
         god=_identity("watcher", role),
         container=container if container is not None else ServiceContainer(),
-        episode=Episode.create(tmp_path / "episodes", "h04-observe"),
+        episode=Episode.create(tmp_path / "episodes", slug),
         clock=FixedClock(datetime(2026, 12, 5)),
         bridge=bridge,
     )
@@ -83,6 +86,25 @@ class CountingBridge:
 
     async def health(self) -> dict[str, Any]:
         return await self._inner.health()
+
+
+class RecordingBridge:
+    """A BridgePort that records every command with the arguments it was given."""
+
+    def __init__(self, inner: Any) -> None:
+        self._inner = inner
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+        sent = dict(args or {})
+        self.calls.append((name, sent))
+        return await self._inner.call(name, sent)
+
+    async def health(self) -> dict[str, Any]:
+        return await self._inner.health()
+
+    def names(self) -> list[str]:
+        return [name for name, _args in self.calls]
 
 
 class FakeLedger:
@@ -105,6 +127,11 @@ class FakeGodRegistry:
 
     def identities(self) -> list[GodIdentity]:
         return self._identities
+
+
+def _wire(data: dict[str, Any]) -> int:
+    """The size the MCP server sends: no ASCII escaping, no separator spaces."""
+    return len(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
 
 
 def test_registration_metadata() -> None:
@@ -149,7 +176,29 @@ async def test_world_overview_reports_the_fixture(bridge, tmp_path: Path) -> Non
 async def test_world_overview_fits_the_size_budget(bridge, tmp_path: Path) -> None:
     ctx = make_context(bridge, tmp_path)
     result = await observe.world_overview(ctx, observe.WorldOverviewArgs())
-    assert len(json.dumps(result.data)) <= observe.SIZE_BUDGET
+    assert _wire(result.data) <= observe.SIZE_BUDGET
+
+
+async def test_world_overview_measures_the_wire_form(
+    bridge, fake_world: FakeWorld, tmp_path: Path
+) -> None:
+    """The budget counts the bytes the server sends, not escaped ASCII.
+
+    Eight kingdoms with long non-ASCII names escape to well over 1500
+    characters, so a guard measured on `json.dumps` defaults would have dropped
+    rows. Measured on the wire form, every kingdom stays.
+    """
+    long_name = "ø" * 40
+    for kingdom in fake_world.kingdoms:
+        kingdom.name = long_name
+    for index in range(5, 9):
+        fake_world.kingdoms.append(Kingdom(id=index, name=long_name, race="human", created_year=1))
+    ctx = make_context(bridge, tmp_path)
+    data = (await observe.world_overview(ctx, observe.WorldOverviewArgs())).data
+
+    assert len(data["top_kingdoms"]) == 8, "no kingdom was dropped"
+    assert _wire(data) <= observe.SIZE_BUDGET
+    assert len(json.dumps(data)) > observe.SIZE_BUDGET, "the escaped form is the bigger one"
 
 
 async def test_world_overview_reports_mana_and_patrons(bridge, tmp_path: Path) -> None:
@@ -164,6 +213,28 @@ async def test_world_overview_reports_mana_and_patrons(bridge, tmp_path: Path) -
     assert ledger.asked == ["watcher"]
     assert data["top_kingdoms"][0]["god"] == "ignis"
     assert "god" not in data["top_kingdoms"][1]
+
+
+async def test_world_overview_reads_wars_for_at_war_with(
+    bridge, fake_world: FakeWorld, tmp_path: Path
+) -> None:
+    """`at_war_with` comes from up to 500 wars; the payload shows ten of them."""
+    for index in range(2, 12):
+        fake_world.wars.append(
+            War(id=index, name=f"War {index}", attacker_ids=[1], defender_ids=[3])
+        )
+    fake_world.wars.append(War(id=12, name="Last war", attacker_ids=[1], defender_ids=[4]))
+    recording = RecordingBridge(bridge)
+    ctx = make_context(recording, tmp_path)
+    data = (await observe.world_overview(ctx, observe.WorldOverviewArgs())).data
+
+    assert ("aigod_wars_list", {"limit": observe.WAR_SCAN_LIMIT, "offset": 0}) in recording.calls
+    assert [war["id"] for war in data["wars"]] == list(range(1, 11))
+    assert data["more_wars"] is True
+    rows = {row["id"]: row for row in data["top_kingdoms"]}
+    assert rows[1]["wars"] == [2, 3, 4], "war 12 is not shown but still counts"
+    assert rows[3]["wars"] == [1]
+    assert rows[4]["wars"] == [1]
 
 
 async def test_world_overview_caps_rows_and_stays_in_budget(
@@ -190,7 +261,7 @@ async def test_world_overview_caps_rows_and_stays_in_budget(
     assert len(data["wars"]) <= observe.MAX_WARS
     assert data["more_kingdoms"] is True
     assert data["more_wars"] is True
-    assert len(json.dumps(data)) <= observe.SIZE_BUDGET
+    assert _wire(data) <= observe.SIZE_BUDGET
 
 
 async def test_world_overview_without_a_world_is_game_rejected(
@@ -215,8 +286,9 @@ async def test_map_summary_keeps_rows_short(bridge, tmp_path: Path) -> None:
     assert {len(row) for row in data["rows"]} == {observe.MAX_MAP_ROWS}
     assert data["legend"], "the fixture paints land, so some glyph is a tile"
     for entry in data["legend"].values():
-        assert entry["name"] == entry["id"].replace("_", " ")
-        assert "color_hex" not in entry
+        assert set(entry) == {"id"}, "a terrain glyph already is the asset id"
+    assert data["keys"] == {"~": "water", ".": "none or unclaimed", "?": "other"}
+    assert "north" in data["orientation"]
 
 
 async def test_map_summary_kingdom_legend_names_the_owners(bridge, tmp_path: Path) -> None:
@@ -237,6 +309,7 @@ async def test_map_summary_biome_layer(bridge, tmp_path: Path) -> None:
     assert data["layer"] == "biome"
     assert data["legend"]
     assert all(entry["id"].startswith("biome_") for entry in data["legend"].values())
+    assert all("name" not in entry for entry in data["legend"].values())
 
 
 async def test_list_kingdoms_pages_and_drops_colors(bridge, tmp_path: Path) -> None:
@@ -286,6 +359,16 @@ async def test_list_cities_filters_one_kingdom(bridge, tmp_path: Path) -> None:
     page = (await observe.list_cities(ctx, observe.ListCitiesArgs(limit=1, offset=1))).data
     assert [row["id"] for row in page["items"]] == [2]
     assert (page["count"], page["has_more"]) == (8, True)
+
+
+def test_page_arguments_are_capped_at_100() -> None:
+    assert observe.PageArgs(limit=observe.MAX_PAGE).limit == observe.MAX_PAGE == 100
+    with pytest.raises(ValidationError):
+        observe.PageArgs(limit=observe.MAX_PAGE + 1)
+    with pytest.raises(ValidationError):
+        observe.ListCitiesArgs(limit=observe.MAX_PAGE + 1)
+    with pytest.raises(ValidationError):
+        observe.FamilyTreeArgs(actor_id=1, limit=observe.MAX_PAGE + 1)
 
 
 async def test_kingdom_detail_drops_colors_and_nulls(bridge, tmp_path: Path) -> None:
@@ -357,7 +440,7 @@ async def test_family_tree_nodes_and_edges(bridge, fake_world: FakeWorld, tmp_pa
     assert data["has_more"] is False
 
 
-async def test_family_tree_page_keeps_only_its_own_edges(
+async def test_family_tree_page_keeps_edges_that_touch_it(
     bridge, fake_world: FakeWorld, tmp_path: Path
 ) -> None:
     fake_world.ext["metaobjects"] = {"parents": {2: [1], 3: [1]}}
@@ -367,7 +450,7 @@ async def test_family_tree_page_keeps_only_its_own_edges(
     ).data
 
     assert [node["id"] for node in data["nodes"]] == [2]
-    assert data["edges"] == [], "an edge with a node off the page is not shown"
+    assert data["edges"] == [{"parent": 1, "child": 2}], "the edge touches the page"
     assert data["has_more"] is True
 
 
@@ -405,6 +488,13 @@ async def test_actor_detail_keeps_the_contract_fields(bridge, tmp_path: Path) ->
     }
 
 
+async def test_actor_detail_reads_the_actor_command(bridge, tmp_path: Path) -> None:
+    recording = RecordingBridge(bridge)
+    ctx = make_context(recording, tmp_path)
+    await observe.actor_detail(ctx, observe.ActorIdArgs(id=1))
+    assert recording.calls == [("aigod_actor_get", {"actor_id": 1})]
+
+
 async def test_actor_detail_unknown_id(bridge, tmp_path: Path) -> None:
     ctx = make_context(bridge, tmp_path)
     with pytest.raises(HubError) as info:
@@ -435,6 +525,47 @@ async def test_find_actors_notable_rows_carry_ids(bridge, tmp_path: Path) -> Non
     assert all("id" in row for row in rows)
 
 
+async def test_find_actors_kingdom_reads_only_that_kingdom(bridge, tmp_path: Path) -> None:
+    counting = CountingBridge(bridge)
+    ctx = make_context(counting, tmp_path)
+    data = (await observe.find_actors(ctx, observe.FindActorsArgs(kingdom_id=2))).data
+
+    assert [row["id"] for row in data["items"]] == [11, 12, 16]
+    # Lazy: each candidate is read and looked up before the next one is asked
+    # for, so the kingdom and its cities are the only meta objects read.
+    assert counting.calls == [
+        "aigod_meta_get",  # kingdom 2, for its king
+        "aigod_actor_get",  # king 11
+        "list_cities",  # kingdom 2's own cities
+        "aigod_meta_get",  # city 3, for its leader
+        "aigod_actor_get",  # leader 12
+        "aigod_meta_get",  # city 4, for its leader
+        "aigod_actor_get",  # leader 16
+    ]
+    assert "aigod_meta_list" not in counting.calls
+
+
+async def test_find_actors_stops_reading_at_the_limit(bridge, tmp_path: Path) -> None:
+    """Candidates are lazy: a one-row page never reads the city half."""
+    counting = CountingBridge(bridge)
+    ctx = make_context(counting, tmp_path)
+    data = (await observe.find_actors(ctx, observe.FindActorsArgs(limit=1))).data
+
+    assert [row["id"] for row in data["items"]] == [1]
+    assert data["more"] is True
+    assert counting.calls == ["aigod_meta_list", "aigod_meta_get", "aigod_actor_get"]
+
+
+async def test_find_actors_skips_a_unit_that_died(
+    bridge, fake_world: FakeWorld, tmp_path: Path
+) -> None:
+    fake_world.actors = [actor for actor in fake_world.actors if actor.id != 1]
+    ctx = make_context(bridge, tmp_path)
+    data = (await observe.find_actors(ctx, observe.FindActorsArgs(kingdom_id=1))).data
+
+    assert [row["id"] for row in data["items"]] == [2, 6], "the dead king is not an error"
+
+
 async def test_find_actors_filters_kingdom_and_species(bridge, tmp_path: Path) -> None:
     ctx = make_context(bridge, tmp_path)
     kingdom = (await observe.find_actors(ctx, observe.FindActorsArgs(kingdom_id=2))).data
@@ -458,6 +589,32 @@ async def test_find_actors_near_a_tile(bridge, tmp_path: Path) -> None:
     assert [row["id"] for row in near] == [21]
 
 
+async def test_find_actors_near_honours_the_radius(
+    bridge, fake_world: FakeWorld, tmp_path: Path
+) -> None:
+    """`query_actors` filters a square; `near` promises a circle."""
+    near_actor, far_actor = fake_world.actors[0], fake_world.actors[1]
+    for actor, (x, y) in ((near_actor, (10, 10)), (far_actor, (13, 13))):
+        actor.race = "dragon"
+        actor.x, actor.y = x, y
+    ctx = make_context(bridge, tmp_path)
+    tiles = []
+    for radius in (4, 5):
+        data = (
+            await observe.find_actors(
+                ctx,
+                observe.FindActorsArgs(
+                    species="dragon", notable_only=False, near={"x": 10, "y": 10, "r": radius}
+                ),
+            )
+        ).data
+        tiles.append([(row["x"], row["y"]) for row in data["items"]])
+        assert all("id" not in row for row in data["items"])
+
+    assert tiles[0] == [(10, 10)], "the (13, 13) corner is 4.24 tiles away"
+    assert tiles[1] == [(10, 10), (13, 13)]
+
+
 async def test_find_actors_limit_and_more(bridge, tmp_path: Path) -> None:
     ctx = make_context(bridge, tmp_path)
     data = (await observe.find_actors(ctx, observe.FindActorsArgs(limit=2))).data
@@ -478,13 +635,14 @@ async def test_find_actors_plain_rows_have_no_ids(bridge, tmp_path: Path) -> Non
     assert all("id" not in row for row in rows)
 
 
-async def test_find_actors_rejects_an_oversized_limit() -> None:
+def test_find_actors_rejects_an_oversized_limit() -> None:
     with pytest.raises(ValidationError):
         observe.FindActorsArgs(limit=observe.FIND_ACTORS_MAX_LIMIT + 1)
 
 
-async def test_look_does_not_move_a_god_camera(bridge, tmp_path: Path) -> None:
-    ctx = make_context(bridge, tmp_path, role=Role.god)
+@pytest.mark.parametrize("role", OTHER_ROLES)
+async def test_look_does_not_move_a_camera_less_role(bridge, tmp_path: Path, role: Role) -> None:
+    ctx = make_context(bridge, tmp_path, role=role)
     result = await observe.look(ctx, observe.LookArgs(x=10, y=20))
 
     assert result.data["camera"] == {
@@ -498,31 +656,50 @@ async def test_look_does_not_move_a_god_camera(bridge, tmp_path: Path) -> None:
 
     camera = await bridge.call("aigod_camera_get")
     assert camera["moving"] is False
+    assert (camera["x"], camera["y"]) == (47.5, 47.5), "the camera did not move"
 
 
-async def test_look_moves_the_camera_for_a_director(
-    bridge, fake_world: FakeWorld, tmp_path: Path
+@pytest.mark.parametrize("role", CAMERA_ROLES)
+async def test_look_moves_then_waits_then_screenshots(
+    bridge, fake_world: FakeWorld, tmp_path: Path, role: Role
 ) -> None:
-    ctx = make_context(bridge, tmp_path, role=Role.director)
+    """A camera role gets `aigod_camera_move` first, a settle, then the frame."""
+    recording = RecordingBridge(bridge)
+    ctx = make_context(recording, tmp_path, role=role)
+    started = time.monotonic()
     result = await observe.look(ctx, observe.LookArgs(x=10, y=20, zoom=30))
+    elapsed = time.monotonic() - started
 
-    assert result.data["camera"] == {"moved": True, "eta_s": 2}
-    assert result.data["width"] <= observe.SCREENSHOT_MAX_DIMENSION
+    assert recording.names() == ["aigod_camera_move", "screenshot"]
+    move = recording.calls[0][1]
+    assert move == {"x": 10.0, "y": 20.0, "zoom": 30.0, "duration_s": 0}
+    shot = recording.calls[1][1]
+    assert shot == {"max_dimension": 1024, "format": "jpg"}
+    assert observe.SCREENSHOT_MAX_DIMENSION == 1024
+    assert elapsed >= observe.LOOK_SETTLE_S, "the screenshot waits for the frame"
+    assert result.data["camera"] == {"moved": True, "eta_s": 0}
     assert result.images
 
-    # The camera glide is still running: `aigod_camera_get` reports the pose on
-    # its way there, so the target is read from the tween itself.
     camera = await bridge.call("aigod_camera_get")
-    assert camera["moving"] is True
-    tween = camera_state(fake_world)["tween"]
-    assert tween is not None
-    assert tween["end"] == (10.0, 20.0, 30.0)
-    assert tween["duration"] == 2.0
+    assert camera["moving"] is False
+    assert (camera["x"], camera["y"], camera["zoom"]) == (10.0, 20.0, 30.0)
 
 
-async def test_look_needs_both_coordinates() -> None:
+@pytest.mark.parametrize("role", OTHER_ROLES + CAMERA_ROLES)
+async def test_look_without_coordinates_never_moves(bridge, tmp_path: Path, role: Role) -> None:
+    recording = RecordingBridge(bridge)
+    ctx = make_context(recording, tmp_path, role=role)
+    result = await observe.look(ctx, observe.LookArgs())
+    assert "camera" not in result.data
+    assert recording.names() == ["screenshot"]
+    assert result.images
+
+
+def test_look_needs_both_coordinates() -> None:
     with pytest.raises(ValidationError):
         observe.LookArgs(x=10)
+    with pytest.raises(ValidationError):
+        observe.LookArgs(y=20)
     with pytest.raises(ValidationError):
         observe.LookArgs(zoom=20)
 
@@ -538,6 +715,30 @@ async def test_catalog_is_cached_per_episode(bridge, tmp_path: Path) -> None:
     assert first["count"] == 10
     assert first["has_more"] is False
     assert first["items"][0] == {"id": "bless", "tab": "nature", "target": "tile", "radius": True}
+
+
+async def test_catalog_cache_is_per_episode(bridge, tmp_path: Path) -> None:
+    counting = CountingBridge(bridge)
+    container = ServiceContainer()
+    first = make_context(counting, tmp_path, container=container, slug="h04-one")
+    second = make_context(counting, tmp_path, container=container, slug="h04-two")
+
+    await observe.catalog(first, observe.CatalogArgs(kind="powers"))
+    await observe.catalog(second, observe.CatalogArgs(kind="powers"))
+    assert counting.calls.count("list_powers") == 2, "a new episode reads its own catalogue"
+
+
+async def test_catalog_reads_laws_every_time(bridge, tmp_path: Path) -> None:
+    counting = CountingBridge(bridge)
+    ctx = make_context(counting, tmp_path)
+    before = (await observe.catalog(ctx, observe.CatalogArgs(kind="laws", filter="diplomacy"))).data
+    assert before["items"] == [{"id": "world_law_diplomacy", "enabled": True}]
+
+    await bridge.call("aigod_law_set", {"law_id": "world_law_diplomacy", "enabled": False})
+    after = (await observe.catalog(ctx, observe.CatalogArgs(kind="laws", filter="diplomacy"))).data
+
+    assert counting.calls == ["aigod_laws_list", "aigod_laws_list"]
+    assert after["items"] == [{"id": "world_law_diplomacy", "enabled": False}]
 
 
 async def test_catalog_filter_is_a_substring(bridge, tmp_path: Path) -> None:
@@ -561,8 +762,8 @@ async def test_catalog_reads_every_kind_it_can(bridge, tmp_path: Path) -> None:
     items = (await observe.catalog(ctx, observe.CatalogArgs(kind="items", filter="sword"))).data
     assert [row["id"] for row in items["items"]] == ["sword_iron", "sword_steel"]
 
-    laws = (await observe.catalog(ctx, observe.CatalogArgs(kind="laws", filter="diplomacy"))).data
-    assert laws["items"] == [{"id": "world_law_diplomacy", "enabled": True}]
+    plots = (await observe.catalog(ctx, observe.CatalogArgs(kind="plots"))).data
+    assert plots["items"], "the plot type catalogue is a bridge command"
 
 
 async def test_catalog_answers_ages_and_war_types_without_the_bridge(
@@ -572,12 +773,13 @@ async def test_catalog_answers_ages_and_war_types_without_the_bridge(
     ctx = make_context(counting, tmp_path)
 
     ages = (await observe.catalog(ctx, observe.CatalogArgs(kind="ages"))).data
-    assert ages["count"] == len(observe.AGE_IDS) == 11
+    assert ages["count"] == len(observe.AGE_IDS) == 10
     assert ages["items"][0] == {"id": "age_hope"}
+    assert "age_unknown" not in observe.AGE_IDS, "the bridge rejects it"
 
     war_types = (await observe.catalog(ctx, observe.CatalogArgs(kind="war_types"))).data
     assert [row["id"] for row in war_types["items"]] == list(observe.WAR_TYPE_IDS)
-    assert "spite" in observe.WAR_TYPE_IDS, "the 0.51.2 total war takes no defender"
+    assert "spite" not in observe.WAR_TYPE_IDS, "a total war takes no defender"
     assert counting.calls == [], "both catalogs are hub-side ids"
 
 
@@ -589,7 +791,7 @@ async def test_catalog_pages(bridge, tmp_path: Path) -> None:
     assert data["has_more"] is True
 
 
-async def test_catalog_rejects_an_unknown_kind() -> None:
+def test_catalog_rejects_an_unknown_kind() -> None:
     with pytest.raises(ValidationError):
         observe.CatalogArgs(kind="houses")
 
@@ -604,11 +806,7 @@ async def test_missing_bridge_commands_are_named(fake_world: FakeWorld, tmp_path
         calls = (
             (observe.world_overview, observe.WorldOverviewArgs(), "aigod_world_time"),
             (observe.look, observe.LookArgs(), "screenshot"),
-            (
-                observe.catalog,
-                observe.CatalogArgs(kind="plots"),
-                "aigod_plot_types_list",
-            ),
+            (observe.catalog, observe.CatalogArgs(kind="plots"), "aigod_plot_types_list"),
             (observe.list_kingdoms, observe.PageArgs(), "list_kingdoms"),
         )
         for handler, args, command in calls:
@@ -616,5 +814,9 @@ async def test_missing_bridge_commands_are_named(fake_world: FakeWorld, tmp_path
                 await handler(ctx, args)
             assert info.value.code == HubErrorCode.INTERNAL
             assert info.value.message == f"bridge command missing: {command}"
+            assert info.value.detail == {
+                "bridge_code": observe.UNKNOWN_COMMAND,
+                "command": command,
+            }
     finally:
         await client.aclose()
