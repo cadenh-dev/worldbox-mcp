@@ -24,6 +24,8 @@ Put the decompile outside the repo. Never commit decompiled game code.
 | Plugin GUID | `"com.fullya99.worldbox-mcp.bridge"` | use in `[BepInDependency]` |
 | Registry path (private) | `Plugin._bridge` (HttpBridge) → `HttpBridge._registry` (CommandRegistry) → `Register(ICommand)` | reflection, only in `src/Game/UpstreamRegistryHook.cs` (D-01) |
 
+Load order (checked in the f04 review): upstream assigns `_bridge` synchronously in its own `Awake` (`Plugin.cs:94`) and BepInEx runs a hard dependency's `Awake` first, so AiGodBridge can hook the registry in its `Awake`. Upstream notes that its plugin MonoBehaviour is destroyed shortly after `Awake` on this game (`Plugin.cs:110`), so compare that instance with `ReferenceEquals`, not Unity's `==`. MonoBehaviours created from a plugin's `Awake` may also be destroyed (upstream `MainThreadDispatcher.cs`); AiGodBridge's startup root uses `HideFlags.HideAndDontSave` and must be proven alive live (LIVE_TESTS.md f04) before g10 or g12 rely on it.
+
 If `RequiresMainThread` is `true`, upstream runs `ExecuteAsync` on the main thread. Do not `await` inside such a command (see the long remark in upstream `ICommand.cs`). Write one synchronous body and return `Task.FromResult(...)`.
 
 Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/WorldBoxBridge/Commands/Read/ListKingdomsCommand.cs` as a worked example of a command.
@@ -37,7 +39,11 @@ Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/W
 | Map size | `MapBox.width`, `MapBox.height` (check field names; upstream `WorldAccess.cs` reads them) |
 | Current game time | `World.world.getCurWorldTime()` (double); `World.world.map_stats.world_time` |
 | Year | `Date.getCurrentYear()`; `Date.getYear(double timestamp)` |
-| Paused | `Config.paused` |
+| Paused | `Config.paused` (static; upstream `pause`/`resume` write it as a property). This is the explicit pause; upstream `get_world_state.paused` also counts open windows |
+| World loading | `Config.worldLoading` (static bool, `SmoothLoader.isLoading()`); upstream `WorldAccess.IsWorldLoading` (`WorldAccess.cs:123-134`), surfaced as `get_ui_state.world_loading` |
+| Speed | `Config.time_scale_asset` (static field), then `.id` (string); upstream `GameSpeedAccess.CurrentSpeedId` (`GameSpeedAccess.cs:42-56`) |
+| Current age id | `World.world.era_manager.getCurrentAge().id` (compiles against 0.51.2; not used by upstream). Guard `era_manager` for null |
+| Game version | `UnityEngine.Application.version` (upstream `Plugin.cs`, passed to `VersionDetector.Detect`) |
 | Managers (fields on `MapBox`) | `units` (ActorManager), `kingdoms`, `kingdoms_wild`, `cities`, `wars`, `plots`, `alliances`, `clans`, `cultures`, `books`, `subspecies`, `religions`, `languages`, `families`, `armies`, `items` (ItemManager), `diplomacy` (DiplomacyManager), `buildings`; internal: `era_manager` (WorldAgeManager), `world_laws` (WorldLaws), `nameplate_manager`, `save_manager`, `map_stats` |
 | Object by id | every manager inherits `SystemManager<T,D>.get(long id)` → object or null |
 | Iterate | managers implement `IEnumerable<T>` (`foreach (var k in World.world.kingdoms)`) |

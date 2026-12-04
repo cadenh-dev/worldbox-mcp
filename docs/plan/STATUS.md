@@ -4,16 +4,16 @@ Owned by the orchestrating agent. Delegated agents never edit this file. Update 
 
 States: `todo` (dependencies not accepted) · `ready` (can launch) · `needs-refine` (run a design unit first, HANDOFF.md §6) · `running` · `review` · `accepted-build` (C#: built and tested without the game) · `accepted-live` (C#: live checks passed) · `accepted` (Python/web) · `blocked`.
 
-Last update: 2026-12-03. Wave 1 (f01) accepted and merged; Wave 2 (f02, f04) next. Targets follow the fleet routing matrix in HANDOFF.md §2 (re-read on DESKTOP-BQN5VN2: Claude roles on Claude Zach, Kiro on Haiku 5.5, tier E and the DeepSeek low-context slot on Mistral Vibe). The plan is committed on branch `ai-god-plan`, not on `main`. `origin` has it up to c5c33ed; later commits are local until the user asks for a push.
+Last update: 2026-12-03. Wave 1 (f01) accepted and merged; Wave 2 (f02, f04) running. Targets follow the fleet routing matrix in HANDOFF.md §2 (re-read on DESKTOP-BQN5VN2: Claude roles on Claude Zach, Kiro on Haiku 5.5, tier E and the DeepSeek low-context slot on Mistral Vibe). The plan is committed on branch `ai-god-plan`, not on `main`. `origin` has it up to c5c33ed; later commits are local until the user asks for a push.
 
 ## Phase 0
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
 | f01-scaffold | 2 | accepted-build | Cursor DeepSeek Flash (high) | – | wp/f01-scaffold-r2 (cd1106f) | – | Merged into ai-god-plan. Gates: Kiro PASS x2, Sonnet approve after 1 fix round. Contract fix b05f782. Open nits for a Kiro test-hardening unit: pin the CHOOSE_MODEL placeholder in a test; Iterator[str] on probe_package |
-| f02-contracts | 3 | todo | Cursor Grok 4.7 (high) | f01-scaffold | – | – |  |
+| f02-contracts | 3 | running | Cursor Grok 4.7 (high) | f01-scaffold | wp/f02-contracts | – | Wave 2, launched from 8f06f62 |
 | f03-fake-bridge | 3 | todo | Cursor DeepSeek Flash (max) | f02-contracts | – | – |  |
-| f04-bridge-core | 4 | todo | Codex sol (high) | f01-scaffold | – | – | C#: needs live check |
+| f04-bridge-core | 4 | review | Codex sol (high) | f01-scaffold | wp/f04-bridge-core | – | Wave 2 from 8f06f62; builder done at 00eb4e6 (51 C# tests per builder). Gate 1 (Kiro) PASS. Gate 2 (Sonnet): changes, no blockers (S1-S4). Opus decisions in CONTRACTS 2.1, GAME_API 1-2, LIVE_TESTS. Fix round 1 next. C#: needs live check |
 | f05-live-baseline | 1 | ready | Human | – | – | – | human; LIVE_TESTS.md. WorldBox 0.51.2 + BepInEx + WorldBoxBridge 0.6.0 + UnlockEverything installed, game not started yet |
 | h01-hub-skeleton | 3 | todo | Cursor Grok 4.7 (high) | f02-contracts | – | – |  |
 
@@ -43,9 +43,9 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged; Wave 2 (f02, f04) nex
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| g10-camera-director | 4 | todo | Codex sol (high) | f04-bridge-core | – | – | C#: needs live check |
+| g10-camera-director | 4 | todo | Codex sol (high) | f04-bridge-core | – | – | C#: needs live check. Needs f04's live "root alive" check first |
 | g11-ui-layers | 3 | todo | Codex astra (high) | f04-bridge-core | – | – | C#: needs live check |
-| g12-markers | 4 | todo | Codex sol (high) | f04-bridge-core | – | – | C#: needs live check |
+| g12-markers | 4 | todo | Codex sol (high) | f04-bridge-core | – | – | C#: needs live check. Needs f04's live "root alive" check first |
 | h13-highlights | 3 | todo | Cursor Grok 4.7 (high) | h08-event-bus, h12-stats-reader | – | – |  |
 | c01-character-sheets | 3 | todo | Antigravity Hydrogen (high) | h02-god-registry | – | – |  |
 | c02-image-engine | 3 | todo | Antigravity Hydrogen (high) | c01-character-sheets | – | – |  |

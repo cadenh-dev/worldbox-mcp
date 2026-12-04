@@ -34,7 +34,7 @@ Each C# WP adds `hub/livecheck/checks/<wp>.py`. Run `uv run aigod livecheck <wp-
 
 | WP | What you will see |
 |---|---|
-| f04 | `aigod_ping` answers with plugin and game version |
+| f04 | `aigod_ping` answers with plugin and game version, also at the main menu (`world_loaded=false`); `aigod_world_time` at the main menu returns `GAME_REJECTED`, not `GAME_CRASH`; with a world loaded, its year matches the game; the log shows `AiGodBridge root alive` after the first frame (startup MonoBehaviours survive; g10 and g12 depend on it) |
 | g01 | Start a war with the god power; the event appears in `aigod_events_since` within 2 s |
 | g02 | A unit's name and traits change; the unit window shows them |
 | g05 | A law toggles in the laws window; the age changes |

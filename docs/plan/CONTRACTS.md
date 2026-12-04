@@ -23,6 +23,9 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 | `aigod_ping` *(no world)* | – | `{plugin_version, game_version, world_loaded, year?}` |
 | `aigod_world_time` | – | `{year, game_time, age_id, paused, speed_id}` |
 
+- `paused` is the explicit pause flag (`Config.paused`) that upstream `pause`/`resume` and the hub's time tools set. A pause caused only by an open window does not count. Time arbitration (h07) reads this field.
+- `aigod_world_time` rejects with `GAME_REJECTED` ("no world loaded") whenever no world is playable, including the main menu and a world whose `era_manager` is not ready. It never fails with `GAME_CRASH` for a missing world.
+
 ### 2.2 Chronicle (g01)
 | Command | Args | Result |
 |---|---|---|
