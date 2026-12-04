@@ -38,8 +38,7 @@ async def mana_status(ctx: ToolContext, _args: BaseModel) -> ToolResult:
     price = quote if callable(quote) else ledger.price
     data = dict(status)
     data["price_examples"] = {
-        name: price(ctx.god.god_id, tool, args, price_key=key)
-        for name, tool, args, key in EXAMPLES
+        name: price(ctx.god.god_id, tool, args, price_key=key) for name, tool, args, key in EXAMPLES
     }
     return ToolResult(data)
 
