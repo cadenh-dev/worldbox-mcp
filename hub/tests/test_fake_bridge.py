@@ -38,6 +38,25 @@ from aigod.contracts.bridge import PingResult, WorldTimeResult
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.ports import BridgePort
 
+KINGDOM_ITEM_SHAPE = {
+    "id",
+    "name",
+    "race",
+    "king_name",
+    "capital_id",
+    "cities_count",
+    "units_count",
+    "wild",
+}
+CITY_ITEM_SHAPE = {
+    "id",
+    "name",
+    "kingdom_id",
+    "kingdom_name",
+    "leader_name",
+    "building_count",
+    "unit_count",
+}
 TILE_SHAPE = {"x", "y", "tile_id", "top_id", "height", "actors", "actor_count"}
 WORLD_STATE_SHAPE = {
     "width",
@@ -757,13 +776,23 @@ async def test_list_kingdoms_and_cities(app: Starlette) -> None:
     names = {item["name"] for item in kingdoms["result"]["items"]}
     assert len(names) == 4
     assert all(item["king_name"] for item in kingdoms["result"]["items"])
-    assert {"id", "name", "race", "king_name", "capital_id", "cities_count", "units_count"} <= set(
-        kingdoms["result"]["items"][0]
-    )
+    for item in kingdoms["result"]["items"]:
+        assert set(item) == KINGDOM_ITEM_SHAPE
 
     _, cities = await post(app, "list_cities", {"kingdom_id": 2})
     assert cities["result"]["count"] == 2
     assert {item["kingdom_id"] for item in cities["result"]["items"]} == {2}
+    for item in cities["result"]["items"]:
+        assert set(item) == CITY_ITEM_SHAPE
+
+
+async def test_a_kingdom_with_no_king_omits_the_key(app: Starlette, fake_world: FakeWorld) -> None:
+    """`king_name` is null upstream when the kingdom has no king, and nulls drop."""
+    fake_world.kingdoms[0].king_actor_id = None
+    _, body = await post(app, "list_kingdoms")
+    item = next(entry for entry in body["result"]["items"] if entry["id"] == 1)
+    assert "king_name" not in item
+    assert item["wild"] is False
 
 
 async def test_get_tile_and_actors_on_it(app: Starlette, fake_world: FakeWorld) -> None:
