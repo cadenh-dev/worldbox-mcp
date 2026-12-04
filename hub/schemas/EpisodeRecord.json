@@ -35,7 +35,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`episode.json` as returned inside dashboard state.",
+  "description": "`episode.json` as returned inside dashboard state.\n\n`state` is hub bookkeeping (CONTRACTS.md section 10). It starts empty.",
   "properties": {
     "ended_wall": {
       "anyOf": [
@@ -82,6 +82,11 @@
       "format": "date-time",
       "title": "Started Wall",
       "type": "string"
+    },
+    "state": {
+      "additionalProperties": true,
+      "title": "State",
+      "type": "object"
     },
     "world": {
       "additionalProperties": true,
