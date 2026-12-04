@@ -7,11 +7,45 @@ from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from pydantic import BaseModel
+
 from aigod.contracts.config import HubConfig
 from aigod.contracts.events import Attribution, Event, EventSource
+from aigod.core.episode import Episode, JsonlWriter
+from aigod.studio.cues import EpisodeClock
 
 WALL = datetime(2026, 12, 3, 19, 40, 0, tzinfo=UTC)
 TOKEN_ENV = "AIGOD_P01_TOKEN"
+
+
+class FakeMonotonic:
+    """Monotonic source the tests move by whole seconds."""
+
+    def __init__(self) -> None:
+        self.value = 1000.0
+
+    def __call__(self) -> float:
+        return self.value
+
+    def advance(self, seconds: float) -> None:
+        self.value += seconds
+
+
+class FakeWall:
+    """Wall source that starts at WALL."""
+
+    def __init__(self) -> None:
+        self.now = WALL
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+def make_episode_clock(episode: Episode) -> tuple[EpisodeClock, FakeMonotonic]:
+    """An episode clock on fake time, with the monotonic source to move it."""
+    monotonic = FakeMonotonic()
+    clock = EpisodeClock(episode, monotonic=monotonic, wall=FakeWall())
+    return clock, monotonic
 
 
 def hub_config(tmp_path: Path) -> HubConfig:
@@ -41,6 +75,8 @@ def make_event(
     importance: int = 50,
     text: str = "Something happened",
     rec_time: float | None = None,
+    x: int | None = None,
+    y: int | None = None,
 ) -> Event:
     """One valid game event with overridable fields."""
     return Event.model_validate(
@@ -52,12 +88,42 @@ def make_event(
             "game_time": 100.0,
             "wall_time": "2026-12-03T19:40:00Z",
             "rec_time": rec_time,
+            "x": x,
+            "y": y,
             "text": text,
             "params": {},
             "attribution": Attribution.none,
             "importance": importance,
         }
     )
+
+
+class FlakyWriter(JsonlWriter):
+    """JsonlWriter whose first `fail_count` appends raise OSError."""
+
+    def __init__(self, path: Path, fail_count: int) -> None:
+        super().__init__(path)
+        self.fail_count = fail_count
+
+    async def append(self, model: BaseModel) -> None:
+        if self.fail_count > 0:
+            self.fail_count -= 1
+            raise OSError("simulated cue write failure")
+        await super().append(model)
+
+
+class BlockingWriter(JsonlWriter):
+    """JsonlWriter that parks every append on a gate until the gate is set."""
+
+    def __init__(self, path: Path) -> None:
+        super().__init__(path)
+        self.entered = asyncio.Event()
+        self.gate = asyncio.Event()
+
+    async def append(self, model: BaseModel) -> None:
+        self.entered.set()
+        await self.gate.wait()
+        await super().append(model)
 
 
 class FakeEventBus:
