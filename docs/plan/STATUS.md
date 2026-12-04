@@ -22,7 +22,8 @@ Last update: 2026-12-04 16:33 (make check 2528 py, 546 C#; running: Mistral 4 of
 | x05-bus-torn-tail | 2 | accepted | Codex sol (high) | h08-event-bus | wp/x05-bus-torn-tail (a0c806e) | – | Merged. Built on Codex sol; Sonnet approve; orchestrator nit: an invalid line followed only by blank lines is a torn tail (like h10), with a test. make check 2528 py, 546 C#. The shared JsonlReader fix is x06 |
 , truncates a torn final line, keeps INTERNAL for a bad middle line. Parent mechanical PASS. Sonnet review running |
 , truncate a torn tail, keep INTERNAL for a bad middle line. Needs Sonnet review (shared module) |
-| x06-jsonl-line-split | 2 | running | Codex sol (high) | f01-scaffold | wp/x06-jsonl-line-split | – | Opus follow-up (found via x05): core/episode.py JsonlReader and overlay/replay.py use str.splitlines(), which splits records on U+2028/2029/0085; every episode-file reader is affected. Fix: split on 
+| x06-jsonl-line-split | 2 | review | Codex sol (high) | f01-scaffold | wp/x06-jsonl-line-split (201e8d5) | – | Built on Codex sol (7 tests; make check 2527 py, 546 C#): JsonlReader streams and splits on 
+ only; replay.py too, with physical line numbers. Parent mechanical PASS (merges cleanly). Sonnet review running |
  only. Needs Sonnet review (shared module) |
 | x03-gpu-packaging | 2 | todo | (route at launch) | c03-tts-engine | – | – | A tts-cuda extra for GPU PCs (D-17) |
 | c03-tts-engine | 3 | accepted | Antigravity Hydrogen (high) | f02-contracts | wp/c03-tts-engine-r2 (c23d436) | – | Merged. Kiro PASS, Sonnet changes then approve after 1 fix round (thread-safe cache, speed/pitch bounds, warmup, CUDA fallback). Real Kokoro/Piper and GPU unverified (extra not installed; x03 adds a CUDA extra). Nits for the next touch: get_tts_cache max_entries mismatch warning, no index rewrite on cache hit, in-flight dedupe across engine instances, Piper SynthesisConfig ImportError path drops speed, deterministic sleep in the concurrency test |
