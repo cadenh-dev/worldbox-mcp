@@ -19,6 +19,12 @@ internal static class AgeClock
 {
     public const string UnknownAge = "age_unknown";
 
+    /// <summary>
+    /// Progress the window's next-age button hands to `startNextAge`, so the new age keeps
+    /// half of the old progress.
+    /// </summary>
+    public const float StartProgress = 0.5f;
+
     public static WorldAgeManager Require()
     {
         var world = WorldGuard.RequireWorld();
@@ -54,11 +60,6 @@ internal static class AgeClock
         return global::AssetManager.era_library.get(ageId);
     }
 
-    /// <summary>Number of slots on the age wheel. The game uses eight.</summary>
-    public static int SlotCount() => global::World.world.map_stats.world_ages_slots.Length;
-
-    public static int CurrentSlot(WorldAgeManager manager) => manager.getCurrentSlotIndex();
-
     public static string CurrentId(WorldAgeManager manager) => manager.getCurrentAge()?.id ?? UnknownAge;
 
     public static string NextId(WorldAgeManager manager) => manager.getNextAge()?.id ?? UnknownAge;
@@ -72,14 +73,14 @@ internal static class AgeClock
     public static bool Paused(WorldAgeManager manager) => manager.isPaused();
 
     /// <summary>
-    /// Puts <paramref name="asset"/> in the planned wheel slot, then starts it when
-    /// <paramref name="plan"/> says so. `startNextAge` advances onto exactly the slot that
+    /// Puts <paramref name="asset"/> in the game's next wheel slot, then starts it when
+    /// <paramref name="when"/> says so. `startNextAge` advances onto exactly the slot that
     /// was just written (`getNextSlotIndex`), so the requested age becomes the current one.
     /// </summary>
-    public static void Apply(WorldAgeManager manager, WorldAgeAsset asset, AgePlan plan)
+    public static void Apply(WorldAgeManager manager, WorldAgeAsset asset, AgeWhen when)
     {
-        manager.setAgeToSlot(asset, plan.SlotIndex);
-        if (plan.StartNextAge)
-            manager.startNextAge(0.5f);
+        manager.setAgeToSlot(asset, manager.getNextSlotIndex());
+        if (when == AgeWhen.Now)
+            manager.startNextAge(StartProgress);
     }
 }

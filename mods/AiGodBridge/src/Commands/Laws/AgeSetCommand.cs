@@ -32,9 +32,7 @@ internal sealed class AgeSetCommand : AiGodCommandBase
 
         var manager = AgeClock.Require();
         var asset = AgeClock.Asset(ageId);
-        var plan = AgeSchedule.Plan(AgeSchedule.ParseWhen(whenName), AgeClock.CurrentSlot(manager),
-            AgeClock.SlotCount());
-        AgeClock.Apply(manager, asset, plan);
+        AgeClock.Apply(manager, asset, AgeSchedule.ParseWhen(whenName));
 
         return LawResults.AgeChange(manager);
     }

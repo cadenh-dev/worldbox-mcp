@@ -18,6 +18,7 @@ public sealed class LawChangeTests
         plan.Value.Should().Be(requested);
         plan.Changed.Should().Be(current != requested);
         plan.RunEnabledHook.Should().Be(!current && requested);
+        plan.Refused.Should().BeFalse();
     }
 
     [Fact]
@@ -31,23 +32,40 @@ public sealed class LawChangeTests
     }
 
     [Fact]
-    public void ALawThatCannotTurnOffIgnoresAnOffRequest()
+    public void ARequestToTurnOffALawThatCanNeverTurnOffIsRefused()
     {
+        // The cursed world law: the window's click would do nothing, so the command says so
+        // instead of reporting a success the caller cannot rely on.
         var turnOff = LawChange.Plan(current: true, requested: false, canTurnOff: false);
 
-        turnOff.Value.Should().BeTrue("the game refuses to turn this law off");
-        turnOff.Changed.Should().BeFalse("nothing changed, so no side effects run");
+        turnOff.Refused.Should().BeTrue();
+        turnOff.Refusal.Should().Be(LawRefusal.CannotTurnOff);
+        turnOff.Changed.Should().BeFalse("nothing may change");
         turnOff.RunEnabledHook.Should().BeFalse();
     }
 
     [Fact]
-    public void AnAlreadyOffLawThatCannotTurnOffStaysOff()
+    public void APremiumLawWithoutPremiumIsRefused()
     {
-        var plan = LawChange.Plan(current: false, requested: false, canTurnOff: false);
+        var plan = LawChange.Plan(current: false, requested: true, canTurnOff: true,
+            requiresPremium: true, premiumActive: false);
 
-        plan.Value.Should().BeFalse();
+        plan.Refused.Should().BeTrue();
+        plan.Refusal.Should().Be(LawRefusal.Premium);
         plan.Changed.Should().BeFalse();
         plan.RunEnabledHook.Should().BeFalse();
+    }
+
+    [Fact]
+    public void APremiumLawWithPremiumBehavesLikeAnyOtherLaw()
+    {
+        var plan = LawChange.Plan(current: false, requested: true, canTurnOff: true,
+            requiresPremium: true, premiumActive: true);
+
+        plan.Refused.Should().BeFalse();
+        plan.Value.Should().BeTrue();
+        plan.Changed.Should().BeTrue();
+        plan.RunEnabledHook.Should().BeTrue();
     }
 
     [Fact]

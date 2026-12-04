@@ -12,9 +12,9 @@ internal sealed class LawsListCommand : AiGodCommandBase
 {
     public override string Name => "aigod_laws_list";
     public override string Description =>
-        "Lists every world law of the loaded world with its on/off switch, in the order of "
-        + "the laws window. Includes laws with their own special button (the cursed world "
-        + "law), which the window shows outside the category grid.";
+        "Lists every world law of the loaded world with its on/off switch, in library order. "
+        + "Includes laws with their own special button (the cursed world law), which the "
+        + "window shows outside the category grid.";
     public override CommandCategory Category => CommandCategory.Read;
     public override JObject Schema => new SchemaBuilder().Build();
 

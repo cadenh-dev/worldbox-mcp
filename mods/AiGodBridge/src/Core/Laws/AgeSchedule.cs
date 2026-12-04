@@ -10,22 +10,10 @@ public enum AgeWhen
     Now,
 }
 
-/// <summary>One age change: the wheel slot to write and whether to advance.</summary>
-public readonly struct AgePlan
-{
-    public AgePlan(int slotIndex, bool startNextAge)
-    {
-        SlotIndex = slotIndex;
-        StartNextAge = startNextAge;
-    }
-
-    /// <summary>Wheel slot that receives the new age.</summary>
-    public int SlotIndex { get; }
-
-    /// <summary>True when the game must advance to that slot straight away.</summary>
-    public bool StartNextAge { get; }
-}
-
+/// <summary>
+/// The `when` argument of `aigod_age_set`. The wheel slot itself comes from the game
+/// (`WorldAgeManager.getNextSlotIndex`), so nothing here duplicates the game's indexing.
+/// </summary>
 public static class AgeSchedule
 {
     public const string WhenNext = "next";
@@ -33,22 +21,6 @@ public static class AgeSchedule
 
     /// <summary>Accepted `when` values, in the order the schema lists them.</summary>
     public static readonly string[] WhenNames = { WhenNext, WhenNow };
-
-    /// <summary>
-    /// Slot after <paramref name="currentSlot"/>, wrapping around the wheel.
-    /// Matches `Toolbox.loopIndex(index + 1, length)` in the game.
-    /// </summary>
-    public static int NextSlotIndex(int currentSlot, int slotCount)
-    {
-        if (slotCount < 1)
-            return 0;
-
-        return ((currentSlot + 1) % slotCount + slotCount) % slotCount;
-    }
-
-    /// <summary>Plans one age change for a wheel of <paramref name="slotCount"/> slots.</summary>
-    public static AgePlan Plan(AgeWhen when, int currentSlot, int slotCount) =>
-        new(NextSlotIndex(currentSlot, slotCount), when == AgeWhen.Now);
 
     public static AgeWhen ParseWhen(string when) => when == WhenNow ? AgeWhen.Now : AgeWhen.Next;
 }

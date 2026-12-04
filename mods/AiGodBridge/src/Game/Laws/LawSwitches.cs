@@ -9,7 +9,8 @@ namespace AiGodBridge.Game.Laws;
 /// </summary>
 /// <remarks>
 /// The window's toggle (`WorldLawElement.click`) runs this chain:
-/// read `world_laws.dict[id].boolVal`, flip it (`can_turn_off` false only turns on),
+/// a premium law without premium opens the premium window instead of toggling,
+/// then read `world_laws.dict[id].boolVal`, flip it (`can_turn_off` false only turns on),
 /// invoke `WorldLawAsset.on_state_enabled` when the law goes from off to on,
 /// call `WorldLaws.updateCaches`, then invoke `PlayerOptionData.on_switch`.
 /// We follow the same chain: `updateCaches` refreshes the `isEnabled()` cache every
@@ -49,23 +50,28 @@ internal static class LawSwitches
     }
 
     /// <summary>
-    /// Stores one law value and runs the window's side effects. Returns the stored value,
-    /// which differs from <paramref name="enabled"/> for a law that cannot be turned off.
+    /// Stores one law value and runs the window's side effects. Returns the stored value.
+    /// A premium law without premium, and an off request for a law that can never be
+    /// turned off (the cursed world law), are `GAME_REJECTED` instead of a silent no-op.
     /// </summary>
     public static bool Set(WorldLaws laws, WorldLawAsset asset, bool enabled)
     {
-        // The window sends a premium law to the premium window instead of toggling it.
-        if (asset.requires_premium && !global::Config.hasPremium)
-            throw LawErrors.Rejected($"law '{asset.id}' needs the game's premium version");
-
         var option = asset.getOption();
-        var plan = LawChange.Plan(option.boolVal, enabled, asset.can_turn_off);
+        var plan = LawChange.Plan(option.boolVal, enabled, asset.can_turn_off,
+            asset.requires_premium, global::Config.hasPremium);
+        if (plan.Refusal == LawRefusal.Premium)
+            throw LawErrors.Rejected($"law '{asset.id}' needs the game's premium version");
+        if (plan.Refusal == LawRefusal.CannotTurnOff)
+            throw LawErrors.Rejected($"law '{asset.id}' can never be turned off");
+
         option.boolVal = plan.Value;
         if (!plan.Changed)
             return plan.Value;
 
         if (plan.RunEnabledHook)
             asset.on_state_enabled?.Invoke(option);
+        // An unchanged value skips both lines below: `updateCaches` would rebuild the same
+        // cache, and `on_switch` (stop wars, mark a cursed world) only runs for a real change.
         laws.updateCaches();
         option.on_switch?.Invoke(option);
         return plan.Value;

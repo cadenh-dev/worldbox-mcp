@@ -15,8 +15,9 @@ internal sealed class LawSetCommand : AiGodCommandBase
     public override string Name => "aigod_law_set";
     public override string Description =>
         "Turns one world law on or off, the same way a click in the laws window does, "
-        + "so the law's side effects run. Returns {id, enabled}; a law that the game "
-        + "does not allow turning off keeps `enabled` true.";
+        + "so the law's side effects run. Returns {id, enabled}. `world_law_cursed_world` "
+        + "is premium-only, can never be turned off, and has permanent consequences: "
+        + "without premium the game rejects it, and an off request is rejected too.";
     public override CommandCategory Category => CommandCategory.Action;
 
     public override JObject Schema => new SchemaBuilder()

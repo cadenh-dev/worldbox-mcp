@@ -17,7 +17,7 @@ public sealed class AgeTimingTests
     }
 
     [Fact]
-    public void AFinishedAgeReportsZeroNotNullNegative()
+    public void AFinishedAgeReportsZeroNotNegative()
     {
         AgeTiming.SecondsToNext(60f, 1.25f).Should().Be(0d);
     }
