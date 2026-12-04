@@ -146,10 +146,13 @@ def query_actors(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
         raise FakeBridgeError("BAD_ARGS", "race must be a non-empty string")
     kingdom_id = opt_int(args, "kingdom_id")
     alive = opt_bool(args, "alive", default=True)
-    limit = opt_int(args, "limit", default=QUERY_ACTORS_DEFAULT_LIMIT) or QUERY_ACTORS_DEFAULT_LIMIT
-    offset = opt_int(args, "offset", default=0) or 0
-    limit = min(limit, QUERY_ACTORS_MAX_LIMIT)
-    offset = max(offset, 0)
+    # `Math.Min(args.Value<int?>("limit") ?? DefaultLimit, MaxLimit)`: an absent
+    # limit is the default, and an explicit 0 is kept (and pages nothing).
+    limit = opt_int(args, "limit")
+    limit = QUERY_ACTORS_DEFAULT_LIMIT if limit is None else min(limit, QUERY_ACTORS_MAX_LIMIT)
+    # `Math.Max(args.Value<int?>("offset") ?? 0, 0)`.
+    offset = opt_int(args, "offset")
+    offset = 0 if offset is None else max(offset, 0)
     rect = _read_rect(args.get("in_rect"))
 
     if not world.is_playable:

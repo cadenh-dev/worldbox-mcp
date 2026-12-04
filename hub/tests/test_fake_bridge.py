@@ -669,6 +669,18 @@ async def test_query_actors_limit_is_clamped_not_rejected(app: Starlette) -> Non
     assert body["result"]["returned"] == 40
 
 
+async def test_query_actors_limit_zero_pages_nothing(app: Starlette) -> None:
+    """`Math.Min(0, MaxLimit)` is 0, and `items.Count >= 0` stops at once."""
+    status, body = await post(app, "query_actors", {"limit": 0})
+    assert status == 200
+    assert body["result"]["limit"] == 0
+    assert body["result"]["returned"] == 0
+    assert body["result"]["items"] == []
+    # The matches are still counted, so the caller can page with a real limit.
+    assert body["result"]["matched"] == 40
+    assert body["result"]["has_more"] is True
+
+
 async def test_query_actors_negative_offset_is_clamped_to_zero(app: Starlette) -> None:
     """`Math.Max(offset, 0)`."""
     status, body = await post(app, "query_actors", {"offset": -5})
@@ -959,9 +971,15 @@ async def test_spawn_a_water_actor_on_water(app: Starlette, fake_world: FakeWorl
 
 
 async def test_spawn_count_is_bounded(app: Starlette) -> None:
+    """`SpawnCommand` check order: the count bounds come before the asset lookup."""
     status, body = await post(app, "spawn", {"entity_id": "wolf", "x": 40, "y": 40, "count": 101})
     assert status == 400
     assert body["error"]["code"] == "BAD_ARGS"
+    # A bad count is reported before the unknown asset that follows it.
+    status, body = await post(app, "spawn", {"entity_id": "nope", "x": 40, "y": 40, "count": 0})
+    assert status == 400
+    assert body["error"]["code"] == "BAD_ARGS"
+    assert "count" in body["error"]["message"]
 
 
 async def test_paint_tile_paints_a_disc(app: Starlette, fake_world: FakeWorld) -> None:

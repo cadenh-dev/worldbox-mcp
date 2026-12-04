@@ -51,8 +51,6 @@ from fakes.handlers.upstream_common import (
 EXT_KEY = "upstream_action"
 BRUSH_VIA = "click_brush_action"
 CLICK_VIA = "click_action"
-POWER_BRUSH_VIA = "click_power_brush_action"
-POWER_CLICK_VIA = "click_power_action"
 TOGGLE_VIA = "toggle_action"
 
 # `PowerDelegateSelector.MinRadius` / `MaxRadius`.
@@ -88,9 +86,9 @@ def invoke_power(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
     Single pulse: `{power_id, x, y, accepted, via}` plus `{radius, brush}` when a
     brush ran. Multi pulse: `{power_id, x, y, pulses, pulses_applied,
-    accepted_count, via}` plus `{x2, y2}`, `{radius, brush}` and `stopped` when
-    they apply. Upstream only sets `stopped` when a run ends early; this fake
-    runs every pulse, so the key is absent unless a caller asks for it.
+    accepted_count, via}` plus `{x2, y2}` and `{radius, brush}`, and `stopped`
+    when a run ends early. This fake always runs every pulse, so `stopped` only
+    appears if a caller makes it happen.
     """
     reject_unknown(args, {"power_id", "x", "y", "radius", "pulses", "x2", "y2"})
 
@@ -213,13 +211,19 @@ def _require_world_cell(world: FakeWorld, x: int, y: int) -> None:
 def spawn(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Spawn actors at a tile. Land actors on water are refused one by one."""
     reject_unknown(args, {"entity_id", "x", "y", "count", "adult", "spawn_height"})
-    known = [str(entry["id"]) for entry in world.actor_assets]
-    entity_id = require_asset(args.get("entity_id"), known, "actor", field_name="entity_id")
     x = req_int(args, "x")
     y = req_int(args, "y")
-    count = opt_int(args, "count", default=1, minimum=1, maximum=100) or 1
+    count = opt_int(args, "count")
+    count = 1 if count is None else count
     adult = opt_bool(args, "adult", default=False)
     opt_float(args, "spawn_height", default=6.0)
+    # `SpawnCommand` checks the count bounds before it resolves the asset.
+    if count < 1:
+        raise FakeBridgeError("BAD_ARGS", "count must be >= 1.")
+    if count > 100:
+        raise FakeBridgeError("BAD_ARGS", "count must be <= 100 (use a loop on the agent side).")
+    known = [str(entry["id"]) for entry in world.actor_assets]
+    entity_id = require_asset(args.get("entity_id"), known, "actor", field_name="entity_id")
 
     # `SpawnCommand` checks the tile next, and `GetTileAt` is null with no world,
     # so a missing world reads as OUT_OF_BOUNDS with the "not initialised" wording.
@@ -257,7 +261,8 @@ def paint_tile(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     reject_unknown(args, {"x", "y", "tile_id", "top_id", "radius"})
     x = req_int(args, "x")
     y = req_int(args, "y")
-    radius = opt_int(args, "radius", default=0, minimum=0, maximum=MAX_PAINT_RADIUS) or 0
+    radius = opt_int(args, "radius", default=0, minimum=0, maximum=MAX_PAINT_RADIUS)
+    radius = 0 if radius is None else radius
     tile_ids = [str(entry["id"]) for entry in world.tile_types]
     tile_id = args.get("tile_id")
     if tile_id is not None:
