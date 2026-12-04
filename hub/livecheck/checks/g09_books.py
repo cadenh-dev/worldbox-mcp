@@ -1,22 +1,28 @@
 """Live check for books: list, create one by a living city leader, rename it.
 
 Run with `uv run aigod livecheck g09` while WorldBox is up with a loaded world that has at
-least one living city leader. The check:
+least one living city leader. Use a scratch world: nothing in the bridge deletes a book, so
+this check leaves one renamed book (and uses up one book slot of a city) behind. The first
+question asks the human to confirm the world is a scratch world. The check:
 
 1. lists books and validates every row of CONTRACTS.md 2.8;
-2. finds a living city leader (unit ids from the chronicle first, then a bounded id scan);
-3. creates a book by that leader and confirms the list shows the title the command returned;
+2. walks living city leaders (unit ids from the chronicle first, then a bounded id scan) and
+   creates a book with the first one the game accepts. A leader whose city has no free book
+   slot, or for whom no book type is available, is skipped (up to a bound); the check fails
+   with "no eligible author" when none is accepted;
+3. confirms the list shows the title the command returned;
 4. renames the book, confirms the new name in the list, and asks the human to check the
-   book's tooltip or shelf.
+   book's tooltip on a shelf.
 
 The game has no book-name window: books appear as tooltips on a city, kingdom, culture,
-language or religion window's book shelf. The last step therefore asks the human to confirm
-the shelf shows the book, not that a window shows the title.
+language or religion window's book shelf. The new book shows on the author's language and
+culture windows at once; the city window's shelf refreshes later (CONTRACTS.md 2.8), and the
+kingdom window has no shelf. The questions therefore point at the language or culture window.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import AsyncIterator, Callable, Mapping
 from typing import Any
 
 WP_ID = "g09"
@@ -40,6 +46,10 @@ MISSING_BOOK_ID = 9_223_372_036_854_775_807
 MAX_EVENT_PAGES = 10
 # Actor ids start at 1 in a new world, so a leader of a young world is found quickly.
 MAX_ACTOR_SCAN = 600
+# How many city leaders to try before giving up: some cities are full or have no book type.
+MAX_AUTHOR_TRIES = 20
+# GAME_REJECTED reasons (CONTRACTS.md 2.8) that only mean "try another author".
+RETRY_REASONS = ("no free book slot", "no book type is available")
 
 
 def _code(error: Exception) -> str | None:
@@ -115,11 +125,11 @@ async def _recent_unit_ids(bridge: Any) -> list[int]:
     return ids
 
 
-async def _first_city_leader(bridge: Any) -> tuple[int, str, int] | None:
-    """One living city leader: id, name and the city it leads.
+async def _city_leaders(bridge: Any) -> AsyncIterator[tuple[int, str, int]]:
+    """Living city leaders one at a time: id, name and the city each leads.
 
-    Chronicle ids come first because they are the units that just acted. The scan stops at
-    the first leader so a busy world does not cost a call per unit.
+    Chronicle ids come first because they are the units that just acted. The scan is lazy,
+    so a world whose first leader can write costs no more calls than finding that leader.
     """
     candidates = await _recent_unit_ids(bridge)
     seen: set[int] = set()
@@ -135,30 +145,54 @@ async def _first_city_leader(bridge: Any) -> tuple[int, str, int] | None:
             continue
         city_id = detail.get("city_id")
         if detail.get("is_city_leader") is True and isinstance(city_id, int):
-            return int(detail["id"]), str(detail.get("name") or detail["id"]), city_id
+            yield int(detail["id"]), str(detail.get("name") or detail["id"]), city_id
+
+
+async def _create_with_a_leader(bridge: Any, steps: list[Step]) -> tuple[Any, int, str, int] | None:
+    """The first accepted `aigod_book_create`: result, author id, name and city.
+
+    A refusal that only means "another author may work" moves on to the next leader, up to
+    MAX_AUTHOR_TRIES. Any other error ends the check at once.
+    """
+    tried = 0
+    skipped: list[str] = []
+    async for actor_id, name, city_id in _city_leaders(bridge):
+        tried += 1
+        try:
+            created = await bridge.call("aigod_book_create", {"author_actor_id": actor_id})
+        except Exception as error:  # noqa: BLE001
+            message = str(getattr(error, "message", error))
+            if _code(error) == "GAME_REJECTED" and any(r in message for r in RETRY_REASONS):
+                skipped.append(f"actor {actor_id}: {message}")
+                if tried < MAX_AUTHOR_TRIES:
+                    continue
+                break
+            steps.append(("aigod_book_create", False, f"actor {actor_id}: {message}"))
+            return None
+        detail = _tried_detail(actor_id, name, city_id, skipped)
+        steps.append(("find an eligible author", True, detail))
+        return created, actor_id, name, city_id
+    if tried == 0:
+        detail = f"no eligible author: no living city leader in the first {MAX_ACTOR_SCAN} units"
+    else:
+        detail = f"no eligible author among {tried} city leader(s): " + "; ".join(skipped)
+    steps.append(("find an eligible author", False, detail))
     return None
+
+
+def _tried_detail(actor_id: int, name: str, city_id: int, skipped: list[str]) -> str:
+    detail = f"actor {actor_id} '{name}', city {city_id}"
+    if skipped:
+        detail += f" (skipped {len(skipped)} leader(s): {'; '.join(skipped)})"
+    return detail
 
 
 async def _create_book(bridge: Any, ask: Callable[[str], bool], steps: list[Step]) -> int | None:
     """Create a book with a living leader. Returns the book id, or None on a failure."""
-    leader = await _first_city_leader(bridge)
-    if leader is None:
-        steps.append(
-            (
-                "find a city leader",
-                False,
-                f"no living city leader in the first {MAX_ACTOR_SCAN} units",
-            )
-        )
+    accepted = await _create_with_a_leader(bridge, steps)
+    if accepted is None:
         return None
-    actor_id, name, city_id = leader
-    steps.append(("find a city leader", True, f"actor {actor_id} '{name}', city {city_id}"))
-
-    try:
-        created = await bridge.call("aigod_book_create", {"author_actor_id": actor_id})
-    except Exception as error:  # noqa: BLE001
-        steps.append(("aigod_book_create", False, str(error)))
-        return None
+    created, actor_id, name, city_id = accepted
 
     book_id = created.get("book_id") if isinstance(created, Mapping) else None
     title = created.get("name") if isinstance(created, Mapping) else None
@@ -201,10 +235,11 @@ async def _create_book(bridge: Any, ask: Callable[[str], bool], steps: list[Step
         (
             "book shelf shows the new book",
             ask(
-                f"Open city {city_id}'s window (or its kingdom's) and the books shelf: "
-                f"is the new book '{title}' there?"
+                f"Open the language window or the culture window of {name} (city {city_id}) "
+                f"and hover its book shelf: is the new book '{title}' there? "
+                "(The city window's shelf refreshes later; the kingdom window has no shelf.)"
             ),
-            f"expected one more book in city {city_id}",
+            f"expected the new book on the shelf of {name}'s language or culture",
         )
     )
     return book_id
@@ -255,7 +290,10 @@ async def _rename_book(
     steps.append(
         (
             "book shelf shows the new name",
-            ask(f"Hover the book at book {book_id}: is the title now '{LIVE_NAME}'?"),
+            ask(
+                f"Hover the same book (book {book_id}) on the language or culture window's "
+                f"shelf: is the title now '{LIVE_NAME}'?"
+            ),
             f"expected the title '{LIVE_NAME}'",
         )
     )
@@ -282,6 +320,12 @@ async def _unknown_book(bridge: Any, steps: list[Step]) -> None:
 async def run(bridge: Any, ask: Callable[[str], bool]) -> list[Step]:
     """List books, create one with a living leader, rename it, and ask the human."""
     steps: list[Step] = []
+    if not ask(
+        "Use a scratch world: this check adds a book that nothing can delete and uses up a "
+        "city's book slot. Is the world loaded in the game a scratch world?"
+    ):
+        return [("scratch world", False, "the human declined; load a scratch world and rerun")]
+    steps.append(("scratch world", True, "the human confirmed a scratch world"))
     try:
         ping = await bridge.call("aigod_ping", {})
     except Exception as error:  # noqa: BLE001

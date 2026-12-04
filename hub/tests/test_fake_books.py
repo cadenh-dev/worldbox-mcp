@@ -186,6 +186,23 @@ async def test_the_king_can_write_too(bridge, fake_world: FakeWorld) -> None:
     assert created["book_id"] == 1
 
 
+async def test_a_kingdom_without_a_king_has_no_book_type(bridge, fake_world: FakeWorld) -> None:
+    # Most book types need the kingdom's king; the fixture's author has no family.
+    fake_world.kingdom(1).king_actor_id = None
+    error = await _error(bridge, "aigod_book_create", {"author_actor_id": AUTHOR_ID})
+    assert error.detail["bridge_code"] == "GAME_REJECTED"
+    assert error.message == f"no book type is available for actor {AUTHOR_ID}"
+    assert (await _call(bridge, "aigod_books_list"))["books"] == []
+
+
+async def test_a_family_unlocks_the_family_story(bridge, fake_world: FakeWorld) -> None:
+    fake_world.kingdom(1).king_actor_id = None
+    fixture_facts(fake_world)["family_actors"] = [AUTHOR_ID]
+    await _call(bridge, "aigod_book_create", {"author_actor_id": AUTHOR_ID})
+    row = (await _call(bridge, "aigod_books_list"))["books"][0]
+    assert row["type_id"] == "family_story"
+
+
 async def test_commands_reject_a_missing_world(bridge, fake_world: FakeWorld) -> None:
     fake_world.world_loaded = False
     for name, args in (
@@ -195,6 +212,22 @@ async def test_commands_reject_a_missing_world(bridge, fake_world: FakeWorld) ->
     ):
         error = await _error(bridge, name, args)
         assert error.detail["bridge_code"] == "GAME_REJECTED", name
+        assert error.message == "no world loaded"
+
+
+async def test_a_missing_world_wins_over_a_bad_argument(bridge, fake_world: FakeWorld) -> None:
+    # The C# commands call RequireWorld before they read arguments.
+    fake_world.world_loaded = False
+    for name, args in (
+        ("aigod_books_list", {"limit": 0}),
+        ("aigod_book_create", {"author_actor_id": 1.5}),
+        ("aigod_book_create", {}),
+        ("aigod_book_set", {"book_id": 1.5, "name": "Edda"}),
+        ("aigod_book_set", {"book_id": 1, "name": ""}),
+        ("aigod_book_set", {"book_id": 1}),
+    ):
+        error = await _error(bridge, name, args)
+        assert error.detail["bridge_code"] == "GAME_REJECTED", (name, args)
         assert error.message == "no world loaded"
 
 
@@ -301,5 +334,72 @@ async def test_live_check_fails_without_a_city_leader(
     for city in fake_world.cities:
         city.leader_actor_id = None
     steps = await g09_books.run(bridge, lambda _question: True)
-    leader = next(step for step in steps if step[0] == "find a city leader")
+    leader = next(step for step in steps if step[0] == "find an eligible author")
     assert leader[1] is False
+    assert "no eligible author" in leader[2]
+
+
+async def test_live_check_skips_a_leader_whose_city_is_full(
+    bridge, fake_world: FakeWorld, g09_books: ModuleType
+) -> None:
+    fixture_facts(fake_world)["book_slots"] = {1: 0}
+    steps = await g09_books.run(bridge, lambda _question: True)
+    assert all(passed for _name, passed, _detail in steps), steps
+    author = next(step for step in steps if step[0] == "find an eligible author")
+    assert "skipped 1 leader(s)" in author[2]
+    assert "city 1 has no free book slot" in author[2]
+    page = BooksPage.model_validate(await _call(bridge, "aigod_books_list"))
+    assert len(page.books) == 1
+    assert page.books[0].author_name != fake_world.actor(AUTHOR_ID).name
+
+
+async def test_live_check_skips_a_leader_with_no_book_type(
+    bridge, fake_world: FakeWorld, g09_books: ModuleType
+) -> None:
+    # Only the first city's kingdom lost its king, so the second kingdom's leader can write.
+    fake_world.kingdom(1).king_actor_id = None
+    steps = await g09_books.run(bridge, lambda _question: True)
+    author = next(step for step in steps if step[0] == "find an eligible author")
+    assert author[1] is True
+    assert "no book type is available" in author[2]
+
+
+async def test_live_check_reports_no_eligible_author(
+    bridge, fake_world: FakeWorld, g09_books: ModuleType
+) -> None:
+    fixture_facts(fake_world)["no_book_type"] = True
+    steps = await g09_books.run(bridge, lambda _question: True)
+    author = next(step for step in steps if step[0] == "find an eligible author")
+    assert author[1] is False
+    assert author[2].startswith("no eligible author among")
+    assert "no book type is available" in author[2]
+    assert (await _call(bridge, "aigod_books_list"))["books"] == []
+
+
+async def test_live_check_asks_for_a_scratch_world_first(bridge, g09_books: ModuleType) -> None:
+    asked: list[str] = []
+
+    def ask(question: str) -> bool:
+        asked.append(question)
+        return False
+
+    steps = await g09_books.run(bridge, ask)
+    assert steps == [("scratch world", False, "the human declined; load a scratch world and rerun")]
+    assert "scratch world" in asked[0]
+    assert (await _call(bridge, "aigod_books_list"))["books"] == []
+
+
+async def test_live_check_points_the_human_at_the_language_or_culture_shelf(
+    bridge, g09_books: ModuleType
+) -> None:
+    asked: list[str] = []
+
+    def ask(question: str) -> bool:
+        asked.append(question)
+        return True
+
+    await g09_books.run(bridge, ask)
+    shelf = [question for question in asked if "shelf" in question]
+    assert shelf
+    assert all("language" in question and "culture" in question for question in shelf)
+    assert not any("kingdom's" in question for question in shelf)
