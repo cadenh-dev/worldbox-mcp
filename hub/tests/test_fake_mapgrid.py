@@ -99,14 +99,13 @@ async def test_fixture_layers_keep_the_contract(bridge: Any, fake_world: FakeWor
     assert all(isinstance(value, str) for value in terrain["legend"].values())
 
     kingdom = await bridge.call("aigod_map_grid", {"layer": "kingdom", "cell": 8})
-    assert kingdom["rows"][0][0] == "."
-    owned = kingdom["rows"][6][6]
-    assert kingdom["legend"][owned].isdigit()
+    assert kingdom["rows"][0][0] == "~"
+    assert kingdom["legend"]
     assert set(kingdom["legend"].values()) <= {"1", "2", "3", "4"}
 
     biome = await bridge.call("aigod_map_grid", {"layer": "biome", "cell": 8.0})
     assert biome["cell"] == 8
-    assert biome["rows"][0][0] == "."
+    assert biome["rows"][0][0] == "~"
     assert biome["legend"][biome["rows"][6][6]] == "biome_grass"
 
 
@@ -133,8 +132,30 @@ async def test_kingdom_nearest_city_tie_and_dead_owners() -> None:
     ocean = FakeWorld(width=2, height=2)
     _kingdom(ocean, 1, city_id=1, x=0, y=0)
     ocean_result = await _call(ocean, {"layer": "kingdom", "cell": 2})
-    assert ocean_result["rows"] == ["."]
+    assert ocean_result["rows"] == ["~"]
     assert ocean_result["legend"] == {}
+
+
+async def test_zone_ownership_and_ineligible_kingdoms() -> None:
+    world = _world(48, 8)
+    _kingdom(world, 10, city_id=10, x=7, y=0)
+    _kingdom(world, 20, city_id=5, x=23, y=0)
+    _kingdom(world, 30, city_id=1, x=32, y=0)
+    world.kingdoms[-1].wild = True
+    _kingdom(world, 0, city_id=2, x=40, y=0)
+    result = await _call(world, {"layer": "kingdom", "cell": 8})
+    assert result["legend"] == {"0": "20", "1": "10"}
+    assert result["rows"] == ["10000."]
+
+
+@pytest.mark.parametrize(("ground", "legend"), [("mountains", {}), ("hills", {"0": "biome_hill"})])
+async def test_hill_biome(ground: str, legend: dict[str, str]) -> None:
+    world = _world(2, 2)
+    for x in range(2):
+        for y in range(2):
+            world.paint_tile(x, y, tile_id=ground)
+    result = await _call(world, {"layer": "biome", "cell": 2})
+    assert result["legend"] == legend
 
 
 async def test_biome_override_and_ocean() -> None:
@@ -155,7 +176,7 @@ async def test_biome_override_and_ocean() -> None:
 
     ocean = FakeWorld(width=2, height=2)
     ocean_result = await _call(ocean, {"layer": "biome", "cell": 2})
-    assert ocean_result["rows"] == ["."]
+    assert ocean_result["rows"] == ["~"]
     assert ocean_result["legend"] == {}
 
     terrain = await _call(ocean, {"layer": "terrain", "cell": 2})

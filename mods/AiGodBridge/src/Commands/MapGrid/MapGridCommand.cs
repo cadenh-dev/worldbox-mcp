@@ -14,9 +14,11 @@ internal sealed class MapGridCommand : AiGodCommandBase
     public override string Name => "aigod_map_grid";
 
     public override string Description =>
-        "Returns the map as a compact character grid. width and height are the map size in tiles. "
-        + "Each character covers one cell. Rows run from the highest y to the lowest. "
-        + "~ is water, . is empty, and ? is a value that did not fit in the 62-character legend.";
+        "Width and height are tiles. "
+        + "Rows run from the highest y band down, and column c spans x=c*cell through "
+        + "c*cell+cell-1, clipped at the map edge. "
+        + "~ is water on every layer, . is unclaimed land or missing biome, "
+        + "and ? marks values beyond the 62-entry legend.";
 
     public override CommandCategory Category => CommandCategory.Read;
 

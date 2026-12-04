@@ -1,10 +1,4 @@
-"""`aigod_map_grid` per CONTRACTS.md section 2.12.
-
-The fake world has ground tiles and cities, and no kingdom grid or biome grid.
-Kingdom ownership is the nearest living city (ties: smaller city id). Water tiles
-have no owner. Biome ids come from `world.terrain[x, y]["biome_id"]` when that
-key is set, otherwise from the ground id. Ocean stays empty on the biome layer.
-"""
+"""Compact map grids for a fake world with 8x8 ownership zones."""
 
 from __future__ import annotations
 
@@ -15,6 +9,9 @@ from fakes.fake_world import FakeWorld
 from fakes.handlers.upstream_common import reject_unknown
 
 LAYERS = ("terrain", "kingdom", "biome")
+FULL_SCAN_MAX_TILES = 512 * 512
+ZONE_SIZE = 8
+CLAIM_RADIUS = 2
 GLYPHS = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
 WATER_GLYPH = "~"
 EMPTY_GLYPH = "."
@@ -28,7 +25,6 @@ _BIOME_BY_GROUND = {
     "sand": "biome_sand",
     "soil_low": "biome_grass",
     "soil_high": "biome_grass",
-    "mountains": "biome_hill",
     "hills": "biome_hill",
 }
 
@@ -110,13 +106,29 @@ def aigod_map_grid(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
     water: set[str] = set()
     if layer == "terrain":
-        reader = _terrain_reader(world, water)
+
+        def reader(x: int, y: int) -> str | None:
+            return world.tile_at(x, y).get("tile_id")
     elif layer == "kingdom":
         reader = _kingdom_reader(world)
     else:
         reader = _biome_reader(world)
 
-    reduced = reduce_grid(world.width, world.height, cell, reader, water)
+    def id_at(x: int, y: int) -> str | None:
+        if world.is_water(x, y):
+            tile_id = world.tile_at(x, y)["tile_id"]
+            water.add(tile_id)
+            return tile_id
+        return reader(x, y)
+
+    reduced = reduce_grid(
+        world.width,
+        world.height,
+        cell,
+        id_at,
+        water,
+        sample=world.width * world.height > FULL_SCAN_MAX_TILES,
+    )
     return {
         "width": world.width,
         "height": world.height,
@@ -126,45 +138,27 @@ def aigod_map_grid(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _terrain_reader(world: FakeWorld, water: set[str]) -> Any:
-    def read(x: int, y: int) -> str | None:
-        tile_id = world.tile_at(x, y).get("tile_id")
-        if not isinstance(tile_id, str) or tile_id == "":
-            return None
-        if world.is_water(x, y):
-            water.add(tile_id)
-        return tile_id
-
-    return read
-
-
 def _kingdom_reader(world: FakeWorld) -> Any:
-    owners: list[tuple[int, int, int, str]] = []
+    claims: dict[tuple[int, int], tuple[int, int, str]] = {}
     for city in world.cities:
         if not city.alive:
             continue
         kingdom = world.kingdom(city.kingdom_id)
-        if kingdom is None or not kingdom.alive:
+        if kingdom is None or not kingdom.alive or kingdom.wild or kingdom.id <= 0:
             continue
-        owners.append((city.x, city.y, city.id, str(kingdom.id)))
+        for dx in range(-CLAIM_RADIUS, CLAIM_RADIUS + 1):
+            for dy in range(-CLAIM_RADIUS, CLAIM_RADIUS + 1):
+                distance = dx * dx + dy * dy
+                if distance > CLAIM_RADIUS**2:
+                    continue
+                zone = (city.x // ZONE_SIZE + dx, city.y // ZONE_SIZE + dy)
+                claim = (distance, city.id, str(kingdom.id))
+                if zone not in claims or claim < claims[zone]:
+                    claims[zone] = claim
 
     def read(x: int, y: int) -> str | None:
-        if world.is_water(x, y) or not owners:
-            return None
-        best_distance: int | None = None
-        best_city = 0
-        best_kingdom = ""
-        for city_x, city_y, city_id, kingdom_id in owners:
-            distance = ((city_x - x) ** 2) + ((city_y - y) ** 2)
-            if (
-                best_distance is None
-                or distance < best_distance
-                or (distance == best_distance and city_id < best_city)
-            ):
-                best_distance = distance
-                best_city = city_id
-                best_kingdom = kingdom_id
-        return best_kingdom
+        claim = claims.get((x // ZONE_SIZE, y // ZONE_SIZE))
+        return claim[2] if claim else None
 
     return read
 
@@ -280,9 +274,11 @@ COMMANDS: dict[str, dict[str, Any]] = {
         "category": "read",
         "requires_main_thread": True,
         "description": (
-            "Returns the map as a compact character grid. width and height are the map "
-            "size in tiles. Each character covers one cell. Rows run from the highest y "
-            "to the lowest. ~ is water, . is empty, and ? is a value past the legend."
+            "Width and height are tiles. "
+            "Rows run from the highest y band down, and column c spans x=c*cell through "
+            "c*cell+cell-1, clipped at the map edge. "
+            "~ is water on every layer, . is unclaimed land or missing biome, "
+            "and ? marks values beyond the 62-entry legend."
         ),
     }
 }
