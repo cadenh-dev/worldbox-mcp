@@ -4,7 +4,7 @@ Owned by the orchestrating agent. Delegated agents never edit this file. Update 
 
 States: `todo` (dependencies not accepted) · `ready` (can launch) · `needs-refine` (run a design unit first, HANDOFF.md §6) · `running` · `review` · `accepted-build` (C#: built and tested without the game) · `accepted-live` (C#: live checks passed) · `accepted` (Python/web) · `blocked`.
 
-Last update: 2026-12-04 15:31 (Claude Zach back; Sonnet Gate 2 running: c02, r01, g04, p02; queued for Sonnet: h15, c05, o05, o04; Mistral 4 of 4: h04 fix, g03 fix, h13, h09; Antigravity 0 of 2). Merged today: x02, h01, h12 parts 1 and 2, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03, c01, h07, g09, g14, g10, g12, g07, h08, h05, h06 (make check 1876 py, 517 C#; deployed incl. g07, g09, g10, g12, g14); Codex limited until 15:25; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Routing (10:40, user rule): Cursor is out for weeks and Grok is not used; every Cursor-targeted WP builds on Mistral Vibe DeepSeek V4.1 Flash (thinking max), Mistral cap 4 (HANDOFF 2). Claude and Codex limits reset at 10:00/10:03. User rule (11:00): never use Claude Caden for subtasks (HANDOFF 2.2).
+Last update: 2026-12-04 15:32 (Claude Zach back; Sonnet Gate 2 running: c02, r01, g04, p02, h15, c05; o05 and o04 Sonnet after the o01 group merges; Mistral 4 of 4: h04 fix, g03 fix, h13, h09; Antigravity 0 of 2). Merged today: x02, h01, h12 parts 1 and 2, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03, c01, h07, g09, g14, g10, g12, g07, h08, h05, h06 (make check 1876 py, 517 C#; deployed incl. g07, g09, g10, g12, g14); Codex limited until 15:25; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Routing (10:40, user rule): Cursor is out for weeks and Grok is not used; every Cursor-targeted WP builds on Mistral Vibe DeepSeek V4.1 Flash (thinking max), Mistral cap 4 (HANDOFF 2). Claude and Codex limits reset at 10:00/10:03. User rule (11:00): never use Claude Caden for subtasks (HANDOFF 2.2).
 
 ## Phase 0
 
@@ -43,7 +43,7 @@ Last update: 2026-12-04 15:31 (Claude Zach back; Sonnet Gate 2 running: c02, r01
 | h10-decision-log | 2 | accepted | Mistral Vibe GLM 5.3 (high, low-context) | h03-mcp-server | wp/h10-decision-log-r3 (63fe508) | – | Merged (Sonnet approve after fix round 1 by Codex astra): next_seq reserves, torn tail truncated, pipeline always publishes god_action. make check on ai-god-plan 1166 py, 241 C# |
 | h11-snapshots | 3 | todo | Cursor Grok 4.7 (high) | h05-tools-act, h08-event-bus | – | – |  |
 | h12-stats-reader | 3 | accepted | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | wp/h12-history-tools-r2 (ca98889) | – | Part 1 and part 2 merged (part 2 after fix round 1 on Mistral GLM: StatsReader.count_log, world wars from the log, honest descriptions; Sonnet approve). Follow-ups: close() keeps unlinkable copies; deleted cache_dir is INTERNAL; count_log([]) is BAD_ARGS. Live checks in LIVE_TESTS (ec63c33) |
-| h15-persona-prompts | 2 | review | Antigravity Hydrogen (medium) | h04-tools-observe, h05-tools-act | wp/h15-persona-prompts (cfc63fa) | – | Built on antigravity_zach (21 prompts tests). Kiro Gate 1 PASS (only the 2 expected h03 test_server.py:100 failures; scope clean). Integration fix at merge: test_server.py list_prompts assertion; gods.example.toml persona ids. Kiro gaps: patron=None god render, speaking-rule lines not asserted, list_for description text. Next: Sonnet Gate 2 after the Claude Zach reset |
+| h15-persona-prompts | 2 | review | Antigravity Hydrogen (medium) | h04-tools-observe, h05-tools-act | wp/h15-persona-prompts (cfc63fa) | – | Built on antigravity_zach. Kiro Gate 1 PASS (only the 2 expected h03 test_server.py:100 failures). 15:32 Sonnet Gate 2 running. Integration fix at merge: test_server.py list_prompts assertion; gods.example.toml persona ids |
 
 ## Phase 2
 
@@ -94,7 +94,7 @@ Last update: 2026-12-04 15:31 (Claude Zach back; Sonnet Gate 2 running: c02, r01
 | r04-bets | 2 | needs-refine | Mistral Vibe GLM 5.3 (high) | r01 | – | – |  |
 | r05-scenarios | 3 | needs-refine | Cursor Grok 4.7 (high) | r01, h11 | – | – |  |
 | r06-champions | 3 | needs-refine | Cursor Grok 4.7 (high) | g02, g04, g12, h05 | – | – |  |
-| c05-memory | 3 | review | Antigravity Hydrogen (high) | h03-mcp-server | wp/c05-memory (d8b8355) | – | Expanded by Opus; JournalEntry in CONTRACTS 5.6. Built on antigravity Hydrogen. Kiro Gate 1 PASS (1894 py, 517 C#; 18 journal tests stable x3; scope clean). Kiro gaps: shutdown 10 s cap untested, boundary accepts (500 chars, 5 tags, 24-char tag), journal_read limit 0/offset -1 at tool level, atomic write retry, weak all-roles test. Next: Sonnet Gate 2 after the Claude Zach reset |
+| c05-memory | 3 | review | Antigravity Hydrogen (high) | h03-mcp-server | wp/c05-memory (d8b8355) | – | Expanded by Opus; JournalEntry in CONTRACTS 5.6. Built on antigravity Hydrogen. Kiro Gate 1 PASS (gaps listed to Sonnet). 15:32 Sonnet Gate 2 running |
 | c06-world-bible | 2 | needs-refine | Mistral Vibe Mistral Large 4 (high) | h03 | – | – |  |
 | l01-books-authoring | 2 | needs-refine | Antigravity Hydrogen (medium) | g09, c06 | – | – |  |
 | l02-naming | 2 | needs-refine | Mistral Vibe GLM 5.3 (high, low-context) | g08, g14 | – | – |  |
