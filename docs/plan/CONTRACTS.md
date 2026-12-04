@@ -422,6 +422,7 @@ episodes/<episode_id>/
   decisions.jsonl     ActionRecord per line
   mana.jsonl          ManaEntry per line
   cues.jsonl          Cue per line
+  audio/<cue_id>.wav  speech audio (c04); a speech cue's audio is found by this path, Cue.audio_path may be null
   snapshots.json      [Snapshot]
   rules.json          triggers, prophecies, bets, prayers (current state)
   audio/<cue_id>.wav
