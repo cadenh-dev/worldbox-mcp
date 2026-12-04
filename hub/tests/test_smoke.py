@@ -151,7 +151,7 @@ def test_version_is_printed(capsys: pytest.CaptureFixture[str]) -> None:
     assert capsys.readouterr().out.strip() == "0.1.0"
 
 
-def test_help_lists_no_commands(capsys: pytest.CaptureFixture[str]) -> None:
+def test_help_runs(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as excinfo:
         cli.main(["--help"])
     assert excinfo.value.code == 0
@@ -174,11 +174,19 @@ def test_version_falls_back_to_source_version(monkeypatch: pytest.MonkeyPatch) -
 
 
 def test_discover_commands_without_package() -> None:
-    assert cli.discover_commands("aigod.core.no_such_commands") == []
+    with pytest.raises(ModuleNotFoundError):
+        cli.discover_commands("aigod.core.no_such_commands")
 
 
-def test_command_module_is_discovered(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """A module that defines register(subparsers) is picked up without editing cli.py."""
+def test_default_commands_package_imports() -> None:
+    """The real commands package imports, so a typo cannot hide every command."""
+    module = importlib.import_module(cli.COMMANDS_PACKAGE)
+    assert module.__name__ == cli.COMMANDS_PACKAGE
+
+
+@pytest.fixture
+def probe_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    """A temporary commands package on sys.path. Yields its module name."""
     package = "aigod_probe_commands"
     package_dir = tmp_path / package
     package_dir.mkdir()
@@ -188,22 +196,47 @@ def test_command_module_is_discovered(tmp_path: Path, monkeypatch: pytest.Monkey
             """
             def register(subparsers):
                 parser = subparsers.add_parser("hello", help="say hello")
-                parser.set_defaults(handler=lambda args: 0)
+                parser.set_defaults(handler=lambda args: 3)
+            """
+        ),
+        encoding="utf-8",
+    )
+    (package_dir / "bare.py").write_text(
+        textwrap.dedent(
+            """
+            def register(subparsers):
+                subparsers.add_parser("bare", help="no handler")
             """
         ),
         encoding="utf-8",
     )
     monkeypatch.syspath_prepend(str(tmp_path))
     try:
-        assert cli.discover_commands(package) == ["hello"]
-
-        parser = cli.build_parser()
-        subparsers_action = parser._subparsers._group_actions[0]
-        cli.register_commands(subparsers_action, package)
-        assert "hello" in subparsers_action.choices
+        yield package
     finally:
         for name in [m for m in sys.modules if m.startswith(package)]:
             del sys.modules[name]
+
+
+def test_command_module_is_discovered(probe_package: str) -> None:
+    """A module that defines register(subparsers) is picked up without editing cli.py."""
+    assert cli.discover_commands(probe_package) == ["bare", "hello"]
+    parser = cli.build_parser(probe_package)
+    assert "hello" in parser.format_help()
+
+
+def test_main_runs_discovered_handler_and_returns_its_code(
+    probe_package: str,
+) -> None:
+    assert cli.main(["hello"], package=probe_package) == 3
+
+
+def test_command_without_handler_prints_help(
+    probe_package: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A command with no handler behaves as documented: help, exit code 0."""
+    assert cli.main(["bare"], package=probe_package) == 0
+    assert "usage: aigod" in capsys.readouterr().out
 
 
 def load(config_dir: Path, name: str) -> dict:

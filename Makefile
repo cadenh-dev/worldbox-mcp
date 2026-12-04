@@ -16,7 +16,7 @@ check-py:
 	cd $(HUB) && uv sync && uv run ruff check . && uv run ruff format --check . && uv run pytest -q
 
 check-cs:
-	dotnet build $(BRIDGE) -c Release
+	dotnet build $(BRIDGE) -c Release -p:DeployToWorldBox=false
 	dotnet test $(BRIDGE)/tests/AiGodBridge.Tests -c Release
 
 schemas:

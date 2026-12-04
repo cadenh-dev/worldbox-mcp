@@ -8,7 +8,7 @@ token_env = "AIGOD_TOKEN_IGNIS"
 patron_kingdom = "auto"            # "auto" = largest unclaimed kingdom at start, or a kingdom id
 persona = "chaotic_trickster"      # prompt pack id (h15)
 mana = { start = 100, max = 300, regen_per_year = 10 }
-runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:gpt-4.1", budget_usd = 2.0, think_every_s = 20 }
+runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:CHOOSE_MODEL", budget_usd = 2.0, think_every_s = 20 }
 
 [[god]]
 id = "mira"
@@ -17,7 +17,7 @@ token_env = "AIGOD_TOKEN_MIRA"
 patron_kingdom = "auto"
 persona = "kind_healer"
 mana = { start = 100, max = 300, regen_per_year = 10 }
-runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:gpt-4.1", budget_usd = 2.0, think_every_s = 20 }
+runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:CHOOSE_MODEL", budget_usd = 2.0, think_every_s = 20 }
 
 # The director controls time and camera. It cannot act on the world, so it has no
 # patron kingdom and no mana block.
@@ -26,4 +26,4 @@ id = "director"
 role = "director"
 token_env = "AIGOD_TOKEN_DIRECTOR"
 persona = "impartial_director"
-runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:gpt-4.1", budget_usd = 1.0, think_every_s = 20 }
+runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:CHOOSE_MODEL", budget_usd = 1.0, think_every_s = 20 }

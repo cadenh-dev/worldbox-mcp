@@ -27,12 +27,10 @@ def package_version(package: str = PACKAGE) -> str:
 def discover_commands(package: str = COMMANDS_PACKAGE) -> list[str]:
     """Return the module names in the commands package, sorted.
 
-    A missing package is not an error: it means the CLI has no subcommands yet.
+    The package itself must import: a missing or misspelled package is an error, because
+    a silent empty list would hide every command. An empty package yields no commands.
     """
-    try:
-        found = importlib.import_module(package)
-    except ModuleNotFoundError:
-        return []
+    found = importlib.import_module(package)
     # Skip private and relative modules.
     names = [m.name for m in pkgutil.iter_modules(found.__path__) if not m.name.startswith("_")]
     return sorted(names)
@@ -53,8 +51,8 @@ def register_commands(
             register(subparsers)
 
 
-def build_parser() -> argparse.ArgumentParser:
-    """Build the argument parser with every discovered command."""
+def build_parser(package: str = COMMANDS_PACKAGE) -> argparse.ArgumentParser:
+    """Build the argument parser with every command discovered in `package`."""
     parser = argparse.ArgumentParser(
         prog="aigod",
         description="Pantheon hub: AI gods for WorldBox.",
@@ -66,13 +64,17 @@ def build_parser() -> argparse.ArgumentParser:
         help="print the package version and exit",
     )
     subparsers = parser.add_subparsers(dest="command", metavar="<command>")
-    register_commands(subparsers)
+    register_commands(subparsers, package)
     return parser
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    """Run the CLI. Returns the process exit code."""
-    parser = build_parser()
+def main(argv: Sequence[str] | None = None, package: str = COMMANDS_PACKAGE) -> int:
+    """Run the CLI. Returns the process exit code.
+
+    A subcommand handler returns an exit code; `None` means success. When no subcommand
+    is given, the parser prints its help and the CLI exits with 0.
+    """
+    parser = build_parser(package)
     args = parser.parse_args(argv)
     handler: Callable[[argparse.Namespace], int | None] | None = getattr(args, "handler", None)
     if handler is None:

@@ -34,6 +34,11 @@ uv run pytest -q
 | `livecheck/checks/` | scripts that test against the real game (run by a human) |
 
 New CLI subcommands: drop a module into `src/aigod/core/commands/` that defines
-`register(subparsers)`. The CLI finds it; `cli.py` is not edited.
+`register(subparsers)`. The CLI finds it; `cli.py` is not edited. The subparser calls
+`set_defaults(handler=fn)`; `main()` calls `args.handler(args)` and uses the return value
+as the exit code (`None` means 0). A command without a handler prints the help and exits
+with 0. Put heavy or optional imports (extras such as `tts`) inside the handler, never at
+module top level: a failing top-level import takes down the whole CLI, including
+`--version`.
 
 New MCP tools: drop a module into `src/aigod/tools/` that defines `register(registry)`.
