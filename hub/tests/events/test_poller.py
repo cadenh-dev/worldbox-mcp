@@ -315,6 +315,44 @@ async def test_a_failed_publish_keeps_the_last_success(tmp_path, fake_world: Fak
         assert opened.record.state["chronicle_cursor"] == 2
 
 
+async def test_the_cursor_is_saved_once_per_page(tmp_path, fake_world: FakeWorld) -> None:
+    async with _stack(tmp_path, fake_world) as stack:
+        saves: list[int] = []
+        real = stack.episode.save
+
+        def save() -> None:
+            saves.append(stack.poller._cursor)
+            real()
+
+        stack.episode.save = save  # type: ignore[method-assign]
+        await stack.poller.poll_once()
+        assert saves == [4]
+        assert _cursor(stack.episode) == 4
+
+
+async def test_a_failing_save_does_not_mask_a_publish_error(
+    tmp_path, fake_world: FakeWorld, caplog
+) -> None:
+    async with _stack(tmp_path, fake_world) as stack:
+        real_publish = stack.bus.publish
+
+        async def publish(event: Event) -> None:
+            if event.type == "diplomacy_war_started":
+                raise RuntimeError("bad chronicle line")
+            await real_publish(event)
+
+        def save() -> None:
+            raise OSError("disk is full")
+
+        stack.bus.publish = publish  # type: ignore[method-assign]
+        stack.episode.save = save  # type: ignore[method-assign]
+        with caplog.at_level(logging.ERROR, logger="aigod.events.poller"):
+            with pytest.raises(RuntimeError, match="bad chronicle line"):
+                await stack.poller.poll_once()
+        assert any("could not be saved" in record.message for record in caplog.records)
+        assert [row.type for row in _lines(stack.episode)] == ["kingdom_new", "kingdom_new"]
+
+
 async def test_dropped_events_are_logged(tmp_path, fake_world: FakeWorld, caplog) -> None:
     async with _stack(tmp_path, fake_world) as stack:
         fake_world.event_ring.clear()

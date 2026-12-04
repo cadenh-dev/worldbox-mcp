@@ -12,9 +12,10 @@ Probing with `cursor=0` and a full page would treat an unwrapped ring whose
 cursor is above 1000 as a restart and publish those lines again. A cursor of
 0 has nothing to compare, so it never probes.
 
-The cursor advances per published `raw.seq` and is saved in a `finally`, so
-a failing publish keeps the last good position and a restart does not
-publish the same lines a second time.
+The cursor advances per published `raw.seq` and is saved once per page, so a
+restart does not publish the same lines a second time. A page that fails
+mid-way also saves once, for the last line that was published; a save error
+there is logged and never hides the publish error.
 
 `types` is omitted. An empty list would match nothing.
 
@@ -148,18 +149,28 @@ class ChroniclePoller:
                 page.dropped,
                 self._cursor,
             )
-        for raw in page.events:
-            try:
+        try:
+            for raw in page.events:
                 event = normalize(raw, self._clock_of(), self._importance)
                 await self._bus.publish(event)
                 self._cursor = raw.seq
-            finally:
-                self._persist()
+        except BaseException:
+            # Keep the last good position, and never let a failed save hide
+            # the error that is already propagating.
+            self._persist_or_log()
+            raise
+        self._persist()
 
     def _persist(self) -> None:
         if read_chronicle_cursor(self._episode) == self._cursor:
             return
         store_chronicle_cursor(self._episode, self._cursor)
+
+    def _persist_or_log(self) -> None:
+        try:
+            self._persist()
+        except Exception:
+            logger.exception("chronicle cursor %s could not be saved", self._cursor)
 
 
 def _is_bridge_down(exc: Exception) -> bool:
