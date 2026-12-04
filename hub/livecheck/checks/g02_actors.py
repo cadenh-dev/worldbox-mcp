@@ -2,13 +2,10 @@
 
 Run with `uv run aigod livecheck g02` while WorldBox is up. The two catalogs
 (`aigod_traits_list`, `aigod_items_list`) are checked first because they work with no world.
-The rest needs a loaded world: the check finds a living unit by walking actor ids from 1,
+The rest needs a loaded world: the check finds a living unit from event unit ids or a bounded id scan,
 reads it with `aigod_actor_get`, renames it, flips its favorite flag and changes a trait,
 then asks the human to confirm the unit window shows the new name and traits. It restores
 the original name, favorite flag and traits at the end.
-
-`query_actors` reports a unit's name but not its id, so the id comes from walking
-`aigod_actor_get`. That also proves the command answers for every id the game holds.
 """
 
 from __future__ import annotations
@@ -64,7 +61,7 @@ PLAIN_TRAIT = "quick"
 
 LIVE_NAME = "AiGod Test"
 # Actor ids start at 1 in a new world. This bound finds a unit in a busy world fast.
-MAX_ACTOR_ID_SCAN = 400
+MAX_ACTOR_ID_SCAN = 5000
 
 
 def _validate_catalog(result: Any, rows_key: str, keys: set[str]) -> str | None:
@@ -90,8 +87,19 @@ def _validate_catalog(result: Any, rows_key: str, keys: set[str]) -> str | None:
 
 
 async def _first_living_actor(bridge: Any) -> tuple[Mapping[str, Any] | None, str]:
-    """Walk actor ids until one answers as a living actor."""
-    for actor_id in range(1, MAX_ACTOR_ID_SCAN + 1):
+    """Prefer a living kingdom member. Keep the first wild actor as a fallback."""
+    candidates = []
+    try:
+        feed = await bridge.call("aigod_events_since", {"cursor": 0, "limit": 1000})
+        candidates = [
+            event["unit_id"]
+            for event in reversed(feed["events"])
+            if isinstance(event.get("unit_id"), int) and event["unit_id"] >= 0
+        ]
+    except Exception:  # noqa: BLE001 - the chronicle plugin is optional
+        pass
+    fallback = None
+    for actor_id in dict.fromkeys([*candidates, *range(1, MAX_ACTOR_ID_SCAN + 1)]):
         try:
             detail = await bridge.call("aigod_actor_get", {"actor_id": actor_id})
         except Exception as error:  # noqa: BLE001 - a not-found id is expected
@@ -106,7 +114,12 @@ async def _first_living_actor(bridge: Any) -> tuple[Mapping[str, Any] | None, st
         if missing:
             return None, f"aigod_actor_get({actor_id}) is missing {', '.join(sorted(missing))}"
         if detail.get("alive") is True:
-            return detail, ""
+            if detail["kingdom_id"] is not None:
+                return detail, ""
+            if fallback is None:
+                fallback = detail
+    if fallback is not None:
+        return fallback, ""
     return None, f"no living actor in ids 1 to {MAX_ACTOR_ID_SCAN}"
 
 
@@ -219,121 +232,163 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
     original_favorite = actor["is_favorite"]
     original_traits = list(actor["traits"])
 
-    # aigod_actor_set: rename.
     try:
-        renamed = await bridge.call("aigod_actor_set", {"actor_id": actor_id, "name": LIVE_NAME})
-    except Exception as error:  # noqa: BLE001
-        steps.append(("aigod_actor_set name", False, str(error)))
-    else:
-        ok = isinstance(renamed, Mapping) and renamed.get("name") == LIVE_NAME
-        steps.append(
-            (
-                "aigod_actor_set name",
-                ok,
-                f"name is now {renamed.get('name') if isinstance(renamed, Mapping) else renamed!r}",
+        # aigod_actor_set: rename.
+        try:
+            renamed = await bridge.call(
+                "aigod_actor_set", {"actor_id": actor_id, "name": LIVE_NAME}
             )
-        )
-        steps.append(
-            (
-                "unit window shows the new name",
-                ask(f"Look at actor {actor_id}'s window: is the name now '{LIVE_NAME}'?"),
-                f"expected the name '{LIVE_NAME}'",
-            )
-        )
-
-    # aigod_actor_set: favorite, toggled to the opposite of its current state.
-    wanted_favorite = not original_favorite
-    try:
-        favorited = await bridge.call(
-            "aigod_actor_set", {"actor_id": actor_id, "favorite": wanted_favorite}
-        )
-    except Exception as error:  # noqa: BLE001
-        steps.append(("aigod_actor_set favorite", False, str(error)))
-    else:
-        state = favorited.get("is_favorite") if isinstance(favorited, Mapping) else favorited
-        steps.append(
-            (
-                "aigod_actor_set favorite",
-                isinstance(favorited, Mapping) and favorited.get("is_favorite") is wanted_favorite,
-                f"is_favorite is {state!r}",
-            )
-        )
-        steps.append(
-            (
-                "unit window shows the favorite star",
-                ask(
-                    f"Look at actor {actor_id}'s window: is the favorite star "
-                    f"{'on' if wanted_favorite else 'off'}?"
-                ),
-                f"expected the star {'on' if wanted_favorite else 'off'}",
-            )
-        )
-
-    # aigod_actor_traits: add the stripped opposite's twin, then a plain trait.
-    try:
-        changed = await bridge.call(
-            "aigod_actor_traits",
-            {"actor_id": actor_id, "add": [OPPOSITE_KEPT, PLAIN_TRAIT]},
-        )
-    except Exception as error:  # noqa: BLE001
-        steps.append(("aigod_actor_traits add", False, str(error)))
-    else:
-        problem = _is_subset_ok(changed, [OPPOSITE_KEPT, PLAIN_TRAIT], "traits")
-        steps.append(
-            (
-                "aigod_actor_traits add",
-                problem is None,
-                problem or f"traits are now {', '.join(changed['traits'])}",
-            )
-        )
-        if OPPOSITE_STRIPPED in original_traits:
+        except Exception as error:  # noqa: BLE001
+            steps.append(("aigod_actor_set name", False, str(error)))
+        else:
+            ok = isinstance(renamed, Mapping) and renamed.get("name") == LIVE_NAME
             steps.append(
                 (
-                    "an add stripped the opposite",
-                    OPPOSITE_STRIPPED not in changed.get("traits", []),
-                    f"'{OPPOSITE_STRIPPED}' was an opposite of '{OPPOSITE_KEPT}'",
+                    "aigod_actor_set name",
+                    ok,
+                    f"name is now {renamed.get('name') if isinstance(renamed, Mapping) else renamed!r}",
                 )
             )
-        steps.append(
-            (
-                "unit window shows the new traits",
-                ask(
-                    f"Look at actor {actor_id}'s window: are '{OPPOSITE_KEPT}' and "
-                    f"'{PLAIN_TRAIT}' shown?"
-                ),
-                f"expected '{OPPOSITE_KEPT}' and '{PLAIN_TRAIT}'",
+            steps.append(
+                (
+                    "unit window shows the new name",
+                    ask(f"Look at actor {actor_id}'s window: is the name now '{LIVE_NAME}'?"),
+                    f"expected the name '{LIVE_NAME}'",
+                )
             )
-        )
 
-    # Unknown ids reject the whole call.
-    try:
-        await bridge.call("aigod_actor_traits", {"actor_id": actor_id, "add": ["aigod_nope"]})
-    except Exception as error:  # noqa: BLE001
-        code = None
-        detail = getattr(error, "detail", None)
-        if isinstance(detail, Mapping):
-            code = detail.get("bridge_code")
-        steps.append(
-            (
-                "unknown trait is UNKNOWN_ASSET",
-                code == "UNKNOWN_ASSET",
-                code or str(error),
+        # aigod_actor_set: favorite, toggled to the opposite of its current state.
+        wanted_favorite = not original_favorite
+        try:
+            favorited = await bridge.call(
+                "aigod_actor_set", {"actor_id": actor_id, "favorite": wanted_favorite}
             )
-        )
-    else:
-        steps.append(("unknown trait is UNKNOWN_ASSET", False, "Expected a rejection"))
+        except Exception as error:  # noqa: BLE001
+            steps.append(("aigod_actor_set favorite", False, str(error)))
+        else:
+            state = favorited.get("is_favorite") if isinstance(favorited, Mapping) else favorited
+            steps.append(
+                (
+                    "aigod_actor_set favorite",
+                    isinstance(favorited, Mapping)
+                    and favorited.get("is_favorite") is wanted_favorite,
+                    f"is_favorite is {state!r}",
+                )
+            )
+            steps.append(
+                (
+                    "unit window shows the favorite star",
+                    ask(
+                        f"Look at actor {actor_id}'s window: is the favorite star "
+                        f"{'on' if wanted_favorite else 'off'}?"
+                    ),
+                    f"expected the star {'on' if wanted_favorite else 'off'}",
+                )
+            )
 
-    # Restore the unit the way it was.
-    try:
-        await bridge.call(
-            "aigod_actor_traits",
-            {"actor_id": actor_id, "add": original_traits, "remove": [OPPOSITE_KEPT, PLAIN_TRAIT]},
+        # aigod_actor_traits: add the stripped opposite's twin, then a plain trait.
+        try:
+            changed = await bridge.call(
+                "aigod_actor_traits",
+                {"actor_id": actor_id, "add": [OPPOSITE_KEPT, PLAIN_TRAIT]},
+            )
+        except Exception as error:  # noqa: BLE001
+            steps.append(("aigod_actor_traits add", False, str(error)))
+        else:
+            problem = _is_subset_ok(changed, [OPPOSITE_KEPT, PLAIN_TRAIT], "traits")
+            steps.append(
+                (
+                    "aigod_actor_traits add",
+                    problem is None,
+                    problem or f"traits are now {', '.join(changed['traits'])}",
+                )
+            )
+            if OPPOSITE_STRIPPED in original_traits:
+                steps.append(
+                    (
+                        "an add stripped the opposite",
+                        OPPOSITE_STRIPPED not in changed.get("traits", []),
+                        f"'{OPPOSITE_STRIPPED}' was an opposite of '{OPPOSITE_KEPT}'",
+                    )
+                )
+            steps.append(
+                (
+                    "unit window shows the new traits",
+                    ask(
+                        f"Look at actor {actor_id}'s window: are '{OPPOSITE_KEPT}' and "
+                        f"'{PLAIN_TRAIT}' shown?"
+                    ),
+                    f"expected '{OPPOSITE_KEPT}' and '{PLAIN_TRAIT}'",
+                )
+            )
+
+        try:
+            duplicate = await bridge.call(
+                "aigod_actor_traits", {"actor_id": actor_id, "add": [PLAIN_TRAIT]}
+            )
+            rejected = duplicate["rejected"]
+            ok = (
+                len(rejected) == 1
+                and rejected[0]["id"] == PLAIN_TRAIT
+                and bool(rejected[0]["reason"])
+            )
+            steps.append(("duplicate trait is rejected", ok, str(rejected)))
+        except Exception as error:  # noqa: BLE001
+            steps.append(("duplicate trait is rejected", False, str(error)))
+
+        # Unknown ids reject the whole call.
+        try:
+            await bridge.call("aigod_actor_traits", {"actor_id": actor_id, "add": ["aigod_nope"]})
+        except Exception as error:  # noqa: BLE001
+            code = None
+            detail = getattr(error, "detail", None)
+            if isinstance(detail, Mapping):
+                code = detail.get("bridge_code")
+            steps.append(
+                (
+                    "unknown trait is UNKNOWN_ASSET",
+                    code == "UNKNOWN_ASSET",
+                    code or str(error),
+                )
+            )
+        else:
+            steps.append(("unknown trait is UNKNOWN_ASSET", False, "Expected a rejection"))
+    finally:
+        problems = []
+        for field, value in (("name", original_name), ("favorite", original_favorite)):
+            try:
+                await bridge.call("aigod_actor_set", {"actor_id": actor_id, field: value})
+            except Exception as error:  # noqa: BLE001
+                problems.append(f"{field}: {error}")
+        try:
+            current = await bridge.call("aigod_actor_get", {"actor_id": actor_id})
+            traits = set(current["traits"])
+            restored = await bridge.call(
+                "aigod_actor_traits",
+                {
+                    "actor_id": actor_id,
+                    "add": sorted(set(original_traits) - traits),
+                    "remove": sorted(traits - set(original_traits)),
+                },
+            )
+            if restored["rejected"]:
+                problems.append(f"traits rejected: {restored['rejected']}")
+        except Exception as error:  # noqa: BLE001
+            problems.append(f"traits: {error}")
+        try:
+            final = await bridge.call("aigod_actor_get", {"actor_id": actor_id})
+            for field, expected in (
+                ("name", original_name),
+                ("is_favorite", original_favorite),
+                ("traits", sorted(original_traits)),
+            ):
+                if final[field] != expected:
+                    problems.append(f"{field}: expected {expected!r}, got {final[field]!r}")
+        except Exception as error:  # noqa: BLE001
+            problems.append(f"verify: {error}")
+        detail = "; ".join(
+            [*problems, "Restoring a name leaves custom_name true and adds past_names entries."]
         )
-        await bridge.call("aigod_actor_set", {"actor_id": actor_id, "name": original_name})
-        await bridge.call("aigod_actor_set", {"actor_id": actor_id, "favorite": original_favorite})
-    except Exception as error:  # noqa: BLE001
-        steps.append(("Restore the unit", False, str(error)))
-    else:
-        steps.append(("Restore the unit", True, f"actor {actor_id} is back to its first state"))
+        steps.append(("Restore the unit", not problems, detail))
 
     return steps

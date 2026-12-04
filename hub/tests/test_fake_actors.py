@@ -669,6 +669,7 @@ async def test_livecheck_covers_actor_commands_against_a_loaded_world() -> None:
     world = make_world()
     king = next(actor for actor in world.actors if actor.is_king)
     king.traits = ["weak"]
+    name, favorite, traits = king.name, king.is_favorite, list(king.traits)
 
     def ask(question: str) -> bool:
         # Answer every visual question with yes.
@@ -687,6 +688,7 @@ async def test_livecheck_covers_actor_commands_against_a_loaded_world() -> None:
     assert passed["Restore the unit"] is True
 
     restored = world.actor(king.id)
-    assert restored.name == king.name
-    assert restored.is_favorite is king.is_favorite
-    assert "weak" in restored.traits
+    assert passed["duplicate trait is rejected"]
+    assert restored.name == name
+    assert restored.is_favorite is favorite
+    assert restored.traits == traits
