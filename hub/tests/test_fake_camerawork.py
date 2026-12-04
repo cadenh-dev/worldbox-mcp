@@ -368,3 +368,108 @@ def test_handler_module_shape():
         "duration_s",
         "ease",
     }
+
+
+def human(fake_world, answer=lambda question: True):
+    """An `ask` that also does what the human is told to do: dragging the map hands it back."""
+
+    def ask(question):
+        if "Drag the map" in question:
+            state = camera.camera_state(fake_world)
+            state["tween"] = None
+            state["follow"] = None
+        return answer(question)
+
+    return ask
+
+
+@pytest.fixture
+def g10(hub_dir, monkeypatch, clock, fake_world):
+    monkeypatch.syspath_prepend(str(hub_dir))
+    from livecheck.checks import g10_camerawork
+
+    async def sleep(seconds):
+        clock.now += seconds
+        for actor in fake_world.actors:
+            if actor.id % 2 == 0:  # even ids walk, odd ids stand still
+                actor.x += 1
+
+    monkeypatch.setattr(g10_camerawork, "_sleep", sleep)
+    return g10_camerawork
+
+
+async def test_livecheck_passes_and_restores(bridge, fake_world, g10):
+    await bridge.call("aigod_camera_move", {"x": 7, "y": 9, "zoom": 33, "duration_s": 0})
+    await bridge.call("aigod_ui_set", {"main_hidden": False})
+    original = await bridge.call("aigod_camera_get", {})
+    questions = []
+
+    def answer(question):
+        questions.append(question)
+        return True
+
+    steps = await g10.run(bridge, human(fake_world, answer))
+    assert all(passed for _, passed, _ in steps), steps
+    assert [name for name, _, _ in steps] == [
+        "fit_world",
+        "glide 3 s",
+        "player input cancels glide",
+        "follow 10 s",
+        "clean plate kept by follow",
+        "player input cancels follow",
+        "stop",
+        "shake",
+        "bad input refused",
+        "restored",
+    ]
+    assert not any("no unit was seen walking" in question for question in questions)
+    assert await bridge.call("aigod_camera_get", {}) == original
+    assert (await bridge.call("aigod_ui_get", {}))["main_hidden"] is False
+
+
+async def test_livecheck_follows_a_walking_unit(bridge, fake_world, g10):
+    followed = []
+    real_call = bridge.call
+
+    async def spy(command, args=None):
+        if command == "aigod_camera_follow" and args.get("zoom") == 30:
+            followed.append(args["actor_id"])
+        return await real_call(command, args)
+
+    bridge.call = spy
+    await g10.run(bridge, human(fake_world))
+    assert followed
+    assert fake_world.actor(followed[0]).id % 2 == 0
+
+
+async def test_livecheck_fails_without_units(bridge, fake_world, g10):
+    for actor in fake_world.actors:
+        actor.alive = False
+    steps = dict(
+        (name, (passed, detail)) for name, passed, detail in await g10.run(bridge, lambda q: True)
+    )
+    assert steps["follow 10 s"][0] is False
+    assert "populate" in steps["follow 10 s"][1]
+    assert steps["restored"][0] is True
+
+
+async def test_livecheck_reports_a_human_no(bridge, fake_world, g10):
+    ask = human(fake_world, lambda question: "shake for about 2" not in question)
+    steps = await g10.run(bridge, ask)
+    failed = [name for name, passed, _ in steps if not passed]
+    assert failed == ["shake"]
+
+
+async def test_livecheck_keeps_original_error_when_restore_fails(bridge, g10):
+    class Flaky:
+        async def call(self, command, args):
+            if command == "aigod_camera_shake":
+                raise RuntimeError("body failed")
+            if command == "aigod_camera_move" and args.get("duration_s") == 0 and args["x"] == 7:
+                raise RuntimeError("restore failed hard")
+            return await bridge.call(command, args)
+
+    await bridge.call("aigod_camera_move", {"x": 7, "y": 9, "duration_s": 0})
+    with pytest.raises(RuntimeError, match="body failed") as error:
+        await g10.run(Flaky(), lambda question: True)
+    assert any("restore failed" in note for note in error.value.__notes__)
