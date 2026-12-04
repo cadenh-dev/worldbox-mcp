@@ -187,6 +187,8 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
 ### 3.2 Hub event types
 `episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed`, `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired`, `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`.
 
+`world_loaded`: the normalizer (h08) turns the bridge's synthetic raw event `aigod_world_loaded` (§2.2) into a hub event with `type = "world_loaded"` (source game). No hub event has type `aigod_world_loaded`. Like the raw event, it can precede a playable world: consumers that read the world afterwards retry until `list_kingdoms` (or `aigod_ping.world_loaded`) shows it.
+
 ### 3.3 Attribution table (default; in `config/importance.toml` under `[attribution]`)
 | Power category (CONTRACTS §9.3 tiers) | Event types it can cause |
 |---|---|
