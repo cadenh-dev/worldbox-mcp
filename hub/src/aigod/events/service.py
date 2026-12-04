@@ -1,4 +1,9 @@
-"""Provides `event_bus` and the chronicle poller task."""
+"""Provides `event_bus` and the chronicle poller task.
+
+Importance is read from `container.config_dir / "importance.toml"` when that
+directory is set. A missing file there is a `HubError`. The older search
+(env, cwd, parents of this file) runs only when `config_dir` is None.
+"""
 
 from __future__ import annotations
 
@@ -7,6 +12,7 @@ import os
 from pathlib import Path
 
 from aigod.contracts.config import HubConfig, ImportanceConfig
+from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.ports import Clock
 from aigod.core.config import load_importance
 from aigod.core.container import ServiceContainer
@@ -24,7 +30,7 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
     """Store the bus and register the poller."""
     episode = container.get("episode")
     bridge = container.get("bridge_port")
-    importance = _importance()
+    importance = _importance(container)
 
     def current_clock() -> Clock:
         # Looked up on each stamp, not captured. Recording may start later,
@@ -44,7 +50,16 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
     container.add_task(poller.run)
 
 
-def _importance() -> ImportanceConfig:
+def _importance(container: ServiceContainer) -> ImportanceConfig:
+    config_dir = container.config_dir
+    if config_dir is not None:
+        path = Path(config_dir) / "importance.toml"
+        if not path.is_file():
+            raise HubError(
+                HubErrorCode.NOT_FOUND,
+                f"importance.toml not found in {config_dir}",
+            )
+        return load_importance(path)
     path = _importance_path()
     if path is None:
         logger.warning("importance.toml was not found; scores use the default")
