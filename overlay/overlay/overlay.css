@@ -1,0 +1,22 @@
+/* 1920x1080 overlay. The background stays transparent for OBS. */
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+}
+
+#stage {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  background: transparent;
+  transform-origin: top left;
+}
+
+#stage > div {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
