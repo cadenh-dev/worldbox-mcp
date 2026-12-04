@@ -62,6 +62,7 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 - A dead actor is "actor N not found" (`BAD_ARGS`) for every §2.3 command, even before the game disposes it.
 - `aigod_traits_list` returns group ids (`mind`, `physique`, ...), not group names.
 - `aigod_items_list` lists only items the game's equipment editor offers (`show_in_meta_editor`); g03 equip accepts the same set.
+- `aigod_actor_order` (g04) is strict: `go_to` needs `x` and `y` and nothing else; `attack` needs `target_actor_id` and nothing else; `stop` takes no extra args; an actor cannot attack itself. Each is `BAD_ARGS`. `accepted` is true for `go_to` only when the pathfinder starts the walk; `reason` is then null, and on a refusal it says why. A refused `go_to` has already cancelled the unit's task, like the game's own move order. The game's AI may replace any order a few seconds later; callers re-issue (r06).
 
 ### 2.4 World laws and ages (g05)
 | Command | Args | Result |
