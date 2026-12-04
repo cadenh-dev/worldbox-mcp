@@ -9,6 +9,7 @@ from typing import Any
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.studio.tts._common import CachedTtsMixin, allocate_temp_wav, prepare_tts_args
 from aigod.studio.tts.audio import TARGET_SAMPLE_RATE, postprocess_wav
+from aigod.studio.tts.device import ResolvedDevice, resolve_device, validate_device
 from aigod.studio.tts.voices import list_voices
 
 
@@ -20,6 +21,7 @@ class KokoroTts(CachedTtsMixin):
     def __init__(
         self,
         *,
+        device: str = "auto",
         lang_code: str = "a",
         repo_id: str | None = None,
         output_dir: Path | None = None,
@@ -31,6 +33,8 @@ class KokoroTts(CachedTtsMixin):
             cache_dir=cache_dir,
             max_cache_entries=max_cache_entries,
         )
+        self.device = validate_device(device)
+        self.resolved_device: ResolvedDevice | None = None
         self.lang_code = lang_code
         self.repo_id = repo_id
         self._pipelines: dict[str, Any] = {}
@@ -48,6 +52,7 @@ class KokoroTts(CachedTtsMixin):
         if lang_code in self._pipelines:
             return self._pipelines[lang_code]
         try:
+            import torch
             from kokoro import KPipeline
         except ImportError as exc:
             raise HubError(
@@ -55,10 +60,19 @@ class KokoroTts(CachedTtsMixin):
                 "kokoro TTS extra is not installed; install with `uv sync --extra tts`",
             ) from exc
 
-        kwargs: dict[str, Any] = {"lang_code": lang_code}
+        resolved = resolve_device(self.device, bool(torch.cuda.is_available()))
+        self.resolved_device = resolved
+        kwargs: dict[str, Any] = {"lang_code": lang_code, "device": resolved}
         if self.repo_id is not None:
             kwargs["repo_id"] = self.repo_id
-        pipeline = KPipeline(**kwargs)
+        try:
+            pipeline = KPipeline(**kwargs)
+        except TypeError:
+            kwargs.pop("device", None)
+            pipeline = KPipeline(**kwargs)
+        model = getattr(pipeline, "model", None)
+        if model is not None and hasattr(model, "to"):
+            model.to(resolved)
         self._pipelines[lang_code] = pipeline
         return pipeline
 

@@ -22,6 +22,7 @@ from aigod.studio.tts.audio import (
     write_wav_mono,
 )
 from aigod.studio.tts.cache import TtsCache, make_cache_key
+from aigod.studio.tts.device import DeviceChoice, ResolvedDevice, resolve_device, validate_device
 from aigod.studio.tts.kokoro import KokoroTts
 from aigod.studio.tts.null import DEFAULT_SECONDS_PER_CHAR, NullTts
 from aigod.studio.tts.piper import PiperTts
@@ -38,6 +39,7 @@ from aigod.studio.tts.voices import (
 def create_tts_engine(
     engine: str = "kokoro",
     *,
+    device: str = "auto",
     output_dir: Path | None = None,
     cache_dir: Path | None = None,
     max_cache_entries: int = 64,
@@ -51,12 +53,14 @@ def create_tts_engine(
     key = engine.strip().lower()
     if key == "null":
         return NullTts(
+            device=device,
             output_dir=output_dir,
             cache_dir=cache_dir,
             max_cache_entries=max_cache_entries,
         )
     if key == "kokoro":
         return KokoroTts(
+            device=device,
             lang_code=kokoro_lang_code,
             repo_id=kokoro_repo_id,
             output_dir=output_dir,
@@ -65,6 +69,7 @@ def create_tts_engine(
         )
     if key == "piper":
         return PiperTts(
+            device=device,
             model_path=piper_model_path,
             models_dir=piper_models_dir,
             config_path=piper_config_path,
@@ -84,9 +89,11 @@ __all__ = [
     "TARGET_SAMPLE_RATE",
     "TARGET_SAMPLE_WIDTH",
     "VOICE_CATALOG",
+    "DeviceChoice",
     "KokoroTts",
     "NullTts",
     "PiperTts",
+    "ResolvedDevice",
     "TtsCache",
     "TtsEngine",
     "VoiceProfile",
@@ -100,7 +107,9 @@ __all__ = [
     "postprocess_wav",
     "read_wav_mono",
     "resample_linear",
+    "resolve_device",
     "trim_silence",
+    "validate_device",
     "wav_duration",
     "write_silence_wav",
     "write_wav_mono",

@@ -10,6 +10,7 @@ from typing import Any
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.studio.tts._common import CachedTtsMixin, allocate_temp_wav, prepare_tts_args
 from aigod.studio.tts.audio import postprocess_wav
+from aigod.studio.tts.device import ResolvedDevice, resolve_device, validate_device
 from aigod.studio.tts.voices import list_voices
 
 
@@ -21,6 +22,7 @@ class PiperTts(CachedTtsMixin):
     def __init__(
         self,
         *,
+        device: str = "auto",
         model_path: Path | str | None = None,
         models_dir: Path | str | None = None,
         config_path: Path | str | None = None,
@@ -33,6 +35,8 @@ class PiperTts(CachedTtsMixin):
             cache_dir=cache_dir,
             max_cache_entries=max_cache_entries,
         )
+        self.device = validate_device(device)
+        self.resolved_device: ResolvedDevice | None = None
         self.model_path = Path(model_path) if model_path is not None else None
         self.models_dir = Path(models_dir) if models_dir is not None else None
         self.config_path = Path(config_path) if config_path is not None else None
@@ -59,12 +63,17 @@ class PiperTts(CachedTtsMixin):
         if resolved_model in self._loaded_voices:
             return self._loaded_voices[resolved_model]
         try:
+            import onnxruntime as ort
             from piper import PiperVoice
         except ImportError as exc:
             raise HubError(
                 HubErrorCode.INTERNAL,
                 "piper-tts extra is not installed; install with `uv sync --extra tts`",
             ) from exc
+
+        cuda_available = "CUDAExecutionProvider" in ort.get_available_providers()
+        resolved = resolve_device(self.device, cuda_available)
+        self.resolved_device = resolved
 
         cfg = self.config_path
         if cfg is None:
@@ -74,6 +83,7 @@ class PiperTts(CachedTtsMixin):
         loaded = PiperVoice.load(
             str(resolved_model),
             config_path=str(cfg) if cfg is not None else None,
+            use_cuda=(resolved == "cuda"),
         )
         self._loaded_voices[resolved_model] = loaded
         return loaded

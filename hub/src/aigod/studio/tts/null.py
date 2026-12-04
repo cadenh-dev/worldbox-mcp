@@ -6,6 +6,7 @@ from pathlib import Path
 
 from aigod.studio.tts._common import CachedTtsMixin, prepare_tts_args
 from aigod.studio.tts.audio import write_silence_wav
+from aigod.studio.tts.device import ResolvedDevice, resolve_device, validate_device
 from aigod.studio.tts.voices import list_voices
 
 DEFAULT_SECONDS_PER_CHAR = 0.065
@@ -19,6 +20,7 @@ class NullTts(CachedTtsMixin):
     def __init__(
         self,
         *,
+        device: str = "auto",
         output_dir: Path | None = None,
         cache_dir: Path | None = None,
         max_cache_entries: int = 64,
@@ -29,6 +31,8 @@ class NullTts(CachedTtsMixin):
             cache_dir=cache_dir,
             max_cache_entries=max_cache_entries,
         )
+        self.device = validate_device(device)
+        self.resolved_device: ResolvedDevice = resolve_device(self.device, cuda_available=False)
         self.seconds_per_char = seconds_per_char
 
     async def voices(self) -> list[str]:
