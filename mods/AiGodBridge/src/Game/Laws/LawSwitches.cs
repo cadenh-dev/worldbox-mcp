@@ -48,8 +48,6 @@ internal static class LawSwitches
         return global::AssetManager.world_laws_library.get(lawId);
     }
 
-    public static bool IsEnabled(WorldLaws laws, string lawId) => laws.isEnabled(lawId);
-
     /// <summary>
     /// Stores one law value and runs the window's side effects. Returns the stored value,
     /// which differs from <paramref name="enabled"/> for a law that cannot be turned off.
