@@ -288,7 +288,7 @@ async def test_bubble_skipped_without_target_and_cached_when_unknown_command(
 ) -> None:
     episode = Episode.create(tmp_path / "episodes", "bubble-absent")
     clock = _make_clock(rec=0.0)
-    spy_bridge = SpyBridge(bridge)
+    spy_bridge = SpyBridge(bridge, missing=frozenset({"aigod_marker_show"}))
     overlay = FakeOverlaySink()
     engine = SpyTtsEngine(tmp_path / "tts", duration_s=0.2)
     queue = SpeechQueue(

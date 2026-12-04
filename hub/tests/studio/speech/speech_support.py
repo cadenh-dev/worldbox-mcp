@@ -97,12 +97,18 @@ class FakeSpeechEventBus:
 class SpyBridge:
     """Wraps a `BridgePort` and records every `(name, args)` call."""
 
-    def __init__(self, inner: Any) -> None:
+    def __init__(self, inner: Any, *, missing: frozenset[str] = frozenset()) -> None:
         self._inner = inner
+        self._missing = missing
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         self.calls.append((name, dict(args)))
+        if name in self._missing:
+            # The bridge as it is before the command exists (for example g12 markers).
+            raise HubError(
+                HubErrorCode.INTERNAL, "unknown command", {"bridge_code": "UNKNOWN_COMMAND"}
+            )
         return await self._inner.call(name, args)
 
     async def health(self) -> dict[str, Any]:

@@ -18,7 +18,7 @@ from aigod.contracts.config import GodConfig
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.overlay import SpeakEndMessage, SpeakStartMessage
 from aigod.core.app import build_app
-from aigod.core.testing import TEST_DASHBOARD_TOKEN_ENV, FixedClock
+from aigod.core.testing import TEST_DASHBOARD_TOKEN_ENV, FixedClock, write_test_importance
 from aigod.gods.registry import GodIdentity, GodRegistry
 from aigod.mcp_server.pipeline import ToolPipeline
 from aigod.tools import load_all
@@ -75,6 +75,7 @@ async def test_speak_tool_through_pipeline_and_service_wiring(
 ) -> None:
     cfg_dir = tmp_path / "cfg"
     cfg_dir.mkdir()
+    write_test_importance(cfg_dir)
     (cfg_dir / "gods.toml").write_text(
         "\n".join(
             [
@@ -191,6 +192,7 @@ def test_speech_service_registers_null_tts_engine_and_speech_queue(
 ) -> None:
     cfg_dir = tmp_path / "cfg"
     cfg_dir.mkdir()
+    write_test_importance(cfg_dir)
     (cfg_dir / "gods.toml").write_text(
         '[[god]]\nid = "ignis"\nrole = "god"\ntoken_env = "SP_S_GOD"\npersona = "fire"\n',
         encoding="utf-8",
@@ -241,6 +243,7 @@ async def test_hub_warmup_failure_logs_once_and_rejects_speak_calls(
 ) -> None:
     cfg_dir = tmp_path / "cfg"
     cfg_dir.mkdir()
+    write_test_importance(cfg_dir)
     (cfg_dir / "gods.toml").write_text(
         '[[god]]\nid = "ignis"\nrole = "god"\ntoken_env = "SP_W_GOD"\npersona = "fire"\n',
         encoding="utf-8",
@@ -299,6 +302,7 @@ async def test_speech_service_registers_aclose_shutdown_hook(
 
     cfg_dir = tmp_path / "cfg"
     cfg_dir.mkdir()
+    write_test_importance(cfg_dir)
     (cfg_dir / "gods.toml").write_text(
         '[[god]]\nid = "ignis"\nrole = "god"\ntoken_env = "SP_C_GOD"\npersona = "fire"\n',
         encoding="utf-8",
