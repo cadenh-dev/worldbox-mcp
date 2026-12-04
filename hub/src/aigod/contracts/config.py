@@ -227,6 +227,12 @@ DEFAULT_IMPORTANCE = 30
 
 StrictScore = Annotated[int, Field(strict=True, ge=0, le=100)]
 
+# The power categories of CONTRACTS.md section 3.3, and the keys `[attribution]`
+# uses. A `[power_categories]` value must be one of these.
+ATTRIBUTION_CATEGORIES: frozenset[str] = frozenset(
+    {"disaster", "spawn_monster", "diplomacy", "blessing", "curse"}
+)
+
 
 class ImportanceConfig(ContractModel):
     """`config/importance.toml`.
@@ -264,6 +270,8 @@ class ImportanceConfig(ContractModel):
         for key, category in value.items():
             if key == "" or category == "":
                 raise ValueError("power category globs and names must not be empty")
+            if category not in ATTRIBUTION_CATEGORIES:
+                raise ValueError(f"{key} category must be one of {sorted(ATTRIBUTION_CATEGORIES)}")
         return value
 
 

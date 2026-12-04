@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+from pydantic import ValidationError
+
+from aigod.contracts.config import ATTRIBUTION_CATEGORIES, ImportanceConfig
 from aigod.contracts.events import Attribution, Event, EventSource
 from aigod.core.config import load_importance
 from aigod.events.attribution import MEMORY, Attributor
@@ -133,6 +137,34 @@ def test_first_power_category_match_wins() -> None:
         _action(params={"tool": "cast", "args": {"power_id": "meteorite_rain"}, "cost": 5})
     )
     assert attr.attribute(_game("city_destroyed")) == ("ignis", Attribution.heuristic)
+
+
+def test_fireworks_is_not_a_disaster_but_fire_is(config_dir) -> None:
+    """`fire` is exact in the table, so the fireworks power gets no category."""
+    attr = _attributor(config_dir)
+    attr.remember(_action(params={"tool": "cast", "args": {"power_id": "fireworks"}, "cost": 1}))
+    assert attr.attribute(_game("city_destroyed")) == (None, Attribution.none)
+
+    fire = _attributor(config_dir)
+    fire.remember(_action(params={"tool": "cast", "args": {"power_id": "fire"}, "cost": 1}))
+    assert fire.attribute(_game("city_destroyed")) == ("ignis", Attribution.heuristic)
+
+
+def test_lightning_is_a_disaster(config_dir) -> None:
+    attr = _attributor(config_dir)
+    attr.remember(_action(params={"tool": "cast", "args": {"power_id": "lightning"}, "cost": 1}))
+    assert attr.attribute(_game("city_destroyed")) == ("ignis", Attribution.heuristic)
+
+
+def test_a_category_outside_the_contract_is_rejected() -> None:
+    """CONTRACTS.md section 3.3 fixes the category names."""
+    with pytest.raises(ValidationError):
+        ImportanceConfig(
+            importance={},
+            attribution={},
+            power_categories={"weather*": "weather"},
+        )
+    assert {"disaster", "spawn_monster", "diplomacy", "blessing", "curse"} == ATTRIBUTION_CATEGORIES
 
 
 def test_only_the_last_200_actions_are_kept(config_dir) -> None:

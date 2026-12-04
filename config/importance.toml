@@ -86,54 +86,33 @@ curse = ["king_new", "king_dead", "favorite_dead"]
 
 # Power id glob -> attribution category (CONTRACTS.md section 3.3).
 # h08 derives a god_action's category from args.power_id for cast* tools when
-# the tool sets no params.category. First match wins; keys without a glob are exact.
+# the tool sets no params.category. First match wins; a key without a glob
+# character is exact. A power with no match has no category and is never
+# attributed. TODO(h08): check every glob against the live power catalog
+# (AssetManager.powers) on the first live run and drop what is not there.
 [power_categories]
+# Disasters: the worldlog_disaster_* ids, balance.toml power_tiers and
+# destructive lists, and the WorldBox disaster powers.
 "meteorite*" = "disaster"
-"meteor_shower*" = "disaster"
 "tornado*" = "disaster"
 "earthquake*" = "disaster"
-"tsunami*" = "disaster"
 "volcano*" = "disaster"
+"tsunami*" = "disaster"
+"lightning*" = "disaster"
 "lava*" = "disaster"
-"fire*" = "disaster"
 "acid*" = "disaster"
-"napalm*" = "disaster"
-"blood_rain*" = "disaster"
-"gamma_rain*" = "disaster"
-"heatwave*" = "disaster"
-"cold_wave*" = "disaster"
-"atomic*" = "disaster"
-"nuke*" = "disaster"
-"tsar_bomba*" = "disaster"
-"grey_goo*" = "disaster"
-"life_eraser*" = "disaster"
-"black_hole*" = "disaster"
-"anti*" = "disaster"
 "plague*" = "disaster"
 "zombie*" = "disaster"
 "tumor*" = "disaster"
 "biomass*" = "disaster"
-"mushroom*" = "disaster"
-"alien*" = "disaster"
-"hellspawn*" = "disaster"
-"necromancer*" = "disaster"
+"heatwave*" = "disaster"
+"black_hole*" = "disaster"
+"tsar_bomba*" = "disaster"
+"grey_goo*" = "disaster"
+"fire" = "disaster"
+# Spawns that reach king_killed and city_destroyed (CONTRACTS.md section 3.3).
 "dragon*" = "spawn_monster"
 "bandit*" = "spawn_monster"
-"wolf*" = "spawn_monster"
-"bear*" = "spawn_monster"
-"crabzilla*" = "spawn_monster"
-"undead*" = "spawn_monster"
+# Boons and maledictions.
 "bless*" = "blessing"
-"divine*" = "blessing"
-"shield*" = "blessing"
-"cure*" = "blessing"
-"heal*" = "blessing"
-"inspire*" = "blessing"
-"coffee*" = "blessing"
-"rain*" = "blessing"
-"sun*" = "blessing"
-"growth*" = "blessing"
 "curse*" = "curse"
-"madness*" = "curse"
-"insanity*" = "curse"
-"disease*" = "curse"
