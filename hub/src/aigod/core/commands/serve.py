@@ -7,7 +7,7 @@ import sys
 
 from aigod.contracts.errors import HubError
 from aigod.core.app import run
-from aigod.core.commands._support import add_config_argument, fail, load_config
+from aigod.core.commands._support import add_config_argument, fail, load_config_and_dir
 from aigod.core.episode import Episode
 
 
@@ -16,9 +16,9 @@ def _serve(args: argparse.Namespace) -> int:
         print("use either --episode or --episode-slug", file=sys.stderr)
         return 2
     try:
-        config = load_config(args)
+        config_dir, config = load_config_and_dir(args)
         episode = Episode.open(args.episode) if args.episode else None
-        run(config, episode=episode, episode_slug=args.episode_slug)
+        run(config, episode=episode, episode_slug=args.episode_slug, config_dir=config_dir)
     except HubError as exc:
         return fail(exc)
     return 0

@@ -49,12 +49,22 @@ def display_path(path: Path) -> str:
 
 
 def load_check_module(path: Path) -> ModuleType:
-    """Load one check file by path. `livecheck` is not an importable package."""
-    spec = importlib.util.spec_from_file_location(f"aigod_livecheck.{path.stem}", path)
+    """Load one check file by path. `livecheck` is not an importable package.
+
+    The module is registered in `sys.modules` before it runs, and removed again
+    when loading fails.
+    """
+    name = f"aigod_livecheck.{path.stem}"
+    spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise HubError(code="NOT_FOUND", message=f"cannot load check {path.name}")
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    except Exception:
+        sys.modules.pop(name, None)
+        raise
     return module
 
 
@@ -101,14 +111,49 @@ async def run_checks(
     """Run each check's `run(bridge, ask)` and collect steps."""
     steps: list[tuple[str, bool, str]] = []
     for module in modules:
-        result = await module.run(bridge, ask_fn)
         title = str(getattr(module, "WP_ID", getattr(module, "__name__", "check")))
+        try:
+            result = await module.run(bridge, ask_fn)
+        except Exception as exc:  # noqa: BLE001  a check can raise anything
+            steps.append((title, False, str(exc)))
+            continue
         if not isinstance(result, list):
             steps.append((title, False, "check did not return a list"))
             continue
         for item in result:
             steps.append((str(item[0]), bool(item[1]), str(item[2])))
     return steps
+
+
+def _path_matches(path: Path, wanted: Sequence[str]) -> bool:
+    return any(item == path.stem or item in path.name for item in wanted)
+
+
+def load_selected_checks(
+    directory: Path,
+    wanted: Sequence[str],
+) -> tuple[list[tuple[Path, ModuleType]], list[tuple[str, bool, str]]]:
+    """Import the selected check files.
+
+    A file that fails to load is recorded and does not stop the others.
+    When `wanted` is set, files whose names do not match are not imported.
+    """
+    loaded: list[tuple[Path, ModuleType]] = []
+    failures: list[tuple[str, bool, str]] = []
+    for path in iter_check_files(directory):
+        if wanted and not _path_matches(path, wanted):
+            continue
+        try:
+            module = load_check_module(path)
+        except Exception as exc:  # noqa: BLE001  a check module can raise anything at import
+            message = f"failed to load {path.name}: {exc}"
+            print(message, file=sys.stderr)
+            failures.append((path.stem, False, message))
+            continue
+        if not _matches(module, path, wanted):
+            continue
+        loaded.append((path, module))
+    return loaded, failures
 
 
 def _matches(module: ModuleType, path: Path, wanted: Sequence[str]) -> bool:
@@ -123,22 +168,15 @@ def _livecheck(args: argparse.Namespace) -> int:
     if not checks.is_dir():
         print(f"live checks directory not found: {checks}", file=sys.stderr)
         return 1
-    loaded: list[tuple[Path, ModuleType]] = []
-    for path in iter_check_files():
-        try:
-            module = load_check_module(path)
-        except Exception as exc:  # noqa: BLE001  a check module can raise anything at import
-            print(f"failed to load {path.name}: {exc}", file=sys.stderr)
-            return 1
-        loaded.append((path, module))
+    loaded, failures = load_selected_checks(checks, args.wp)
     if args.list:
         for path, module in loaded:
             wp_id = getattr(module, "WP_ID", "")
             title = getattr(module, "TITLE", "")
             print(f"{display_path(path)}  {wp_id}  {title}")
-        return 0
-    selected = [module for path, module in loaded if _matches(module, path, args.wp)]
-    if args.wp and not selected:
+        return 1 if failures else 0
+    selected = [module for _path, module in loaded]
+    if args.wp and not selected and not failures:
         print("no matching live checks", file=sys.stderr)
         return 1
     try:
@@ -146,7 +184,8 @@ def _livecheck(args: argparse.Namespace) -> int:
     except HubError as exc:
         return fail(exc)
     try:
-        steps = asyncio.run(_run(config, selected))
+        steps = list(failures)
+        steps.extend(asyncio.run(_run(config, selected)))
     except HubError as exc:
         return fail(exc)
     print(format_table(steps))
