@@ -23,6 +23,7 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 | `aigod_ping` *(no world)* | – | `{plugin_version, game_version, world_loaded, year?}` |
 | `aigod_world_time` | – | `{year, game_time, age_id, paused, speed_id}` |
 
+- `speed_id` is a string, or `null` when the game does not expose the current speed.
 - `paused` is the explicit pause flag (`Config.paused`) that upstream `pause`/`resume` and the hub's time tools set. A pause caused only by an open window does not count. Time arbitration (h07) reads this field.
 - `aigod_world_time` rejects with `GAME_REJECTED` ("no world loaded") whenever no world is playable, including the main menu and a world whose `era_manager` is not ready. It never fails with `GAME_CRASH` for a missing world.
 
@@ -229,7 +230,7 @@ A small JSON form; no code strings.
   {"year":  {"op": ">=", "value": 200}}
 ]}
 ```
-Leaves: `event` (matches a new Event; keys are Event fields or `params.*`), `stat` (latest stats row; `op` in `< <= == >= > !=`), `year`, `exists` (`{"meta": "kingdom", "id": 12}`). Combinators: `all`, `any`, `not`.
+Leaves: `event` (matches a new Event; keys are Event fields or `params.*`; the singular keys `kingdom_id` and `actor_id` match when the value is in the Event's `kingdom_ids` or `actor_ids`; every other key is an exact match), `stat` (latest stats row; `op` in `< <= == >= > !=`), `year`, `exists` (`{"meta": "kingdom", "id": 12}`). Combinators: `all`, `any`, `not`.
 
 ### 6.2 TriggerRule
 `{rule_id, god_id, when: Predicate | {"at_year": int} | {"in_years": int}, then: {tool, args}, repeat: once|every, max_fires=1, expires_year?, state: armed|fired|expired|cancelled, mana_on_fire: true}`. Mana is charged when it fires. If mana is short, it fails and logs `trigger_fired` with `ok=false`.
@@ -269,11 +270,11 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | `BridgePort` | `call(name, args) -> dict`, `health() -> dict` | `aigod.bridge.client` | `fake_bridge` |
 | `Clock` | `now_wall()`, `rec_time() -> float|None` (sync) | `aigod.studio.cues.clock` | `FixedClock` |
 | `EventBus` | `publish(Event)`, `subscribe(filter) -> AsyncIterator[Event]` | `aigod.events.bus` | in-memory |
-| `ManaLedger` | `price(god, tool, args) -> int` (sync; patron checks use a cached ownership grid), `reserve`, `commit`, `refund`, `balance(god)`, `grant(god, amount, kind, ref_seq)` | `aigod.mana` | – |
+| `ManaLedger` | `price(god, tool, args) -> int` (sync; patron checks use a cached ownership grid), `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id)`, `refund(reservation_id)`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None)` | `aigod.mana` | – |
 | `ServiceContainer` | `get(port_name)`, `set(port_name, impl)` (sync) | `aigod.core.container` | plain dict |
 | `TtsEngine` | `synthesize(text, voice) -> Path` (wav), `voices() -> list` | `aigod.studio.tts.*` | `NullTts` (writes silence) |
 | `ImageBackend` | `generate(prompt, size, seed) -> bytes` (png) | `aigod.studio.images.*` | `SolidColorImages` |
-| `LlmClient` | `chat(messages, tools, model, max_tokens) -> LlmResponse` | `aigod.runner.llm` | `ScriptedLlm` |
+| `LlmClient` | `chat(messages, tools, model, max_tokens) -> LlmResponse`. `LlmResponse = {content: str\|null, tool_calls: [{id, name, args: dict}], model, tokens_in: int, tokens_out: int, usd: float\|null}` (`usd` from the price table; null when the model has no price) | `aigod.runner.llm` | `ScriptedLlm` |
 | `ObsPort` | `start_record()`, `stop_record() -> Path`, `set_scene(name)`, `record_status()` | `aigod.studio.obs` | `FakeObs` |
 | `OverlaySink` | `send(OverlayMessage)` | `aigod.overlay` | list recorder |
 
@@ -402,4 +403,4 @@ data/
 Pages subscribe with `{"type": "hello", "page": "overlay|dashboard|tree", "token": "<dashboard token>"}` as the first message.
 
 ## 12. Dashboard REST (`/api`, bearer = dashboard token from `AIGOD_DASHBOARD_TOKEN`)
-`GET /api/state` (gods, mana, time, episode), `GET /api/events?after=seq`, `GET /api/decisions?after=seq`, `GET /api/costs`, `POST /api/control` (`{action: pause|resume|speed|kill_god|revive_god|approve|reject, ...}`), `POST /api/human/act` (`{tool, args}` as the `human` role).
+`GET /api/state` (gods, mana, time, episode), `GET /api/events?after=seq`, `GET /api/decisions?after=seq`, `GET /api/costs`, `POST /api/control` (a union on `action`: `{action: "pause"}`, `{action: "resume"}`, `{action: "speed", speed_id}`, `{action: "kill_god", god_id}`, `{action: "revive_god", god_id}`, `{action: "approve", request_id}`, `{action: "reject", request_id}`; `request_id` names a queued `request_time_change`, h07), `POST /api/human/act` (`{tool, args}` as the `human` role).
