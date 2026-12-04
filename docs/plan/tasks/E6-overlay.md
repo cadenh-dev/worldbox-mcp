@@ -113,6 +113,8 @@ Rules for pages:
 
 ---
 
+**From x04 (2026-12-04)**: get the human identity from `GodRegistry.by_token(dashboard token)` or `GodRegistry.human_identity()`; never build a `GodIdentity` for the human yourself (the pipeline compares by identity).
+
 ## o07-family-tree — Dynasty tree page (needs-refine)
 
 | Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on g08, o01 |
