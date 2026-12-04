@@ -18,4 +18,6 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
     container.set("tool_pipeline", pipeline)
     transport = StreamableHttp(create_server(container, pipeline), config.hub.host)
     container.add_task(transport.run)
-    container.get("http_routes").append(Route("/mcp", BearerAuthMiddleware(transport, container)))
+    container.get("http_routes").append(
+        Route("/mcp", BearerAuthMiddleware(transport, container), methods=["POST"])
+    )

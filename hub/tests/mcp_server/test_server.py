@@ -2,22 +2,24 @@
 
 import asyncio
 import json
+import logging
 import socket
 from base64 import b64decode
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 
 import httpx
 import httpx2
 import pytest
 import uvicorn
-from conftest import GOD_TOKEN, OBSERVER_TOKEN
+from conftest import DASHBOARD_TOKEN, GOD_TOKEN, OBSERVER_TOKEN
 from mcp import Client
 from mcp.client.streamable_http import streamable_http_client
 from mcp.shared.exceptions import MCPError
 
 from aigod.contracts.common import ContractModel
+from aigod.contracts.errors import HubError, HubErrorCode
+from aigod.mcp_server import server as server_module
 from aigod.mcp_server.server import current_identity
 from aigod.tools import ToolResult, ToolSpec
 
@@ -75,13 +77,16 @@ async def mcp_client(url: str, token: str, mode="auto") -> AsyncIterator[Client]
 
 
 @pytest.mark.parametrize("mode", ["auto", "legacy"])
-async def test_mcp_real_socket(app_with_action, mode):
+async def test_mcp_real_socket(app_with_action, mode, caplog):
+    caplog.set_level(logging.DEBUG)
     async with serve(app_with_action.http) as url:
 
         async def god_calls():
             async with mcp_client(url, GOD_TOKEN, mode) as god:
                 tools = {tool.name: tool for tool in (await god.list_tools()).tools}
                 assert set(tools) == {"whoami", "help", "test_action"}
+                assert tools["test_action"].annotations.read_only_hint is False
+                assert tools["whoami"].annotations.read_only_hint is True
                 intent = tools["test_action"].input_schema["properties"]["intent"]
                 assert intent["description"]
                 assert intent["anyOf"][0]["maxLength"] == 300
@@ -126,7 +131,16 @@ async def test_mcp_real_socket(app_with_action, mode):
                     }
                 }
 
-        await asyncio.gather(god_calls(), observer_calls())
+        async def dashboard_calls():
+            async with mcp_client(url, DASHBOARD_TOKEN, mode) as human:
+                identity = await human.call_tool("whoami")
+                assert identity.structured_content == {
+                    "god_id": "human",
+                    "role": "human",
+                    "patron_kingdom_id": None,
+                }
+
+        await asyncio.gather(god_calls(), observer_calls(), dashboard_calls())
         async with httpx.AsyncClient(trust_env=False) as http:
             for auth in ({}, bearer("wrong-token")):
                 denied = await http.post(
@@ -141,6 +155,9 @@ async def test_mcp_real_socket(app_with_action, mode):
                 )
                 assert denied.status_code == 401
                 assert denied.headers["www-authenticate"] == "Bearer"
+                assert "wrong-token" not in denied.text
+    for token in (GOD_TOKEN, OBSERVER_TOKEN, DASHBOARD_TOKEN, "wrong-token"):
+        assert token not in caplog.text
 
 
 async def test_role_filtering_and_context_cleanup(app_with_action):
@@ -164,26 +181,90 @@ async def test_role_filtering_and_context_cleanup(app_with_action):
 
 
 async def test_prompt_packs_are_filtered_and_rendered(hub_app):
-    @dataclass
-    class Pack:
-        id: str = "gardener"
-        title: str = "Gardener"
-
     class Packs:
         def list_for(self, identity):
-            return [Pack()] if identity.god_id == "ignis" else []
+            if identity.god_id != "ignis":
+                return []
+            return [{"id": "gardener", "title": "Gardener", "description": "Care for the world."}]
 
-        def render(self, pack_id, identity):
-            return f"{pack_id} for {identity.god_id}"
+        def render(self, pack_id, identity, balance):
+            return f"{pack_id} for {identity.god_id} (mana {balance})"
+
+    class Ledger:
+        async def balance(self, god_id):
+            assert god_id == "ignis"
+            return 50
 
     hub_app.container.set("prompt_packs", Packs())
     async with serve(hub_app.http) as url:
         async with mcp_client(url, GOD_TOKEN) as god:
             (pack,) = (await god.list_prompts()).prompts
-            assert (pack.name, pack.title) == ("gardener", "Gardener")
+            assert (pack.name, pack.title, pack.description) == (
+                "gardener",
+                "Gardener",
+                "Care for the world.",
+            )
             result = await god.get_prompt("gardener")
-            assert result.messages[0].content.text == "gardener for ignis"
+            assert result.messages[0].content.text == "gardener for ignis (mana None)"
+            hub_app.container.set("mana_ledger", Ledger())
+            result = await god.get_prompt("gardener")
+            assert result.messages[0].content.text == "gardener for ignis (mana 50)"
         async with mcp_client(url, OBSERVER_TOKEN) as observer:
             assert (await observer.list_prompts()).prompts == []
             with pytest.raises(MCPError, match="unknown prompt"):
                 await observer.get_prompt("gardener")
+
+
+async def test_disabled_god_is_refused_during_a_client_session(hub_app):
+    async with serve(hub_app.http) as url, mcp_client(url, GOD_TOKEN) as god:
+        identity = await god.call_tool("whoami")
+        assert identity.structured_content["god_id"] == "ignis"
+        hub_app.container.get("god_registry").disable("ignis")
+        async with httpx.AsyncClient(trust_env=False) as http:
+            denied = await http.post(
+                url,
+                headers={**bearer(GOD_TOKEN), "Accept": "application/json, text/event-stream"},
+                json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+            )
+        assert denied.status_code == 401
+        assert denied.json()["error"]["code"] == "UNAUTHORIZED"
+        assert GOD_TOKEN not in denied.text
+
+
+async def test_stateless_methods_and_startup_deadline(hub_app, monkeypatch):
+    monkeypatch.setattr(server_module, "READINESS_TIMEOUT_S", 0.01)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(hub_app.http), base_url="http://localhost:8730"
+    ) as http:
+        for method in ("GET", "DELETE"):
+            response = await http.request(method, "/mcp")
+            assert response.status_code == 405
+            assert response.headers["allow"] == "POST"
+        async with asyncio.timeout(1):
+            response = await http.post("/mcp", headers=bearer(GOD_TOKEN))
+        assert response.status_code == 503
+
+
+async def test_tool_errors_serialize_details_and_reject_unknown_images(hub_app, tmp_path):
+    async def unsupported_image(_ctx, _args):
+        return ToolResult({}, [b"GIF89a"])
+
+    path = tmp_path / "artifact"
+
+    async def reject(_ctx, _args):
+        raise HubError(HubErrorCode.GAME_REJECTED, "game rejected", {"path": path})
+
+    registry = hub_app.container.get("tool_registry")
+    registry.add(
+        ToolSpec("bad_image", "observe", "Test.", ActionArgs, None, False, None, unsupported_image)
+    )
+    registry.add(ToolSpec("reject", "observe", "Test.", ActionArgs, None, False, None, reject))
+    async with serve(hub_app.http) as url, mcp_client(url, GOD_TOKEN) as god:
+        bad_image = await god.call_tool("bad_image", {"x": 3})
+        assert bad_image.is_error
+        assert bad_image.structured_content["error"]["code"] == "INTERNAL"
+        assert len(bad_image.content) == 1
+        rejected = await god.call_tool("reject", {"x": 3})
+        assert rejected.is_error
+        assert rejected.structured_content["error"]["detail"] == {"path": str(path)}
+        assert json.loads(rejected.content[0].text) == rejected.structured_content
