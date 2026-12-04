@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import importlib.util
+from pathlib import Path
 from typing import Any
 
 import httpx
 import pytest
+from fakes.client import FakeBridgeClient
 from fakes.fake_bridge import DEFAULT_TOKEN, make_app
 from fakes.fake_world import Actor, FakeWorld
 from fakes.handlers.aigod_metaobjects import EXT_KEY, MAX_NODES
@@ -369,3 +372,37 @@ async def test_family_tree_ignores_a_self_parent_and_a_repeated_parent(
     status, body = await post(app, "aigod_family_tree", {"actor_id": root.id, "up": 2, "down": 0})
     assert _ids(body["result"]) == [root.id, parent.id]
     assert _edges(body["result"]) == [(parent.id, root.id)]
+
+
+def _live_check() -> Any:
+    path = Path(__file__).resolve().parents[1] / "livecheck" / "checks" / "g08_metaobjects.py"
+    spec = importlib.util.spec_from_file_location("g08_metaobjects_check", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+async def _run_live_check(app: Starlette) -> dict[str, bool]:
+    async with FakeBridgeClient(app) as bridge:
+        steps = await _live_check().run(bridge, lambda _question: True)
+    return {name: ok for name, ok, _detail in steps}
+
+
+async def test_live_check_passes_on_the_fake_world_and_catches_a_bad_army(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    king = fake_world.actors[0]
+    king.is_king = True
+    king.kingdom_id = fake_world.kingdoms[0].id
+    fake_world.kingdoms[0].king_actor_id = king.id
+    army = {"id": 5, "name": "Guard", "extra": {"kingdom_id": 1, "captain_id": king.id}}
+    fake_world.ext[EXT_KEY] = {"records": {"army": [army]}}
+
+    results = await _run_live_check(app)
+    assert results and all(results.values()), [name for name, ok in results.items() if not ok]
+    assert "army kingdom_id follows the captain or city" in results
+
+    army["extra"]["kingdom_id"] = None
+    results = await _run_live_check(app)
+    assert results["army kingdom_id follows the captain or city"] is False
