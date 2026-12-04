@@ -37,16 +37,47 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ---
 
-## r02-prophecies — Prophecies (needs-refine)
+## r02-prophecies — Prophecies
 
-| Phase 4 · implementation · 3 · Mistral Vibe Mistral Large 4 (high) · depends on r01 · contracts §6.3 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 3 |
+| Target | Mistral Vibe · Mistral Large 4 (thinking=high) |
+| Depends on | r01-triggers |
+| Read | CONTRACTS.md §3.1, §3.2, §4.2, §6.1, §6.3, §8; this epic's context |
 
 **Objective.** A god declares a public prophecy with a machine-checkable condition and deadline; the hub resolves it and pays or takes mana.
 
-**Scope sketch**: `rules/prophecies/**`, `tools/rules_prophecies.py`. Tools `prophesy(text, condition, deadline_year, stake)`, `prophecies(state?)`. Stake is reserved at declaration. Resolution on event/year ticks via the predicate evaluator. Publishes `prophecy_declared` (importance 50) and `prophecy_resolved` (75). Text is shown on the overlay as a title card when declared (if o03 is present).
+**Write scope**: `hub/src/aigod/rules/prophecies/**` (`__init__.py`, `models.py`, `manager.py`, `service.py`), `hub/src/aigod/tools/rules_prophecies.py`, `hub/tests/rules/test_rules_prophecies*.py`, `hub/tests/rules/prophecies_support.py` (optional). Use r01's shared pieces as they are (`rules/predicate.py`, `rules/state.py` incl. `dump_rule`, `rules/engine.py`, `tests/rules/rules_support.py`); do not edit them. Model the package on `rules/triggers/`.
 
-**Refine questions**: limits on open prophecies per god; can other gods sabotage (yes by default); renown score kept where (objectives in r05).
+**Spec**
+1. `models.py`: `Prophecy` exactly as CONTRACTS §6.3, plus internal fields kept in rules state only (`created_year`, `declared_seq?`, `resolved_seq?`, `payout`). Persist under the rules-state key `prophecies` as `{"items": {id: record}, "next_id": int, "renown": {god_id: int}}` with `dump_rule`-style dumping that keeps `null` match values. Ids `pro_<n>`.
+2. Tool `prophesy(text, condition, deadline_year, stake)` (acting, so it passes the turn gate and is logged; group `rules`; roles god and human; `price_key=None`, so the pipeline charges nothing):
+   - `text` 1..200 chars after strip; `condition` a CONTRACTS §6.1 Predicate (no `at_year`/`in_years` forms); `stake` int 5..100; `deadline_year` int with `current_year + 1 <= deadline_year <= current_year + 200`. The current year comes from `rules_engine.current_year()`; unknown year → its HubError passes through.
+   - At most 3 open prophecies per god → `RATE_LIMITED`.
+   - The condition is evaluated once at declaration without an event (stat, year, exists leaves); if it is already true → `BAD_ARGS` "condition is already true".
+   - The stake is paid at declaration: `mana_ledger.reserve(god, stake, "prophesy")` then `commit(...)` at once (logged as a `reserve` ManaEntry; restart-safe). `INSUFFICIENT_MANA` passes through. A god without a mana pool (human) stakes nothing and wins nothing.
+   - Save the record, then publish `prophecy_declared` (source `rules`, caused_by the god; params `prophecy_id, god_id, text, deadline_year, stake`; text `"<god_id> prophesies: <text>"`; importance from `config/importance.toml`). o03 already turns this event into a title card from `params.text`.
+   - Returns `{prophecy}`.
+3. Tool `prophecies(state=None, limit=20, offset=0)` (all roles, not acting, free): every prophecy is public; filter by state; newest first; `{prophecies, total, has_more, renown}` where `renown` is `{god_id: int}`. `limit` 1..50.
+4. `manager.py` registers with `rules_engine` as `prophecies`:
+   - `on_event(event)`: for each open prophecy, skip events `caused_by` the prophet (a god cannot fulfil its own prophecy with its own acts; other gods may help or sabotage) and events with `seq` at or below its `declared_seq`; evaluate the condition with the event; true → fulfilled.
+   - `on_year(year)`: evaluate each open prophecy without an event; true → fulfilled; otherwise, when `year > deadline_year` → failed. Fulfilment is checked before expiry in the same tick.
+   - Fulfilled: `mana_ledger.grant(god, stake * 2, "grant", ref_seq=<resolved event seq or None>)` (capped by the god's max as the ledger does), renown +1, state `fulfilled`, `resolved_year`. Failed: no mana, state `failed`. Both publish `prophecy_resolved` (params `prophecy_id, god_id, outcome: fulfilled|failed, payout, event_seq?`; text `"<god_id>'s prophecy came true: <text>"` or `"... failed: <text>"`). Resolve each prophecy exactly once (save state before paying; on restart an already-resolved prophecy is never paid again).
+   - A predicate that raises `HubError` (no world, bridge down) leaves the prophecy open; log WARNING once per prophecy and code, then DEBUG (as r01 does).
+5. `service.py` with `PRIORITY = 56` (after triggers 55): loads state, registers the manager, sets port `prophecy_manager`.
+6. Set `prophecy_declared = 50` in `config/importance.toml` is the orchestrator's job (done with this spec); read importance from config, do not hard-code it.
+
+**Acceptance** (each a test; real hub with fake bridge, mana and bus, as r01's tests do)
+- Declare: stake leaves the balance (`reserve` ManaEntry), `prophecy_declared` published with the params, title text present; validation errors (text, stake, deadline bounds, 4th open prophecy, condition already true, insufficient mana).
+- Fulfil by another god's event → `stake*2` granted, renown +1, `prophecy_resolved` fulfilled; the prophet's own event does not fulfil it.
+- Fulfil by a stat or year leaf on a year tick; fail after the deadline (no payout); fulfilment before expiry in the same tick.
+- Restart: open prophecies reload and still resolve; a resolved one is never paid twice; `null` match values survive.
+- `prophecies` listing, filter, pagination, renown.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/rules`; `make check`.
 
 ---
 
