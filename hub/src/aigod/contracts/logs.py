@@ -46,7 +46,7 @@ class ActionRecord(ContractModel):
     mana_after: int = Field(ge=0)
     year: int | None = None
     wall_time: WallTime
-    rec_time: float | None = Field(default=None, ge=0)
+    rec_time: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     latency_ms: int = Field(ge=0)
     via: Via
     model: str | None = None

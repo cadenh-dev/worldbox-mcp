@@ -107,7 +107,7 @@ def _coerce_match(key: str, value: Any) -> Any:
     except ValidationError as exc:
         raise ValueError(f"{key} does not match the event field") from exc
     if _bool_or_str_for_number(value, Event.model_fields[key].annotation):
-        raise ValueError(f"{key} does not match the event field")
+        raise ValueError(f"{key} has the wrong type")
     if key == "caused_by":
         if coerced is None or coerced == "nature":
             return coerced

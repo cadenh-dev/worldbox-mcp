@@ -62,19 +62,19 @@ class ApiGod(ContractModel):
     color_hex: ColorHex
     mana: int = Field(ge=0)
     mana_max: int = Field(ge=0)
-    patron_kingdom_id: int | None = None
+    patron_kingdom_id: int | None = Field(default=None, ge=1)
 
 
 class ApiTime(ContractModel):
     """Clock block in `GET /api/state`."""
 
     year: int
-    game_time: float
+    game_time: float = Field(allow_inf_nan=False)
     wall_time: WallTime
-    rec_time: float | None = Field(default=None, ge=0)
+    rec_time: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     paused: bool
     speed_id: str | None = Field(default=None, min_length=1)
-    age_id: str | None = None
+    age_id: str | None = Field(default=None, min_length=1)
 
 
 class ApiState(ContractModel):

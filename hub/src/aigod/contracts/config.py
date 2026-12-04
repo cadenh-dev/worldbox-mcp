@@ -67,7 +67,7 @@ class GamePaths(ContractModel):
 class EventsConfig(ContractModel):
     """`[events]` in `config/hub.toml`."""
 
-    poll_interval_s: float = Field(gt=0)
+    poll_interval_s: float = Field(gt=0, allow_inf_nan=False)
 
 
 class SnapshotsConfig(ContractModel):
@@ -134,7 +134,7 @@ class RunnerConfig(ContractModel):
     routine_model: str = Field(min_length=1)
     major_model: str = Field(min_length=1)
     budget_usd: float = Field(ge=0)
-    think_every_s: float = Field(gt=0)
+    think_every_s: float = Field(gt=0, allow_inf_nan=False)
 
 
 class GodConfig(ContractModel):

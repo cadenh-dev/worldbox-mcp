@@ -38,8 +38,9 @@ def test_not_uses_the_contract_key() -> None:
 def test_unknown_leaf_and_unknown_event_field_fail() -> None:
     with pytest.raises(ValidationError):
         Predicate.model_validate({"leaf": {"type": "city_destroyed"}})
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as caught:
         Predicate.model_validate({"event": {"nope": 1}})
+    assert any("misspelled" in err["msg"] for err in caught.value.errors())
 
 
 def test_trigger_accepts_at_year_and_a_predicate() -> None:
@@ -122,24 +123,23 @@ def test_event_match_schema_documents_keys() -> None:
 
 
 def test_event_match_rejects_coercion_and_non_finite_params() -> None:
-    with pytest.raises(ValidationError):
+    with pytest.raises(ValidationError) as caught:
         EventMatch.model_validate({"params.": 1})
-    with pytest.raises(ValidationError):
-        EventMatch.model_validate({"seq": True})
-    with pytest.raises(ValidationError):
-        EventMatch.model_validate({"x": "120"})
-    with pytest.raises(ValidationError):
+    assert any("misspelled" in err["msg"] for err in caught.value.errors())
+    for payload in ({"seq": True}, {"game_time": True}, {"kingdom_ids": [True]}):
+        with pytest.raises(ValidationError) as caught:
+            EventMatch.model_validate(payload)
+        assert any("has the wrong type" in err["msg"] for err in caught.value.errors())
+    for payload in ({"x": "120"}, {"game_time": "1.5"}, {"actor_ids": ["1"]}):
+        with pytest.raises(ValidationError) as caught:
+            EventMatch.model_validate(payload)
+        assert any("has the wrong type" in err["msg"] for err in caught.value.errors())
+    with pytest.raises(ValidationError) as caught:
         EventMatch.model_validate({"type": 1})
-    with pytest.raises(ValidationError):
+    assert any("does not match the event field" in err["msg"] for err in caught.value.errors())
+    with pytest.raises(ValidationError) as caught:
         EventMatch.model_validate({"wall_time": "2026-12-03T19:40:00+01:00"})
-    with pytest.raises(ValidationError):
-        EventMatch.model_validate({"game_time": True})
-    with pytest.raises(ValidationError):
-        EventMatch.model_validate({"game_time": "1.5"})
-    with pytest.raises(ValidationError):
-        EventMatch.model_validate({"kingdom_ids": [True]})
-    with pytest.raises(ValidationError):
-        EventMatch.model_validate({"actor_ids": ["1"]})
+    assert any("does not match the event field" in err["msg"] for err in caught.value.errors())
     with pytest.raises(ValidationError):
         EventMatch.model_validate({"params.n": float("nan")})
     with pytest.raises(ValidationError):

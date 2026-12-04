@@ -60,6 +60,13 @@ class Voice(ContractModel):
     speed: float = Field(default=1.0, ge=0.5, le=2.0)
     pitch: float = Field(default=0.0, ge=-12, le=12)
 
+    @field_validator("speed", "pitch", mode="before")
+    @classmethod
+    def numbers_are_not_bools(cls, value: object) -> object:
+        if isinstance(value, bool):
+            raise ValueError("has the wrong type")
+        return value
+
 
 class CreatedWith(ContractModel):
     """How the portraits were generated."""
@@ -111,8 +118,8 @@ class Cue(ContractModel):
 
     cue_id: str = Field(min_length=1)
     kind: CueKind
-    start_rec: float = Field(ge=0)
-    end_rec: float | None = Field(default=None, ge=0)
+    start_rec: float = Field(ge=0, allow_inf_nan=False)
+    end_rec: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     god_id: GodId | None = None
     text: str | None = None
     emotion: Emotion | None = None
@@ -135,7 +142,7 @@ class Snapshot(ContractModel):
     save_name: str
     year: int
     wall_time: WallTime
-    rec_time: float | None = Field(default=None, ge=0)
+    rec_time: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     reason: SnapshotReason
     trigger_seq: int | None = Field(default=None, ge=1)
 
@@ -157,8 +164,8 @@ class Highlight(ContractModel):
     title: str = Field(min_length=1)
     start_year: int
     end_year: int
-    start_rec: float | None = Field(default=None, ge=0)
-    end_rec: float | None = Field(default=None, ge=0)
+    start_rec: float | None = Field(default=None, ge=0, allow_inf_nan=False)
+    end_rec: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     x: int | None = None
     y: int | None = None
     event_seqs: list[int]
