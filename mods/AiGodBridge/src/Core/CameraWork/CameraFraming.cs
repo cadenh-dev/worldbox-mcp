@@ -5,6 +5,12 @@ namespace AiGodBridge.Core.CameraWork;
 internal static class CameraFraming
 {
     private const double FollowResponse = 8.0;
+    public const float MinTileCoordinate = -0.5f;
+
+    public static float MaxTileCoordinate(int size) => size - 0.5f;
+
+    public static bool IsOnMap(float coordinate, int size) =>
+        coordinate >= MinTileCoordinate && coordinate <= MaxTileCoordinate(size);
 
     /// <summary>
     /// Share of the remaining distance a follow camera covers in one frame. It is frame-rate

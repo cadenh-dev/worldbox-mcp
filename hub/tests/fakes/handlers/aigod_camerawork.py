@@ -145,7 +145,9 @@ def _number(args: dict[str, Any], name: str, *, minimum: float, maximum: float) 
 def _in_range(args: dict[str, Any], name: str, *, minimum: float, maximum: float) -> float:
     value = _number(args, name, minimum=-SCHEMA_LIMIT, maximum=SCHEMA_LIMIT)
     if not minimum <= value <= maximum:
-        raise FakeBridgeError("BAD_ARGS", f"{name} must be between {minimum} and {maximum}")
+        raise FakeBridgeError(
+            "OUT_OF_BOUNDS", f"{name} {value:g} is outside the map ({minimum:g} .. {maximum:g})"
+        )
     return value
 
 
@@ -291,8 +293,8 @@ SCHEMAS = {
     "aigod_camera_get": _object({}),
     "aigod_camera_move": _object(
         {
-            "x": _number_schema(-0.5, SCHEMA_LIMIT),
-            "y": _number_schema(-0.5, SCHEMA_LIMIT),
+            "x": _number_schema(-SCHEMA_LIMIT, SCHEMA_LIMIT),
+            "y": _number_schema(-SCHEMA_LIMIT, SCHEMA_LIMIT),
             "zoom": _ZOOM,
             "duration_s": _DURATION,
             "ease": {"type": "string", "enum": list(EASES)},

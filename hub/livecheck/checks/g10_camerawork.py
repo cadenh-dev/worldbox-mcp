@@ -254,15 +254,36 @@ async def run(bridge, ask) -> list[tuple[str, bool, str]]:
 
         # Bad input.
         bad = {
-            "unknown unit": ("aigod_camera_follow", {"actor_id": 987654321}, "not found"),
-            "bad ease": ("aigod_camera_move", {"x": 1, "y": 1, "ease": "bounce"}, "ease"),
-            "off the map": ("aigod_camera_move", {"x": width + 5, "y": 0}, "x"),
-            "strength too high": ("aigod_camera_shake", {"strength": 2, "duration_s": 1}, ""),
+            "unknown unit": (
+                "aigod_camera_follow",
+                {"actor_id": 987654321},
+                "BAD_ARGS",
+                "not found",
+            ),
+            "bad ease": (
+                "aigod_camera_move",
+                {"x": 1, "y": 1, "ease": "bounce"},
+                "BAD_ARGS",
+                "ease",
+            ),
+            "past the right edge": (
+                "aigod_camera_move",
+                {"x": width + 5, "y": 0},
+                "OUT_OF_BOUNDS",
+                "x",
+            ),
+            "past the left edge": ("aigod_camera_move", {"x": -1, "y": 0}, "OUT_OF_BOUNDS", "x"),
+            "strength too high": (
+                "aigod_camera_shake",
+                {"strength": 2, "duration_s": 1},
+                "BAD_ARGS",
+                "",
+            ),
         }
         refused = []
-        for name, (command, args, text) in bad.items():
+        for name, (command, args, expected_code, text) in bad.items():
             code, message = await _rejection(bridge, command, args)
-            if code != "BAD_ARGS" or text not in message:
+            if code != expected_code or text not in message:
                 refused.append(f"{name}: {code} {message}")
         results.append(("bad input refused", not refused, "; ".join(refused)))
     except BaseException as error:

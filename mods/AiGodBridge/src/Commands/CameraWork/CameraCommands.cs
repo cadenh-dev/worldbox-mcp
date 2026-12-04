@@ -20,6 +20,20 @@ internal static class CameraArguments
 
     public static float? Zoom(JObject args) => Args.OptionalFloat(args, "zoom", 0f, MaxZoom);
 
+    public static float TileCoordinate(JObject args, string name, int size)
+    {
+        var value = Args.Float(args, name, -MaxCoordinate, MaxCoordinate);
+        if (!CameraFraming.IsOnMap(value, size))
+        {
+            var min = CameraFraming.MinTileCoordinate;
+            var max = CameraFraming.MaxTileCoordinate(size);
+            throw new WorldRejection("OUT_OF_BOUNDS",
+                System.FormattableString.Invariant($"{name} {value} is outside the map ({min} .. {max})"));
+        }
+
+        return value;
+    }
+
     public static float Duration(JObject args, float defaultSeconds) =>
         Args.Float(args, "duration_s", 0f, MaxDuration, defaultSeconds);
 
@@ -65,7 +79,8 @@ internal sealed class CameraMoveCommand : AiGodCommandBase
     public override string Description => "Glide to tile-centered coordinates. Integer coordinates target tile centers.";
     public override CommandCategory Category => CommandCategory.Control;
     public override JObject Schema => CameraArguments.WithZoom(new SchemaBuilder()
-        .Float("x", -0.5f, CameraArguments.MaxCoordinate).Float("y", -0.5f, CameraArguments.MaxCoordinate))
+        .Float("x", -CameraArguments.MaxCoordinate, CameraArguments.MaxCoordinate)
+        .Float("y", -CameraArguments.MaxCoordinate, CameraArguments.MaxCoordinate))
         .Float("duration_s", 0, CameraArguments.MaxDuration, required: false)
         .Enum("ease", CameraArguments.Eases, required: false).Build();
 
@@ -77,8 +92,8 @@ internal sealed class CameraMoveCommand : AiGodCommandBase
         // WorldTile.posV3 adds this offset to the tile indices. Fractional coordinates
         // let callers return to an arbitrary pose read from camera_get, including map edges.
         var offset = global::Actor.sprite_offset;
-        var x = Args.Float(args, "x", -offset.x, global::MapBox.width - offset.x) + offset.x;
-        var y = Args.Float(args, "y", -offset.y, global::MapBox.height - offset.y) + offset.y;
+        var x = CameraArguments.TileCoordinate(args, "x", global::MapBox.width) + offset.x;
+        var y = CameraArguments.TileCoordinate(args, "y", global::MapBox.height) + offset.y;
         var zoom = CameraArguments.Zoom(args);
         var duration = CameraArguments.Duration(args, 2f);
         var ease = Args.Enum(args, "ease", CameraArguments.Eases, "in_out") switch

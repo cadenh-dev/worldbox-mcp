@@ -116,13 +116,14 @@ async def test_move_accepts_the_map_edge_and_rejects_beyond(bridge, fake_world):
     await bridge.call("aigod_camera_move", edge)
     state = await bridge.call("aigod_camera_get", {})
     assert (state["x"], state["y"]) == (-0.5, fake_world.height - 0.5)
-    for args in (
-        {"x": -0.51, "y": 0},
-        {"x": 0, "y": fake_world.height - 0.4},
-        {"x": fake_world.width, "y": 0},
+    for args, axis, size in (
+        ({"x": -0.51, "y": 0}, "x", fake_world.width),
+        ({"x": 0, "y": fake_world.height - 0.4}, "y", fake_world.height),
+        ({"x": fake_world.width, "y": 0}, "x", fake_world.width),
     ):
         error = await rejected(bridge, "aigod_camera_move", args)
-        assert error.detail["bridge_code"] == "BAD_ARGS"
+        assert error.detail["bridge_code"] == "OUT_OF_BOUNDS"
+        assert f"{axis} {args[axis]:g} is outside the map (-0.5 .. {size - 0.5:g})" in str(error)
 
 
 @pytest.mark.parametrize(
@@ -358,7 +359,10 @@ def test_handler_module_shape():
         meta = registry.commands[command]
         assert meta["requires_main_thread"] is True
         assert meta["category"] == ("read" if command == "aigod_camera_get" else "control")
-    assert registry.schemas["aigod_camera_move"]["required"] == ["x", "y"]
+    move = registry.schemas["aigod_camera_move"]
+    assert move["required"] == ["x", "y"]
+    for axis in ("x", "y"):
+        assert move["properties"][axis]["minimum"] == -camera.SCHEMA_LIMIT
     assert registry.schemas["aigod_camera_follow"]["required"] == ["actor_id"]
     assert registry.schemas["aigod_camera_shake"]["required"] == ["strength", "duration_s"]
     assert set(registry.schemas["aigod_camera_move"]["properties"]) == {

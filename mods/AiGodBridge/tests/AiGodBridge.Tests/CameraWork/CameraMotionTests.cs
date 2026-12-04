@@ -75,6 +75,14 @@ public class CameraMotionTests
         Assert.Equal(new CameraPose(50, -25, 20), new Tween(start, end, 3, Ease.Linear).At(1.5));
     }
 
+    [Theory]
+    [InlineData(-0.501f, false)]
+    [InlineData(-0.5f, true)]
+    [InlineData(95.5f, true)]
+    [InlineData(95.501f, false)]
+    public void MapBoundsIncludeBothTileEdges(float coordinate, bool expected) =>
+        Assert.Equal(expected, CameraFraming.IsOnMap(coordinate, 96));
+
     [Fact]
     public void FollowResponseComposesAcrossFrames()
     {
