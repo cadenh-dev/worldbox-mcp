@@ -359,6 +359,7 @@ Every acting tool accepts an optional `intent` string (§4.1). The `human` role 
 [events]   poll_interval_s = 1.0
 [snapshots] every_years = 25   keep = 12   pre_destructive = true
 [obs]      enabled = false   url = "ws://127.0.0.1:4455"   password_env = "OBS_PASSWORD"
+[obs.scenes]   main = "Main"   map = "Map"   credits = "Credits"   # preset name -> OBS scene name (p02); optional, default {}
 [tts]      engine = "kokoro"   device = "auto"   live_playback = false     # device: auto | cpu | cuda
 [images]   backend = "local_file"   model = ""      # model: openai_images only; empty = the backend default
 [timectl]  turns = false   turn_timeout_s = 60   auto_apply_every_s = 30   # h07; D-11
