@@ -57,6 +57,9 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 - `kingdom_id` is null for an actor in a wild kingdom (animals; `Kingdom.wild`).
 - `aigod_actor_set` with `name` renames the way the game's unit window does: it sets `custom_name` and refreshes the cached copies of the name (rulers, founders, authors). The hub trims names before sending.
 - `rejected` lists every refused add, in request order, including adds the game would refuse before trying (already present, mind traits on a strong-minded actor). Removing a trait the actor lacks is a silent no-op.
+- A repeated id in `add` or `remove` counts once (its first occurrence); the repeat is not reported in `rejected`.
+- After any accepted trait change the actor is stunned for about 5 s and its stats refresh, exactly as after an edit in the game's trait editor (`makeStunnedFromUI`). Callers chaining edits see the unit frozen briefly.
+- A dead actor is "actor N not found" (`BAD_ARGS`) for every §2.3 command, even before the game disposes it.
 - `aigod_traits_list` returns group ids (`mind`, `physique`, ...), not group names.
 - `aigod_items_list` lists only items the game's equipment editor offers (`show_in_meta_editor`); g03 equip accepts the same set.
 
