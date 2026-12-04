@@ -931,6 +931,11 @@ async def test_invoke_power_multi_pulse_shape(app: Starlette) -> None:
 @pytest.mark.parametrize(
     ("args", "code"),
     [
+        # x/y are required before anything else (InvokePowerCommand.ExecuteAsync
+        # reads them before it resolves the power id), so a missing coordinate
+        # is BAD_ARGS even with an unknown power.
+        ({"power_id": "nope"}, "BAD_ARGS"),
+        ({"power_id": "nope", "x": 1}, "BAD_ARGS"),
         # radius out of range is BAD_ARGS, even with an unknown power id.
         ({"power_id": "nope", "x": 1, "y": 1, "radius": 0}, "BAD_ARGS"),
         ({"power_id": "nope", "x": 1, "y": 1, "radius": 51}, "BAD_ARGS"),
@@ -943,7 +948,7 @@ async def test_invoke_power_multi_pulse_shape(app: Starlette) -> None:
         ({"power_id": "rain", "x": 1, "y": 1, "x2": 2, "y2": 2}, "BAD_ARGS"),
         # a toggle cannot repeat.
         ({"power_id": "madness", "x": 1, "y": 1, "pulses": 2}, "BAD_ARGS"),
-        # an unknown power id is last.
+        # the power id resolves after the argument checks.
         ({"power_id": "nope", "x": 1, "y": 1}, "UNKNOWN_ASSET"),
         # the map ends at 96.
         ({"power_id": "rain", "x": 96, "y": 1}, "OUT_OF_BOUNDS"),
@@ -957,6 +962,25 @@ async def test_invoke_power_validation_order(
     assert (status, body["error"]["code"]) == (
         422 if code == "GAME_REJECTED" else 400,
         code,
+    )
+
+
+def test_the_five_via_names_match_upstream() -> None:
+    """L8: the five `via` values are InvokePowerCommand's delegate switch verbatim."""
+    from fakes.handlers.upstream_action import (
+        BRUSH_VIA,
+        CLICK_VIA,
+        POWER_BRUSH_VIA,
+        POWER_CLICK_VIA,
+        TOGGLE_VIA,
+    )
+
+    assert (CLICK_VIA, POWER_CLICK_VIA, BRUSH_VIA, POWER_BRUSH_VIA, TOGGLE_VIA) == (
+        "click_action",
+        "click_power_action",
+        "click_brush_action",
+        "click_power_brush_action",
+        "toggle_action",
     )
 
 
@@ -1007,6 +1031,19 @@ async def test_spawn_all_refused_is_game_rejected(app: Starlette, fake_world: Fa
     assert body["error"]["code"] == "GAME_REJECTED"
     assert "refused all 1" in body["error"]["message"]
     assert len(fake_world.actors) == before
+
+
+async def test_a_refused_spawn_is_not_in_the_log(app: Starlette, fake_world: FakeWorld) -> None:
+    """`power_log` records only accepted calls; a refusal leaves no trace (L2).
+
+    A refused call changed nothing, so it must not advance the tick either.
+    """
+    before_log = list(fake_world.power_log)
+    before_tick = fake_world.tick
+    status, body = await post(app, "spawn", {"entity_id": "human", "x": 0, "y": 0})
+    assert (status, body["error"]["code"]) == (422, "GAME_REJECTED")
+    assert fake_world.power_log == before_log
+    assert fake_world.tick == before_tick
 
 
 async def test_spawn_a_water_actor_on_water(app: Starlette, fake_world: FakeWorld) -> None:
@@ -1622,7 +1659,9 @@ async def test_control_commands_that_need_no_world_still_work(
     assert speed["result"]["speed_id"] == "x2"
     status, ui = await post(app, "get_ui_state")
     assert status == 200
-    assert ui["result"]["world_loading"] is True
+    # `Config.worldLoading` (GetUiStateCommand.cs via WorldAccess.IsWorldLoading)
+    # is false at the main menu: no world is not a load in progress.
+    assert ui["result"]["world_loading"] is False
 
 
 async def test_commands_that_need_a_world_reject_without_one(
@@ -1655,6 +1694,21 @@ async def test_read_lists_without_a_world_are_empty(app: Starlette, fake_world: 
         status, body = await post(app, name)
         assert status == 200, name
         assert body["result"]["items"] == [], name
+
+
+async def test_query_actors_without_a_world_returns_only_the_upstream_keys(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """L8: the manager-less early return has four keys, no paging fields.
+
+    `QueryActorsCommand` answers `{items, matched, returned, total_scanned}`
+    when it has no actor manager; `offset`, `limit` and `has_more` belong to
+    the full walk only.
+    """
+    fake_world.world_loaded = False
+    status, body = await post(app, "query_actors", {"limit": 3, "offset": 2})
+    assert status == 200
+    assert body["result"] == {"items": [], "matched": 0, "returned": 0, "total_scanned": 0}
 
 
 # Discovery handlers.
