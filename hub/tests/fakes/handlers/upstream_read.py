@@ -1,15 +1,30 @@
 """Upstream read commands: world state, kingdoms, cities, actors, tiles, screenshot.
 
-Result shapes follow `docs/upstream/worldbox-mcp/command-reference.md` and the
-worked example `ListKingdomsCommand.cs.txt`. Where the docs leave a shape vague,
-this module chooses one and says so:
+Shapes follow the upstream 0.6.0 source in this repository's history, not the
+reference docs. The file each follows:
 
-- `query_actors` items are `{id, name, race, x, y, kingdom_id, city_id, alive,
-  age, level, health, max_health}`. `in_rect` keys are `x1, y1, x2, y2`,
-  inclusive.
-- `get_tile.actors` holds actor names, as the MCP tool description says.
-- `screenshot` renders a synthetic frame `4 x` the world size (384x384 for the
-  fixture world) so the scaler and the result fields behave like the game's.
+- `get_world_state` — `Commands/Read/GetWorldStateCommand.cs`. Reads null-safe,
+  so with no world it answers zeros (width 0, height 0, seed 0, all counts 0).
+- `list_kingdoms` — `Commands/Read/ListKingdomsCommand.cs`.
+- `list_cities` — `Commands/Read/ListCitiesCommand.cs`.
+- `query_actors` — `Commands/Read/QueryActorsCommand.cs`. `in_rect` is
+  `{x, y, w, h}` with `x + w` and `y + h` exclusive; items are
+  `{name, asset_id, kingdom_id, x, y}`; the result is
+  `{items, matched, returned, offset, limit, total_scanned, has_more}`. `limit`
+  above the maximum is clamped to 5000, not rejected, and `offset` is clamped at
+  0. Richer per-actor fields belong in the `aigod_*` handlers, not here.
+- `get_tile` — `Commands/Read/GetTileCommand.cs`. OUT_OF_BOUNDS when the tile
+  cannot be read, which includes "no world".
+- `get_ui_state` — `Commands/Read/GetUiStateCommand.cs`. No world needed.
+- `screenshot` — `Commands/Read/ScreenshotCommand.cs` + `ScreenshotScaler.cs`.
+  Upstream captures the real screen; the fake draws a synthetic frame `4 x` the
+  world size (384x384 for the fixture world) so the scaler and result fields
+  behave like the game's. `format` accepts jpg/jpeg/png in any case, quality is
+  clamped to 1..100, and max_dimension 0 means no scaling.
+
+Deliberately stricter than live: unknown argument names are rejected here, and
+`get_tile` needs a playable world while upstream distinguishes "no tile" from
+"no map" only by message.
 """
 
 from __future__ import annotations
@@ -20,7 +35,7 @@ from typing import Any
 
 from PIL import Image
 
-from fakes.fake_bridge import FakeBridgeError, require_world
+from fakes.fake_bridge import FakeBridgeError
 from fakes.fake_world import FakeWorld
 from fakes.handlers.upstream_common import (
     opt_bool,
@@ -31,35 +46,42 @@ from fakes.handlers.upstream_common import (
 )
 
 SCREENSHOT_MAX_DIMENSION = 1280
-SCREENSHOT_QUALITY = 80
+SCREENSHOT_DEFAULT_QUALITY = 80
 SCREENSHOT_PIXELS_PER_TILE = 4
 SCREENSHOT_COLORS = ((40, 84, 140), (76, 140, 90), (150, 118, 60), (120, 120, 140))
+
+QUERY_ACTORS_DEFAULT_LIMIT = 500
+QUERY_ACTORS_MAX_LIMIT = 5000
 
 
 def get_world_state(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """World snapshot: size, seed, tick, pause flag and the population counters."""
     reject_unknown(args, set())
-    require_world(world)
+    # A state read counts against a load in flight; at zero the world becomes ready.
+    world.settle_pending_load()
+    # Every read is null-safe upstream, so no world means zeros, not an error.
+    playable = world.is_playable
     return {
-        "width": world.width,
-        "height": world.height,
-        "seed": world.seed,
+        "width": world.map_width,
+        "height": world.map_height,
+        "seed": world.seed if playable else 0,
         "tick": world.tick,
-        "paused": world.paused,
-        "population_alive": world.population_alive,
-        "population_lifetime": world.population_lifetime,
-        "kingdoms_alive": world.kingdoms_alive,
-        "kingdoms_ever_created": world.kingdoms_ever_created,
-        "cities_alive": world.cities_alive,
-        "cities_ever_created": world.cities_ever_created,
+        "paused": world.paused if playable else False,
+        "population_alive": world.population_alive if playable else 0,
+        "population_lifetime": world.population_lifetime if playable else 0,
+        "kingdoms_alive": world.kingdoms_alive if playable else 0,
+        "kingdoms_ever_created": world.kingdoms_ever_created if playable else 0,
+        "cities_alive": world.cities_alive if playable else 0,
+        "cities_ever_created": world.cities_ever_created if playable else 0,
     }
 
 
 def list_kingdoms(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Every alive kingdom with race, king, capital and counts, wild ones optional."""
     reject_unknown(args, {"include_wild"})
-    require_world(world)
     include_wild = opt_bool(args, "include_wild", default=False)
+    if not world.is_playable:
+        return {"items": [], "count": 0}
     items = []
     for kingdom in world.kingdoms:
         if not kingdom.alive or (kingdom.wild and not include_wild):
@@ -83,8 +105,9 @@ def list_kingdoms(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 def list_cities(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Every alive city, optionally filtered by kingdom."""
     reject_unknown(args, {"kingdom_id"})
-    require_world(world)
-    kingdom_id = opt_int(args, "kingdom_id", minimum=1)
+    kingdom_id = opt_int(args, "kingdom_id")
+    if not world.is_playable:
+        return {"items": [], "count": 0}
     items = []
     for city in world.cities:
         if not city.alive:
@@ -108,20 +131,42 @@ def list_cities(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def query_actors(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
-    """Filtered actor list with `matched`, `returned` and `has_more` paging."""
+    """Filtered actor list with `matched`, `returned` and `has_more` paging.
+
+    Shape from `QueryActorsCommand.cs`: the filters are `race` (the actor asset
+    id), `kingdom_id`, `in_rect` (`x`, `y`, `w`, `h`; upper bound exclusive) and
+    `alive` (default true). `limit` is clamped to `QUERY_ACTORS_MAX_LIMIT` and
+    `offset` at 0, both as upstream does, so an over-large limit is a page, not
+    an error.
+    """
     reject_unknown(args, {"race", "kingdom_id", "in_rect", "alive", "limit", "offset"})
-    require_world(world)
     race = args.get("race")
     if race is not None and (not isinstance(race, str) or race == ""):
         raise FakeBridgeError("BAD_ARGS", "race must be a non-empty string")
-    kingdom_id = opt_int(args, "kingdom_id", minimum=1)
+    kingdom_id = opt_int(args, "kingdom_id")
     alive = opt_bool(args, "alive", default=True)
-    limit = opt_int(args, "limit", default=500, minimum=1, maximum=5000) or 500
-    offset = opt_int(args, "offset", default=0, minimum=0) or 0
+    limit = opt_int(args, "limit", default=QUERY_ACTORS_DEFAULT_LIMIT) or QUERY_ACTORS_DEFAULT_LIMIT
+    offset = opt_int(args, "offset", default=0) or 0
+    limit = min(limit, QUERY_ACTORS_MAX_LIMIT)
+    offset = max(offset, 0)
     rect = _read_rect(args.get("in_rect"))
 
-    matched = []
+    if not world.is_playable:
+        return {
+            "items": [],
+            "matched": 0,
+            "returned": 0,
+            "offset": offset,
+            "limit": limit,
+            "total_scanned": 0,
+            "has_more": False,
+        }
+
+    matched = 0
+    scanned = 0
+    items = []
     for actor in world.actors:
+        scanned += 1
         if actor.alive != alive:
             continue
         if kingdom_id is not None and actor.kingdom_id != kingdom_id:
@@ -130,61 +175,64 @@ def query_actors(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
             continue
         if rect is not None and not _in_rect(actor.x, actor.y, rect):
             continue
-        matched.append(actor)
-    page = matched[offset : offset + limit]
-    items = [
-        {
-            "id": actor.id,
-            "name": actor.name,
-            "race": actor.race,
-            "x": actor.x,
-            "y": actor.y,
-            "kingdom_id": actor.kingdom_id,
-            "city_id": actor.city_id,
-            "alive": actor.alive,
-            "age": actor.age,
-            "level": actor.level,
-            "health": actor.health,
-            "max_health": actor.max_health,
-        }
-        for actor in page
-    ]
+        matched += 1
+        if matched <= offset:
+            continue
+        if len(items) >= limit:
+            continue
+        items.append(
+            {
+                "name": actor.name,
+                "asset_id": actor.race,
+                "kingdom_id": actor.kingdom_id,
+                "x": actor.x,
+                "y": actor.y,
+            }
+        )
     return {
         "items": items,
-        "matched": len(matched),
+        "matched": matched,
         "returned": len(items),
-        "has_more": offset + len(items) < len(matched),
+        "offset": offset,
+        "limit": limit,
+        "total_scanned": scanned,
+        "has_more": matched > offset + len(items),
     }
 
 
 def _in_rect(x: int, y: int, rect: tuple[int, int, int, int]) -> bool:
-    """True when (x, y) is inside the inclusive rect."""
-    x1, y1, x2, y2 = rect
-    return x1 <= x <= x2 and y1 <= y <= y2
+    """True when (x, y) is inside the half-open rect, as upstream compares it."""
+    rect_x, rect_y, rect_w, rect_h = rect
+    return rect_x <= x < rect_x + rect_w and rect_y <= y < rect_y + rect_h
 
 
 def _read_rect(value: object) -> tuple[int, int, int, int] | None:
-    """Read the `in_rect` argument as an inclusive (x1, y1, x2, y2) box."""
+    """Read the `in_rect` argument as a half-open (x, y, w, h) box."""
     if value is None:
         return None
     if not isinstance(value, dict):
-        raise FakeBridgeError("BAD_ARGS", "in_rect must be an object with x1, y1, x2, y2")
-    missing = [key for key in ("x1", "y1", "x2", "y2") if key not in value]
-    if missing:
-        raise FakeBridgeError("BAD_ARGS", f"in_rect is missing {', '.join(missing)}")
-    coords = [opt_int(value, key, minimum=0) for key in ("x1", "y1", "x2", "y2")]
+        raise FakeBridgeError("BAD_ARGS", "in_rect must be an object with x, y, w, h")
+    if not value:
+        # `args["in_rect"] is JObject rect` matches an empty object too, and
+        # every member then reads null, so the rect filter is skipped.
+        return None
+    coords = [opt_int(value, key) for key in ("x", "y", "w", "h")]
     if any(coord is None for coord in coords):
-        raise FakeBridgeError("BAD_ARGS", "in_rect coordinates must be integers")
-    x1, y1, x2, y2 = (int(coord) for coord in coords if coord is not None)
-    return x1, y1, x2, y2
+        raise FakeBridgeError("BAD_ARGS", "in_rect needs integers x, y, w and h")
+    rect_x, rect_y, rect_w, rect_h = (int(coord) for coord in coords if coord is not None)
+    return rect_x, rect_y, rect_w, rect_h
 
 
 def get_tile(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """One tile: ground id, top id, height and the names of actors standing on it."""
     reject_unknown(args, {"x", "y"})
-    require_world(world)
     x = req_int(args, "x")
     y = req_int(args, "y")
+    if not world.is_playable:
+        raise FakeBridgeError(
+            "OUT_OF_BOUNDS",
+            f"({x},{y}) is outside the map or the world isn't initialised yet.",
+        )
     require_cell(world, x, y)
     tile = world.tile_at(x, y)
     actors = [actor.name for actor in world.actors_at(x, y)]
@@ -207,21 +255,39 @@ def get_ui_state(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
         "current_window": world.current_window,
         "config_paused": world.paused,
         "effective_paused": world.paused or world.window_active,
-        "world_loading": world.loading or not world.world_loaded,
+        "world_loading": not world.is_playable,
     }
 
 
 def screenshot(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Synthetic framebuffer capture, downscaled and encoded like the game's."""
     reject_unknown(args, {"max_dimension", "format", "quality"})
-    require_world(world)
-    max_dimension = opt_int(args, "max_dimension", default=SCREENSHOT_MAX_DIMENSION, minimum=0)
+    if not world.is_playable:
+        raise FakeBridgeError("GAME_REJECTED", "no world loaded")
+    max_dimension = opt_int(
+        args, "max_dimension", default=SCREENSHOT_MAX_DIMENSION, minimum=0
+    )
     assert max_dimension is not None
-    quality = opt_int(args, "quality", default=SCREENSHOT_QUALITY, minimum=1, maximum=100)
+    # `ScreenshotScaler.ClampQuality` clamps instead of rejecting.
+    quality = opt_int(args, "quality", default=SCREENSHOT_DEFAULT_QUALITY)
     assert quality is not None
-    image_format = args.get("format", "jpg")
-    if image_format not in ("jpg", "png"):
-        raise FakeBridgeError("BAD_ARGS", "format must be 'jpg' or 'png'")
+    quality = min(100, max(1, quality))
+    # `ScreenshotScaler.NormalizeFormat`: jpg/jpeg/png in any case, empty is jpg.
+    raw_format = args.get("format")
+    if raw_format is None:
+        image_format = "jpg"
+    elif not isinstance(raw_format, str):
+        raise FakeBridgeError("BAD_ARGS", "format must be a string")
+    else:
+        normalised = raw_format.strip().lower()
+        if normalised in ("", "jpg", "jpeg"):
+            image_format = "jpg"
+        elif normalised == "png":
+            image_format = "png"
+        else:
+            raise FakeBridgeError(
+                "BAD_ARGS", f"format '{raw_format}' is not supported; use 'jpg' or 'png'."
+            )
 
     source_width = world.width * SCREENSHOT_PIXELS_PER_TILE
     source_height = world.height * SCREENSHOT_PIXELS_PER_TILE
@@ -247,12 +313,15 @@ def screenshot(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _fit(source_width: int, source_height: int, max_dimension: int) -> tuple[int, int]:
-    """Shrink the longest edge to `max_dimension`, never enlarge. 0 means no limit."""
+    """Shrink the longest edge to `max_dimension`, never enlarge. 0 means no limit.
+
+    Follows `ScreenshotScaler.Fit`, including its rounding.
+    """
     longest = max(source_width, source_height)
-    if max_dimension == 0 or longest <= max_dimension:
+    if max_dimension <= 0 or longest <= max_dimension:
         return source_width, source_height
     scale = max_dimension / longest
-    return max(1, int(source_width * scale)), max(1, int(source_height * scale))
+    return max(1, round(source_width * scale)), max(1, round(source_height * scale))
 
 
 HANDLERS = {
@@ -265,6 +334,32 @@ HANDLERS = {
     "screenshot": screenshot,
 }
 
+QUERY_ACTORS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "race": {"type": "string"},
+        "kingdom_id": {"type": "integer"},
+        "in_rect": {
+            "type": "object",
+            "properties": {
+                "x": {"type": "integer"},
+                "y": {"type": "integer"},
+                "w": {"type": "integer"},
+                "h": {"type": "integer"},
+            },
+            "required": ["x", "y", "w", "h"],
+        },
+        "alive": {"type": "boolean", "default": True},
+        "limit": {
+            "type": "integer",
+            "default": QUERY_ACTORS_DEFAULT_LIMIT,
+            "maximum": QUERY_ACTORS_MAX_LIMIT,
+        },
+        "offset": {"type": "integer", "default": 0},
+    },
+    "additionalProperties": False,
+}
+
 SCHEMAS: dict[str, dict[str, Any]] = {
     "get_world_state": {"type": "object", "properties": {}, "additionalProperties": False},
     "list_kingdoms": {
@@ -274,31 +369,10 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "list_cities": {
         "type": "object",
-        "properties": {"kingdom_id": {"type": "integer", "minimum": 1}},
+        "properties": {"kingdom_id": {"type": "integer"}},
         "additionalProperties": False,
     },
-    "query_actors": {
-        "type": "object",
-        "properties": {
-            "race": {"type": "string"},
-            "kingdom_id": {"type": "integer", "minimum": 1},
-            "in_rect": {
-                "type": "object",
-                "properties": {
-                    "x1": {"type": "integer", "minimum": 0},
-                    "y1": {"type": "integer", "minimum": 0},
-                    "x2": {"type": "integer", "minimum": 0},
-                    "y2": {"type": "integer", "minimum": 0},
-                },
-                "required": ["x1", "y1", "x2", "y2"],
-                "additionalProperties": False,
-            },
-            "alive": {"type": "boolean", "default": True},
-            "limit": {"type": "integer", "minimum": 1, "maximum": 5000, "default": 500},
-            "offset": {"type": "integer", "minimum": 0, "default": 0},
-        },
-        "additionalProperties": False,
-    },
+    "query_actors": QUERY_ACTORS_SCHEMA,
     "get_tile": {
         "type": "object",
         "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}},
@@ -319,7 +393,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100,
-                "default": SCREENSHOT_QUALITY,
+                "default": SCREENSHOT_DEFAULT_QUALITY,
             },
         },
         "additionalProperties": False,
@@ -327,11 +401,11 @@ SCHEMAS: dict[str, dict[str, Any]] = {
 }
 
 COMMANDS: dict[str, dict[str, Any]] = {
-    "get_world_state": {"category": "read"},
-    "list_kingdoms": {"category": "read"},
-    "list_cities": {"category": "read"},
-    "query_actors": {"category": "read"},
-    "get_tile": {"category": "read"},
-    "get_ui_state": {"category": "read"},
+    "get_world_state": {"category": "read", "requires_main_thread": True},
+    "list_kingdoms": {"category": "read", "requires_main_thread": True},
+    "list_cities": {"category": "read", "requires_main_thread": True},
+    "query_actors": {"category": "read", "requires_main_thread": True},
+    "get_tile": {"category": "read", "requires_main_thread": True},
+    "get_ui_state": {"category": "read", "requires_main_thread": True},
     "screenshot": {"category": "read", "requires_main_thread": True},
 }

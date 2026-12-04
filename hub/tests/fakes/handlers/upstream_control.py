@@ -1,17 +1,33 @@
 """Upstream control commands: pause, resume, set_speed, save_world, load_world,
 dismiss_window.
 
-Result shapes follow `command-reference.md`:
+Shapes and behaviour follow the upstream 0.6.0 source in this repository's
+history:
 
-- `pause` and `resume` return `{previous_paused}`.
-- `set_speed` returns `{speed_id, multiplier, previous}`.
-- `save_world` returns `{path}`; `load_world` returns `{source, path}`.
-- `dismiss_window` returns `{dismissed, window}`.
+- `pause` and `resume` — `Commands/Control/PauseCommand.cs`. Both return
+  `{previous_paused, paused}` and work with no world (they only touch
+  `Config.paused`).
+- `set_speed` — `Commands/Control/SetSpeedCommand.cs`. Returns
+  `{speed_id, multiplier, previous}`. An unknown id is `UNKNOWN_ASSET` whose
+  message lists every valid id; `did_you_mean` carries the 5 closest.
+- `save_world` — `Commands/Control/SaveWorldCommand.cs`. Returns
+  `{saved, folder, path, compressed}`. `folder` is required; no world and a
+  world still loading are both `GAME_REJECTED`.
+- `load_world` — `Commands/Control/LoadWorldCommand.cs`. Returns
+  `{scheduled, bytes, source, path, note}`; `source` is `"path"` or
+  `"bytes_b64"`, and `path` is the resolved save name for the path branch and
+  `null` for the bytes branch. A save that is not there is
+  `BAD_ARGS` with `"<kind> <id> not found"` (CONTRACTS.md 1). The load itself is
+  asynchronous: with `world.load_latency_calls > 0` it stays pending for that
+  many state reads (see `FakeWorld.settle_pending_load`).
+- `dismiss_window` — `Commands/Control/DismissWindowCommand.cs`. Returns
+  `{dismissed, window}`, works with no world.
 
-Where the reference is vague: `save_world.path` is `/saves/<folder>` and
-`load_world` accepts that same value, a save name (`save1`) or a `bytes_b64`
-payload (stored in `world.ext["upstream_control"]["bytes"]` and loaded back).
-Saves live in `world.saves`, so a load replaces the whole world state.
+The fake's save file is a name in `world.saves`; `bytes_b64` is the base64 of
+that name. Real save bytes are a zipped map, so a test that round-trips a save
+only needs the name.
+
+Deliberately stricter than live: unknown argument names are rejected.
 """
 
 from __future__ import annotations
@@ -21,49 +37,54 @@ import binascii
 import posixpath
 from typing import Any
 
-from fakes.fake_bridge import FakeBridgeError, require_world
-from fakes.fake_world import TIME_SCALES, FakeWorld, find_asset
-from fakes.handlers.upstream_common import opt_bool, opt_str, reject_unknown
+from fakes.fake_bridge import FakeBridgeError, suggest
+from fakes.fake_world import FakeWorld, find_asset
+from fakes.handlers.upstream_common import (
+    not_found,
+    opt_bool,
+    opt_str,
+    reject_unknown,
+)
 
 EXT_KEY = "upstream_control"
 SAVES_PREFIX = "/saves/"
+LOAD_NOTE = "Load runs asynchronously. Poll get_world_state until tick advances."
 
 
 def pause(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Pause the simulation, reporting the flag it had before."""
     reject_unknown(args, set())
-    require_world(world)
     previous = world.paused
     world.paused = True
     world.touch()
-    return {"previous_paused": previous}
+    return {"previous_paused": previous, "paused": True}
 
 
 def resume(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Resume the simulation, reporting the flag it had before."""
     reject_unknown(args, set())
-    require_world(world)
     previous = world.paused
     world.paused = False
     world.touch()
-    return {"previous_paused": previous}
+    return {"previous_paused": previous, "paused": False}
 
 
 def set_speed(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Change the simulation speed by `WorldTimeScaleAsset` id."""
     reject_unknown(args, {"speed_id"})
-    require_world(world)
-    known = [str(entry["id"]) for entry in TIME_SCALES]
+    known = [str(entry["id"]) for entry in world.time_scales]
     speed_id = args.get("speed_id")
-    if not isinstance(speed_id, str) or speed_id == "":
-        raise FakeBridgeError("BAD_ARGS", "speed_id must be a non-empty string")
-    asset = find_asset(TIME_SCALES, speed_id)
+    if not isinstance(speed_id, str) or speed_id.strip() == "":
+        raise FakeBridgeError("BAD_ARGS", "speed_id is required and must be a non-empty string.")
+    asset = find_asset(world.time_scales, speed_id)
     if asset is None:
-        # The reference says an unknown id lists every valid id instead of suggestions.
+        # `SetSpeedCommand`: the message carries every valid id, did_you_mean the
+        # closest few (`_catalog.Suggest`).
         raise FakeBridgeError(
             "UNKNOWN_ASSET",
-            f"unknown speed '{speed_id}'; valid ids: {', '.join(known)}",
-            did_you_mean=known,
+            f"speed_id '{speed_id}' is not a registered WorldTimeScaleAsset. "
+            f"Valid ids: {', '.join(known)}.",
+            did_you_mean=suggest(speed_id, known),
         )
     previous = world.speed_id
     world.speed_id = speed_id
@@ -72,18 +93,33 @@ def set_speed(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def save_world(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
-    """Save the world under a name or path; the response carries the resolved path."""
+    """Save the world under a name; the response carries the resolved path."""
     reject_unknown(args, {"folder", "compress"})
-    if world.loading or not world.world_loaded:
-        raise FakeBridgeError("GAME_REJECTED", "no world loaded")
     folder = opt_str(args, "folder", max_len=260)
     if folder is None:
-        raise FakeBridgeError("BAD_ARGS", "folder is required")
-    opt_bool(args, "compress", default=True)
+        raise FakeBridgeError(
+            "BAD_ARGS", "folder is required: an absolute path, or a name under the saves directory."
+        )
+    compress = opt_bool(args, "compress", default=True)
+    if not world.world_loaded:
+        raise FakeBridgeError(
+            "GAME_REJECTED", "No world is currently loaded. Start or load a world first."
+        )
+    if world.loading:
+        raise FakeBridgeError(
+            "GAME_REJECTED",
+            "The world is still loading/generating. Poll get_ui_state until "
+            "world_loading is false, then retry.",
+        )
     name = _save_name(folder)
     world.save(name)
     world.touch()
-    return {"path": f"{SAVES_PREFIX}{name}"}
+    return {
+        "saved": True,
+        "folder": folder,
+        "path": f"{SAVES_PREFIX}{name}",
+        "compressed": compress,
+    }
 
 
 def load_world(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
@@ -94,34 +130,36 @@ def load_world(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     if payload is not None and (not isinstance(payload, str) or payload == ""):
         raise FakeBridgeError("BAD_ARGS", "bytes_b64 must be a non-empty string")
     if payload is None and path is None:
-        raise FakeBridgeError("BAD_ARGS", "provide path or bytes_b64")
+        raise FakeBridgeError("BAD_ARGS", "Provide either `path` or `bytes_b64`.")
 
+    # `bytes_b64` wins when both are supplied.
     if payload is not None:
-        # The fake save bytes are the base64 of a save name stored with `save_world`.
         try:
             name = base64.b64decode(payload, validate=True).decode("utf-8")
         except (binascii.Error, ValueError, UnicodeDecodeError) as error:
-            raise FakeBridgeError(
-                "BAD_ARGS", f"bytes_b64 is not a base64 save payload: {error}"
-            ) from error
-        _restore(world, name)
+            raise FakeBridgeError("BAD_ARGS", f"bytes_b64 invalid: {error}") from error
+        size = len(payload)
+        source = "bytes_b64"
+        reported_path = None
         world.ext.setdefault(EXT_KEY, {})["bytes"] = payload
-        return {"source": "bytes_b64", "path": None}
+    else:
+        assert path is not None
+        name = _save_name(path)
+        size = len(name)
+        source = "path"
+        reported_path = name
 
-    assert path is not None
-    _restore(world, _save_name(path))
-    return {"source": "path", "path": path}
-
-
-def _restore(world: FakeWorld, name: str) -> None:
-    """Install a saved snapshot, clear the loading flags, and advance the tick."""
     if name not in world.saves:
-        # `path` here stands in for a save file that does not exist on disk.
-        raise FakeBridgeError("BAD_ARGS", f"save '{name}' not found")
+        # `path` stands in for a save file that does not exist on disk.
+        raise not_found("save", name)
     world.load(name)
-    world.world_loaded = True
-    world.loading = False
-    world.touch()
+    return {
+        "scheduled": True,
+        "bytes": size,
+        "source": source,
+        "path": reported_path,
+        "note": LOAD_NOTE,
+    }
 
 
 def dismiss_window(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
@@ -190,6 +228,7 @@ COMMANDS: dict[str, dict[str, Any]] = {
     "resume": {"category": "control", "requires_main_thread": True},
     "set_speed": {"category": "control", "requires_main_thread": True},
     "save_world": {"category": "control", "requires_main_thread": True},
+    # LoadWorldCommand is the one command that reports false and still calls the game.
     "load_world": {"category": "control"},
     "dismiss_window": {"category": "control", "requires_main_thread": True},
 }

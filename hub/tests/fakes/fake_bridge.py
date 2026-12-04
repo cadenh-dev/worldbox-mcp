@@ -1,10 +1,32 @@
 """ASGI fake of the upstream WorldBoxBridge HTTP API.
 
-Three endpoints, same envelopes and HTTP codes as `docs/upstream/worldbox-mcp/protocol.md`:
+Route, auth and envelope behaviour follow the upstream source in this
+repository's history (`mod/src/WorldBoxBridge/Http/HttpBridge.cs`, 0.6.0):
+
+- Auth runs before routing, so an unknown path with no token is 401, not 404.
+- `ExtractToken` tries `Authorization: Bearer ...` first and falls back to the
+  legacy `X-WB-Token` only when the Authorization header is absent or is not a
+  Bearer header. A wrong Bearer is rejected even when `X-WB-Token` is right.
+- `HttpBridge.JsonSettings` uses `NullValueHandling.Ignore`, so an upstream
+  result drops null keys. This module applies that to every non-`aigod_` result
+  (`upstream_common.strip_nulls`). `aigod_*` results keep explicit nulls per
+  CONTRACTS.md section 1.
+- `args` that is not an object is treated as `{}` (`body["args"] as JObject ??
+  new JObject()`), not rejected.
+- An unknown path, or a known path with the wrong method, is 404 with
+  `UNKNOWN_COMMAND`.
+- `BridgeRejectionException` maps to a status table whose default is 500.
+
+Three endpoints, as upstream has:
 
 - `GET /health`
 - `POST /cmd` `{"name": ..., "args": {...}}`
 - `GET /capabilities`
+
+`/health` answers with the upstream shape: the `health` command's own payload
+inside the standard success envelope. It is `{"ok": true, "result": {ok, ...},
+"tick": n}` here, and `FakeBridgeClient.health()` returns `body["result"]`, as
+the upstream client does.
 
 Handler discovery is generic. Every module in a handler package (default
 `fakes.handlers`) may define:
@@ -17,7 +39,9 @@ Handler discovery is generic. Every module in a handler package (default
 
 Later work packages drop a module into `hub/tests/fakes/handlers/` and the fake
 bridge picks it up without edits here. Two modules that register the same
-command name raise `DuplicateCommandError` while the app is built.
+command name raise `DuplicateCommandError` while the app is built, and a
+`SCHEMAS` or `COMMANDS` entry no handler answers raises `OrphanCommandError`
+(there is no duplicate involved, so it is not a `DuplicateCommandError`).
 
 Tests call the app through `httpx.ASGITransport`, so no socket is opened. This
 module deliberately does not import anything from `aigod.core` or
@@ -53,7 +77,10 @@ MOD_VERSION = "0.6.0"
 WORLDBOX_VERSION = "0.51.2"
 UNITY_VERSION = "2022.3.60f1"
 
-# protocol.md "Error codes".
+# `HttpBridge.ExecuteCommandAsync`'s rejection switch, plus the codes that are
+# not raised through BridgeRejectionException. Anything missing here is 500,
+# which is the `_ => 500` arm of that switch: an unmapped code is a bridge bug,
+# not a client error.
 STATUS_BY_CODE: dict[str, int] = {
     "UNKNOWN_COMMAND": 404,
     "BAD_ARGS": 400,
@@ -64,10 +91,10 @@ STATUS_BY_CODE: dict[str, int] = {
     "MAIN_THREAD_TIMEOUT": 504,
     "UNAUTHORIZED": 401,
     "DISABLED": 503,
-    "BUSY": 503,
     "PERMISSION_DENIED": 403,
     "FACTION_SCOPE_VIOLATION": 403,
     "TURN_NOT_YOURS": 409,
+    "INTERNAL": 500,
 }
 
 Handler = Callable[[FakeWorld, dict[str, Any]], dict[str, Any]]
@@ -95,6 +122,14 @@ class FakeBridgeError(Exception):
 
 class DuplicateCommandError(ValueError):
     """Two handler modules register the same command name."""
+
+
+class OrphanCommandError(ValueError):
+    """A `SCHEMAS` or `COMMANDS` entry names a command no handler answers."""
+
+
+class HandlerModuleError(TypeError):
+    """A handler module exports `HANDLERS`/`SCHEMAS`/`COMMANDS` of the wrong shape."""
 
 
 @dataclass
@@ -142,15 +177,25 @@ def _module_names(package: str | Path) -> list[Path | str]:
 
 
 def _import_path(path: Path) -> Any:
-    """Import a handler file by path under a private module name."""
-    stem = path.stem
-    name = f"aigod_fake_handlers_{stem}"
+    """Import a handler file by path under a private module name.
+
+    The module stays in `sys.modules` only while it is being executed, which is
+    what `importlib` needs for the usual module semantics. The entry is removed
+    on the way out, so repeated discovery of the same temp file cannot hand back
+    a stale module and a test's file is not left behind in the interpreter.
+    """
+    name = f"aigod_fake_handlers_{path.stem}"
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
         raise ImportError(f"cannot load handler module {path}")
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
-    spec.loader.exec_module(module)
+    try:
+        spec.loader.exec_module(module)
+    except BaseException:
+        sys.modules.pop(name, None)
+        raise
+    sys.modules.pop(name, None)
     return module
 
 
@@ -162,9 +207,9 @@ def discover_handlers(package: str | Path = HANDLERS_PACKAGE) -> HandlerSet:
     and a module without `HANDLERS` is skipped, so a package may hold helpers.
     It must define `HANDLERS` to contribute commands.
 
-    Registration mistakes raise `DuplicateCommandError` while the app is built,
-    never later: a command name registered by two modules, or a `SCHEMAS` /
-    `COMMANDS` entry that no handler answers.
+    Registration mistakes raise while the app is built, never later: a command
+    name registered by two modules raises `DuplicateCommandError`; a `SCHEMAS`
+    or `COMMANDS` entry that no handler answers raises `OrphanCommandError`.
     """
     merged = HandlerSet()
     handlers_from: dict[str, str] = {}
@@ -184,16 +229,16 @@ def discover_handlers(package: str | Path = HANDLERS_PACKAGE) -> HandlerSet:
         schemas = schemas or {}
         commands = commands or {}
         if not isinstance(handlers, dict):
-            raise TypeError(f"{label}: HANDLERS must be a dict")
+            raise HandlerModuleError(f"{label}: HANDLERS must be a dict")
         if not isinstance(schemas, dict) or not isinstance(commands, dict):
-            raise TypeError(f"{label}: SCHEMAS and COMMANDS must be dicts")
+            raise HandlerModuleError(f"{label}: SCHEMAS and COMMANDS must be dicts")
         for name, handler in handlers.items():
             if name in merged.handlers:
                 raise DuplicateCommandError(
                     f"command {name!r} is registered by {handlers_from[name]} and {label}"
                 )
             if not callable(handler):
-                raise TypeError(f"{label}: handler for {name!r} is not callable")
+                raise HandlerModuleError(f"{label}: handler for {name!r} is not callable")
             merged.handlers[name] = handler
             handlers_from[name] = label
         merged.schemas.update(schemas)
@@ -203,7 +248,10 @@ def discover_handlers(package: str | Path = HANDLERS_PACKAGE) -> HandlerSet:
         {name for name in [*merged.schemas, *merged.commands] if name not in merged.handlers}
     )
     if orphans:
-        raise DuplicateCommandError(f"no handler registers {', '.join(orphans)}")
+        raise OrphanCommandError(
+            f"no handler registers {', '.join(orphans)}; "
+            "SCHEMAS/COMMANDS entries must name a command in some module's HANDLERS"
+        )
     return merged
 
 
@@ -249,9 +297,29 @@ def require_asset(asset_id: object, known: list[str], kind: str, *, field_name: 
     return asset_id
 
 
+def strip_nulls(value: Any) -> Any:
+    """Drop None values recursively, the way upstream's NullValueHandling.Ignore does.
+
+    `HttpBridge.JsonSettings` is `NullValueHandling.Ignore`, so a null key never
+    reaches the wire on an upstream command. The fake applies this to every
+    non-`aigod_` result. `aigod_*` results keep their explicit nulls per
+    CONTRACTS.md section 1.
+    """
+    if isinstance(value, dict):
+        return {key: strip_nulls(item) for key, item in value.items() if item is not None}
+    if isinstance(value, list):
+        return [strip_nulls(item) for item in value]
+    return value
+
+
 def require_world(world: FakeWorld) -> None:
-    """Raise the upstream rejection for a command that needs a playable world."""
-    if not world.world_loaded or world.loading:
+    """Raise the rejection the `aigod_*` commands use when no world is playable.
+
+    CONTRACTS.md section 2: an `aigod_*` command that needs a world answers
+    `GAME_REJECTED` / "no world loaded". Upstream commands do not have this
+    guard; they have the per-command behaviour in `upstream_*`.
+    """
+    if not world.is_playable:
         raise FakeBridgeError("GAME_REJECTED", "no world loaded")
 
 
@@ -294,20 +362,23 @@ def _error_response(
             did_you_mean=did_you_mean,
             exception=exception,
         ),
-        status_code=STATUS_BY_CODE.get(code, 400),
+        status_code=STATUS_BY_CODE.get(code, 500),
     )
 
 
 def _presented_tokens(request: Request) -> list[str]:
-    """Candidate credentials, bearer first, then the legacy header."""
-    candidates: list[str] = []
+    """Candidate credentials, bearer first, then the legacy header.
+
+    Upstream `ExtractToken` returns the Bearer value when the Authorization
+    header is a Bearer header, and only looks at `X-WB-Token` otherwise. When
+    both are sent, the Bearer value is the only one checked, so a wrong Bearer
+    is rejected even if `X-WB-Token` is right.
+    """
     header = request.headers.get("authorization", "")
     if header.lower().startswith("bearer "):
-        candidates.append(header[len("bearer ") :].strip())
+        return [header[len("bearer ") :].strip()]
     legacy = request.headers.get("x-wb-token")
-    if legacy:
-        candidates.append(legacy.strip())
-    return candidates
+    return [legacy.strip()] if legacy else []
 
 
 def _authorized(request: Request, token: str) -> bool:
@@ -317,6 +388,11 @@ def _authorized(request: Request, token: str) -> bool:
     return any(hmac.compare_digest(candidate, token) for candidate in presented)
 
 
+def _is_aigod_command(name: str) -> bool:
+    """True for the hub's own commands, whose results keep explicit nulls."""
+    return name.startswith("aigod_")
+
+
 def make_app(
     world: FakeWorld,
     token: str = DEFAULT_TOKEN,
@@ -324,43 +400,39 @@ def make_app(
 ) -> Starlette:
     """Build the fake bridge for one world. Handlers come from `package`."""
     registry = discover_handlers(package)
+    assembly_digest = hashlib.sha256(MOD_VERSION.encode("utf-8")).hexdigest()
 
-    async def health(request: Request) -> JSONResponse:
-        if not _authorized(request, token):
-            return _error_response("UNAUTHORIZED", "missing or wrong token")
-        digest = hashlib.sha256(MOD_VERSION.encode("utf-8")).hexdigest()
-        return JSONResponse(
-            {
-                "ok": True,
-                "mod_version": MOD_VERSION,
-                "worldbox_version": WORLDBOX_VERSION,
-                "unity_version": UNITY_VERSION,
-                "assembly_csharp_sha256": digest,
-                "tick": world.tick,
-                "enabled": True,
-                "multi_agent": False,
-                "scenario": "sandbox",
-                "agent_count": 1,
-            }
-        )
+    async def health_payload() -> dict[str, Any]:
+        """`HealthCommand` payload, nested in the success envelope below."""
+        return {
+            "ok": True,
+            "mod_version": MOD_VERSION,
+            "worldbox_version": WORLDBOX_VERSION,
+            "unity_version": UNITY_VERSION,
+            "assembly_csharp_sha256": assembly_digest,
+            "tick": world.tick,
+            "enabled": True,
+            "multi_agent": False,
+            "scenario": "sandbox",
+            "agent_count": 1,
+        }
 
-    async def capabilities(request: Request) -> JSONResponse:
-        if not _authorized(request, token):
-            return _error_response("UNAUTHORIZED", "missing or wrong token")
+    async def handle_health(_request: Request) -> JSONResponse:
+        return JSONResponse({"ok": True, "result": await health_payload(), "tick": world.tick})
+
+    async def handle_capabilities(_request: Request) -> JSONResponse:
         commands = [registry.command_metadata(name) for name in sorted(registry.handlers)]
         return JSONResponse(
             {
                 "mod_version": MOD_VERSION,
                 "worldbox_version": WORLDBOX_VERSION,
                 "unity_version": UNITY_VERSION,
-                "assembly_csharp_sha256": hashlib.sha256(MOD_VERSION.encode("utf-8")).hexdigest(),
+                "assembly_csharp_sha256": assembly_digest,
                 "commands": commands,
             }
         )
 
-    async def cmd(request: Request) -> JSONResponse:
-        if not _authorized(request, token):
-            return _error_response("UNAUTHORIZED", "missing or wrong token")
+    async def handle_cmd(request: Request) -> JSONResponse:
         try:
             body = await request.json()
         except (json.JSONDecodeError, UnicodeDecodeError):
@@ -368,13 +440,11 @@ def make_app(
         if not isinstance(body, dict):
             return _error_response("BAD_ARGS", "body must be a JSON object")
         name = body.get("name")
-        if not isinstance(name, str) or name == "":
+        if not isinstance(name, str) or name.strip() == "":
             return _error_response("BAD_ARGS", "name must be a non-empty string")
-        args = body.get("args", {})
-        if args is None:
-            args = {}
-        if not isinstance(args, dict):
-            return _error_response("BAD_ARGS", "args must be a JSON object", command=name)
+        # `body["args"] as JObject ?? new JObject()`: a non-object args is {}.
+        raw_args = body.get("args")
+        args = raw_args if isinstance(raw_args, dict) else {}
         handler = registry.handlers.get(name)
         if handler is None:
             return _error_response(
@@ -415,12 +485,28 @@ def make_app(
                 command=name,
                 args=args,
             )
-        return JSONResponse({"ok": True, "result": result, "tick": world.tick})
+        payload = result if _is_aigod_command(name) else strip_nulls(result)
+        return JSONResponse({"ok": True, "result": payload, "tick": world.tick})
+
+    # `RouteAsync` in HttpBridge: auth first, then `(path, method)` routing, then
+    # a 404 that carries UNKNOWN_COMMAND.
+    routes: dict[tuple[str, str], Callable[[Request], Any]] = {
+        ("/health", "GET"): handle_health,
+        ("/cmd", "POST"): handle_cmd,
+        ("/capabilities", "GET"): handle_capabilities,
+    }
+
+    async def dispatch(request: Request) -> JSONResponse:
+        if not _authorized(request, token):
+            return _error_response("UNAUTHORIZED", "missing or wrong token")
+        path = request.url.path
+        handler = routes.get((path, request.method))
+        if handler is None:
+            return _error_response(
+                "UNKNOWN_COMMAND", f"No route for {request.method} {path}."
+            )
+        return await handler(request)
 
     return Starlette(
-        routes=[
-            Route("/health", health, methods=["GET"]),
-            Route("/cmd", cmd, methods=["POST"]),
-            Route("/capabilities", capabilities, methods=["GET"]),
-        ]
+        routes=[Route("/{path:path}", dispatch, methods=["GET", "POST", "PUT", "PATCH", "DELETE"])]
     )
