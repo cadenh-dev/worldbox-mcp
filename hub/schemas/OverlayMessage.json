@@ -569,6 +569,18 @@
       "additionalProperties": false,
       "description": "One line in the ticker.",
       "properties": {
+        "god_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "God Id"
+        },
         "importance": {
           "maximum": 100,
           "minimum": 0,
@@ -579,6 +591,19 @@
           "minLength": 1,
           "title": "Text",
           "type": "string"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year"
         }
       },
       "required": [
