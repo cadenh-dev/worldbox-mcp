@@ -13,7 +13,7 @@ internal sealed class FamilyTreeCommand : AiGodCommandBase
     public override string Name => "aigod_family_tree";
 
     public override string Description =>
-        "Walks up through an actor's parents and down through living children. Stops at the generation limits or 200 people.";
+        "Walks up through an actor's parents and down through living children. Stops at the generation limits or 200 people. Covers living relatives only: a dead actor is removed from the game's unit list and its id can be reused, so the tree cannot include one.";
 
     public override CommandCategory Category => CommandCategory.Read;
 
