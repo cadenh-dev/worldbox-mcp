@@ -5,12 +5,32 @@ from __future__ import annotations
 import colorsys
 import math
 from collections.abc import Iterable
+from dataclasses import dataclass
 
 from aigod.contracts.common import COLOR_HEX_RE
 from aigod.contracts.errors import HubError, HubErrorCode
 
 DEFAULT_MIN_DELTA_E = 25.0
 DEFAULT_HUE_SHIFT_DEG = 40.0
+
+_NEAR_BLACK_LIGHTNESS = 0.2
+_NEAR_WHITE_LIGHTNESS = 0.8
+_LOW_SATURATION_THRESHOLD = 0.25
+_FALLBACK_SATURATION = 0.65
+_DARK_LIGHTNESS_STEPS = (0.25, 0.4, 0.55, 0.7)
+_LIGHT_LIGHTNESS_STEPS = (0.75, 0.6, 0.45, 0.3)
+_MID_LIGHTNESS_STEPS = (0.3, 0.7, 0.15, 0.85)
+
+
+@dataclass(frozen=True, slots=True)
+class ColorSeparation:
+    """Result of `separate_color`."""
+
+    color_hex: str
+    adjusted: bool
+    shift_degrees: float = 0.0
+    note: str | None = None
+
 
 # CIE D65 standard illuminant white point (normalized Yn = 1.0).
 _D65_XN = 0.95047
@@ -80,52 +100,107 @@ def separate_color(
     *,
     min_delta_e: float = DEFAULT_MIN_DELTA_E,
     shift_degrees: float = DEFAULT_HUE_SHIFT_DEG,
-) -> tuple[str, bool]:
+) -> ColorSeparation:
     """Ensure `color_hex` is at least `min_delta_e` from `existing_colors`.
 
-    When any existing color is closer than `min_delta_e` (CIE76), shifts hue by
-    `shift_degrees` (40° by default) until separated or a full rotation is
-    checked. Returns `(final_color_hex, was_adjusted)`.
+    When any existing color is closer than `min_delta_e` (CIE76), rotates hue in
+    `shift_degrees` steps (40° by default). If hue rotation alone cannot separate
+    (achromatic, near-black, or near-white colors), also tries saturation and
+    lightness adjustments. If no candidate reaches `min_delta_e`, returns the
+    candidate with the largest minimum delta-E, `adjusted=False`, and a
+    `"could not separate"` note.
     """
-    parse_hex_color(color_hex)
-    existing = [c for c in existing_colors]
-    if not existing:
-        return color_hex, False
-
-    if not _too_close(color_hex, existing, min_delta_e):
-        return color_hex, False
-
-    candidate = color_hex
-    # 9 steps of 40 degrees completes a 360-degree rotation.
-    max_steps = max(1, round(360.0 / abs(shift_degrees))) if shift_degrees else 1
-    for _ in range(max_steps):
-        candidate = shift_hue(candidate, shift_degrees)
-        if not _too_close(candidate, existing, min_delta_e):
-            return candidate, True
-
-    # Achromatic colors (e.g. grays with saturation == 0) cannot move by hue alone.
-    # Give them moderate saturation so the hue shift actually separates them.
     r, g, b = parse_hex_color(color_hex)
+    normalized = format_hex_color(r, g, b)
+    existing = [format_hex_color(*parse_hex_color(c)) for c in existing_colors]
+    if not existing:
+        return ColorSeparation(color_hex=normalized, adjusted=False, shift_degrees=0.0)
+
+    initial_min_de = _min_delta_e(normalized, existing)
+    if initial_min_de >= min_delta_e:
+        return ColorSeparation(color_hex=normalized, adjusted=False, shift_degrees=0.0)
+
+    best_min_de = initial_min_de
+    best_color = normalized
+    best_shift = 0.0
+
+    def _consider(candidate: str, total_shift: float) -> ColorSeparation | None:
+        nonlocal best_min_de, best_color, best_shift
+        min_de = _min_delta_e(candidate, existing)
+        if min_de >= min_delta_e:
+            return ColorSeparation(
+                color_hex=candidate,
+                adjusted=True,
+                shift_degrees=total_shift,
+            )
+        if min_de > best_min_de:
+            best_min_de = min_de
+            best_color = candidate
+            best_shift = total_shift
+        return None
+
+    max_steps = max(1, round(360.0 / abs(shift_degrees))) if shift_degrees else 1
+    for step in range(1, max_steps):
+        total_shift = step * shift_degrees
+        candidate = shift_hue(normalized, total_shift)
+        if (found := _consider(candidate, total_shift)) is not None:
+            return found
+
     hue, lightness, saturation = colorsys.rgb_to_hls(r / 255.0, g / 255.0, b / 255.0)
-    if saturation < 0.25:
-        adjusted_lightness = min(0.8, max(0.2, lightness))
-        nr, ng, nb = colorsys.hls_to_rgb(
-            (hue + shift_degrees / 360.0) % 1.0,
-            adjusted_lightness,
-            0.65,
-        )
-        saturated = format_hex_color(round(nr * 255), round(ng * 255), round(nb * 255))
-        for _ in range(max_steps):
-            if not _too_close(saturated, existing, min_delta_e):
-                return saturated, True
-            saturated = shift_hue(saturated, shift_degrees)
-        return saturated, True
+    if saturation < _LOW_SATURATION_THRESHOLD:
+        adjusted_lightness = min(_NEAR_WHITE_LIGHTNESS, max(_NEAR_BLACK_LIGHTNESS, lightness))
+        for step in range(1, max_steps + 1):
+            total_shift = step * shift_degrees
+            candidate = _hls_to_hex(
+                (hue + total_shift / 360.0) % 1.0,
+                adjusted_lightness,
+                _FALLBACK_SATURATION,
+            )
+            if (found := _consider(candidate, total_shift)) is not None:
+                return found
 
-    return candidate, True
+    if (
+        lightness < _NEAR_BLACK_LIGHTNESS
+        or lightness > _NEAR_WHITE_LIGHTNESS
+        or saturation < _LOW_SATURATION_THRESHOLD
+    ):
+        target_sat = saturation if saturation >= _LOW_SATURATION_THRESHOLD else _FALLBACK_SATURATION
+        if lightness < _NEAR_BLACK_LIGHTNESS:
+            lightness_steps = _DARK_LIGHTNESS_STEPS
+        elif lightness > _NEAR_WHITE_LIGHTNESS:
+            lightness_steps = _LIGHT_LIGHTNESS_STEPS
+        else:
+            lightness_steps = _MID_LIGHTNESS_STEPS
+        for cand_lightness in lightness_steps:
+            for step in range(max_steps):
+                total_shift = step * shift_degrees
+                candidate = _hls_to_hex(
+                    (hue + total_shift / 360.0) % 1.0,
+                    cand_lightness,
+                    target_sat,
+                )
+                if (found := _consider(candidate, total_shift)) is not None:
+                    return found
+
+    note = (
+        f"could not separate {normalized} by CIE76 delta E {min_delta_e:g} from existing colors; "
+        f"closest candidate {best_color} has delta E {best_min_de:.1f}"
+    )
+    return ColorSeparation(
+        color_hex=best_color,
+        adjusted=False,
+        shift_degrees=best_shift,
+        note=note,
+    )
 
 
-def _too_close(candidate: str, existing: list[str], min_delta_e: float) -> bool:
-    return any(cie76_delta_e(candidate, other) < min_delta_e for other in existing)
+def _hls_to_hex(hue: float, lightness: float, saturation: float) -> str:
+    nr, ng, nb = colorsys.hls_to_rgb(hue, lightness, saturation)
+    return format_hex_color(round(nr * 255), round(ng * 255), round(nb * 255))
+
+
+def _min_delta_e(candidate: str, existing: list[str]) -> float:
+    return min(cie76_delta_e(candidate, other) for other in existing)
 
 
 def _linearize_srgb(channel: float) -> float:
