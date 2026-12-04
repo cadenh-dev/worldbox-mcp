@@ -490,22 +490,26 @@ async def test_the_live_check_passes_against_the_fake(
 async def test_the_live_check_restores_the_law_when_a_step_fails(
     g05_laws: ModuleType, bridge: FakeBridgeClient, fake_world: FakeWorld
 ) -> None:
-    """An error after the law went off still puts the law back."""
-    law_of(fake_world, g05_laws.LAW_ID).enabled = False
-    calls: list[str] = []
+    """A failure while the law is off still puts it back the way the check found it."""
+    law_of(fake_world, g05_laws.LAW_ID).enabled = True
     real_call = bridge.call
+    law_sets = 0
 
-    async def failing_age_get(name: str, args: dict[str, Any] | None = None) -> Any:
-        calls.append(name)
-        if name == "aigod_age_get":
-            raise HubError(HubErrorCode.INTERNAL, "boom", {"bridge_code": "GAME_CRASH"})
+    async def failing_on_toggle(name: str, args: dict[str, Any] | None = None) -> Any:
+        nonlocal law_sets
+        if name == "aigod_law_set" and args is not None and args.get("law_id") == g05_laws.LAW_ID:
+            law_sets += 1
+            if law_sets == 2:
+                # Turning the law back on fails, so it stays off into the finally block.
+                raise HubError(HubErrorCode.INTERNAL, "boom", {"bridge_code": "GAME_CRASH"})
         return await real_call(name, args)
 
-    bridge.call = failing_age_get  # type: ignore[method-assign]
-    await g05_laws.run(bridge, lambda _: True)
+    bridge.call = failing_on_toggle  # type: ignore[method-assign]
+    steps = await g05_laws.run(bridge, lambda _: True)
 
-    assert "aigod_law_set" in calls
-    assert law_of(fake_world, g05_laws.LAW_ID).enabled is False
+    assert any(name == f"{g05_laws.LAW_ID} on" and not passed for name, passed, _ in steps), steps
+    assert any(name == f"{g05_laws.LAW_ID} restored" and passed for name, passed, _ in steps), steps
+    assert law_of(fake_world, g05_laws.LAW_ID).enabled is True
 
 
 async def test_the_live_check_picks_another_age_when_chaos_is_current(

@@ -181,11 +181,23 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
                 )
             await _toggle_law(bridge, steps, ask, enabled=True)
     finally:
-        # Put the law back the way the check found it, even when a step above failed.
-        if original is not True:
+        # Put the law back the way the check found it, even when a step above failed and
+        # even when the law is off at this point: read it, and correct it when it differs.
+        try:
+            current = _law_switch(await _laws_list(bridge), LAW_ID)
+        except Exception:  # noqa: BLE001 - the restore below still has to be tried
+            current = None
+        if current is not None and current != original:
             try:
                 await _call(bridge, "aigod_law_set", {"law_id": LAW_ID, "enabled": original})
                 steps.append((f"{LAW_ID} restored", True, f"enabled={original}"))
+            except Exception as error:  # noqa: BLE001
+                steps.append((f"{LAW_ID} restored", False, str(error)))
+        elif current is None:
+            # The re-read failed; the law may still be off, so ask for the original value.
+            try:
+                await _call(bridge, "aigod_law_set", {"law_id": LAW_ID, "enabled": original})
+                steps.append((f"{LAW_ID} restored", True, f"enabled={original} (unverified)"))
             except Exception as error:  # noqa: BLE001
                 steps.append((f"{LAW_ID} restored", False, str(error)))
 
