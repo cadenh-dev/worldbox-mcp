@@ -44,6 +44,13 @@ class ChapterCues:
             return None
         if self._last_rec is not None and start_rec - self._last_rec < self._min_gap_s:
             return None
-        cue = await self._log.add(CueKind.chapter, start_rec=start_rec, text=event.text)
+        cue = await self._log.add(
+            CueKind.chapter,
+            start_rec=start_rec,
+            text=event.text,
+            x=event.x,
+            y=event.y,
+            params={"event_seq": event.seq, "event_type": event.type},
+        )
         self._last_rec = start_rec
         return cue
