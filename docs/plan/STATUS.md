@@ -54,14 +54,14 @@ Last update: 2026-12-04 (afternoon). Merged today: x02, h01, h12 part 1, p01, f0
 | g12-markers | 4 | running | Codex sol (high) | f04-bridge-core | wp/g12-markers-s | – | Codex stopped at its usage limit; the Sonnet overflow on Claude Zach also hit its limit mid-build. Resume that thread after 10:00 (worktree keeps the work). C#: needs live check |
 | h13-highlights | 3 | todo | Cursor Grok 4.7 (high) | h08-event-bus, h12-stats-reader | – | – |  |
 | c01-character-sheets | 3 | review | Antigravity Hydrogen (high) | h02-god-registry | wp/c01-character-sheets (f052deb) | – | Built (51 character tests). Kiro PASS. Sonnet Gate 2 failed on the Claude Caden limit: rerun after 10:00 |
-| c02-image-engine | 3 | todo | Antigravity Hydrogen (high) | c01-character-sheets | – | – |  |
+| c02-image-engine | 2 | running | Antigravity Hydrogen (high) | c01-character-sheets | wp/c02-image-engine | – | Pipelined from 41ec67b + c01 (built, in review) |
 | c04-speech-queue | 3 | todo | Antigravity Hydrogen (high) | c03-tts-engine, p01-cue-clock, o01-overlay-server | – | – |  |
 | p01-cue-clock | 3 | accepted | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | wp/p01-cue-clock-r2 (ea8e10c) | – | Merged after fix round 1 (integration fix: service tests use make_test_config_dir). Follow-ups: tighten torn-line index; closed file on reload (p02 decides); Clock Protocol final_rec_time; p02 may switch to Episode.save |
 | p02-obs | 3 | todo | Cursor Grok 4.7 (high) | p01-cue-clock | – | – |  |
 | p12-director | 3 | todo | Cursor Grok 4.7 (high) | g10-camera-director, g11-ui-layers, h08-event-bus, p01-cue-clock | – | – |  |
 | o01-overlay-server | 3 | review | Cursor Grok 4.7 (high) | h01-hub-skeleton | wp/o01-overlay-server (14b6590) | – | Built. Kiro: PASS except a missing-token test (Gate 2 required finding); routes and tokens recorded (27a30be). Sonnet Gate 2 failed on the Claude Caden limit: rerun after 10:00 |
 | o02-talking-heads | 3 | todo | Antigravity Hydrogen (high) | o01-overlay-server, c02-image-engine | – | – |  |
-| o03-captions-titles | 2 | todo | Antigravity Hydrogen (medium) | o01-overlay-server | – | – |  |
+| o03-captions-titles | 2 | running | Antigravity Hydrogen (medium, antigravity_zach) | o01-overlay-server | wp/o03-captions-titles | – | Pipelined from 41ec67b + o01 (built, in review) |
 
 ## Phase 3
 
