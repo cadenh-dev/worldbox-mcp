@@ -13,13 +13,13 @@ Behaviour follows the real commands (`Commands/Plots/*.cs`):
   old world. An active plot whose author died is cancelled, as
   `PlotManager.checkForgottenPlots` does.
 - `aigod_plot_start` starts a forced plot (`tryStartPlot(author, asset, true)`).
-  The author must exist and be alive; the type must be in the catalog
-  (`UNKNOWN_ASSET` with `did_you_mean`). The gates are the ones the plots
-  editor's force button applies, in the order `Core/Plots/PlotStartGate` names
-  them: the author has no plot, holds one of the asset's roles
-  (`can_be_done_by_*`), passes the asset's force conditions
-  (`check_can_be_forced`), and no world law the asset needs is off. A refusal is
-  `GAME_REJECTED` with `"plot could not start: <reason>"`.
+  The author must exist (`BAD_ARGS` / `"actor <id> not found"`) and the type must
+  be in the catalog (`UNKNOWN_ASSET` with `did_you_mean`), in that order. The
+  gates are the ones the plots editor's force button applies, in the order
+  `Core/Plots/PlotStartGate` names them: the author is alive, has no plot, holds
+  one of the asset's roles (`can_be_done_by_*`), passes the asset's force
+  conditions (`check_can_be_forced`), and no world law the asset needs is off. A
+  refusal is `GAME_REJECTED` with `"plot could not start: <reason>"`.
 - `aigod_plot_cancel` calls the game's cancel path, which only works on an
   active plot. A missing plot is `BAD_ARGS` / `"plot <id> not found"`; a
   finished or cancelled one is `GAME_REJECTED`.
@@ -337,9 +337,11 @@ def _sync_with_world(world: FakeWorld) -> None:
 def _gate_refusal(world: FakeWorld, actor: Any, plot_type: dict[str, Any]) -> str | None:
     """The first failed gate, in `PlotStartGate.Reject` order.
 
-    A missing actor and a dead author are refused before the catalog is read, so
-    they are not here.
+    A missing actor is refused before the catalog is read, so it is not here;
+    a dead author is a gate, because the command resolves the type first.
     """
+    if not actor.alive:
+        return f"actor {actor.id} is dead"
     if _has_plot(world, actor):
         return f"actor {actor.id} already has a plot"
     if not _has_role(world, actor, plot_type.get("roles", [])):
@@ -398,9 +400,9 @@ def aigod_plot_start(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     actor = world.actor(author_id)
     if actor is None:
         raise not_found("actor", author_id)
-    if not actor.alive:
-        raise FakeBridgeError("GAME_REJECTED", f"actor {author_id} is dead")
 
+    # The type is resolved before the gates, as the command does: a typo is
+    # UNKNOWN_ASSET even when the author is also dead.
     plot_type = _plot_type(world, type_id)
     if plot_type is None:
         known = [entry["id"] for entry in _plot_types(world)]

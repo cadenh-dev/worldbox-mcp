@@ -301,7 +301,8 @@ async def test_plot_start_rejects_a_dead_author(app: Starlette, fake_world: Fake
     )
     assert status == 422
     assert body["error"]["code"] == "GAME_REJECTED"
-    assert f"actor {LEADER_ID} is dead" == body["error"]["message"]
+    # A gate failure carries the same prefix the real command adds.
+    assert f"plot could not start: actor {LEADER_ID} is dead" == body["error"]["message"]
 
 
 async def test_plot_start_rejects_an_unknown_type_with_suggestions(app: Starlette) -> None:
@@ -322,6 +323,18 @@ async def test_a_missing_author_beats_an_unknown_type(app: Starlette) -> None:
     assert status == 400
     assert body["error"]["code"] == "BAD_ARGS"
     assert body["error"]["message"] == "actor 9999 not found"
+
+
+async def test_an_unknown_type_beats_a_dead_author(app: Starlette, fake_world: FakeWorld) -> None:
+    """The type is resolved before the gates, as the real command does."""
+    actor = fake_world.actor(LEADER_ID)
+    assert actor is not None
+    actor.alive = False
+    status, body = await post(
+        app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": "no_such_plot"}
+    )
+    assert status == 400
+    assert body["error"]["code"] == "UNKNOWN_ASSET"
 
 
 async def test_plot_start_refuses_when_the_role_does_not_fit(
