@@ -22,3 +22,4 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
     )
     container.set("bet_manager", manager)
     engine.register("bets", manager)
+    container.add_shutdown_hook(manager.flush_payouts)

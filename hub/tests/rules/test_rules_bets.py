@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -13,6 +14,7 @@ from rules_support import StubBridge, StubStats, jsonl, make_hub
 
 from aigod.contracts.common import Role
 from aigod.contracts.errors import HubError, HubErrorCode
+from aigod.core.app import _run_shutdown_hooks
 from aigod.core.episode import Episode
 from aigod.gods.registry import DASHBOARD_TOKEN_ENV
 
@@ -396,6 +398,145 @@ async def test_accept_needs_a_mana_pool_and_enough_mana(hub) -> None:
 # --- settlement -----------------------------------------------------------------------------
 
 
+def pause_first_escrow(hub, monkeypatch, god_id, tool_name):
+    ledger = hub.container.get("mana_ledger")
+    manager = hub.container.get("bet_manager")
+    original_reserve = ledger.reserve
+    method = tool_name.removeprefix("bet_")
+    original_method = getattr(manager, method)
+    entered = asyncio.Event()
+    competing = asyncio.Event()
+    release = asyncio.Event()
+
+    async def reserve(god, amount, tool, ref_seq=None):
+        if god == god_id and tool == tool_name and amount > 0 and not entered.is_set():
+            entered.set()
+            await release.wait()
+        return await original_reserve(god, amount, tool, ref_seq)
+
+    async def signal_contender(identity, args):
+        if entered.is_set():
+            competing.set()
+        return await original_method(identity, args)
+
+    monkeypatch.setattr(ledger, "reserve", reserve)
+    monkeypatch.setattr(manager, method, signal_contender)
+    return entered, competing, release
+
+
+async def test_concurrent_proposals_share_the_open_bet_limit(hub, monkeypatch) -> None:
+    for _ in range(2):
+        await propose(hub)
+    entered, competing, release = pause_first_escrow(hub, monkeypatch, "ignis", "bet_propose")
+    first = asyncio.create_task(propose(hub))
+    await entered.wait()
+    second = asyncio.create_task(
+        fails(hub, "ignis", "bet_propose", propose_args(), code=HubErrorCode.RATE_LIMITED)
+    )
+    await competing.wait()
+    release.set()
+    result, _ = await asyncio.gather(first, second)
+    assert result == "bet_3"
+    assert (await listed(hub, state="proposed"))["total"] == 3
+    assert await balance(hub) == 85
+
+
+async def test_concurrent_accepts_escrow_only_the_winning_acceptors_stake(hub, monkeypatch) -> None:
+    bet_id = await propose(hub)
+    await hub.container.get("mana_ledger").grant("nix", 7, "grant")
+    entered, competing, release = pause_first_escrow(hub, monkeypatch, "mira", "bet_accept")
+    first = asyncio.create_task(accept(hub, bet_id, god="mira"))
+    await entered.wait()
+    second = asyncio.create_task(fails(hub, "nix", "bet_accept", {"bet_id": bet_id}))
+    await competing.wait()
+    release.set()
+    winner, _ = await asyncio.gather(first, second)
+    assert winner["acceptor"] == "mira"
+    assert await balance(hub, "mira") == 95
+    assert await balance(hub, "nix") == 10
+    assert [row["god_id"] for row in mana_rows(hub) if row["kind"] == "reserve"] == [
+        "ignis",
+        "mira",
+    ]
+    (placed,) = events_of(hub, "bet_placed")
+    assert placed["params"]["acceptor"] == "mira"
+
+
+def pause_stake_write(hub, monkeypatch):
+    ledger = hub.container.get("mana_ledger")
+    original = ledger._writer.append
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def append(entry):
+        if entry.kind == "reserve":
+            entered.set()
+            await release.wait()
+        await original(entry)
+
+    monkeypatch.setattr(ledger._writer, "append", append)
+    return entered, release
+
+
+@pytest.mark.parametrize("accept_first", [True, False])
+async def test_accept_racing_void_tick_never_activates_and_voids(
+    hub, fake_world, monkeypatch, accept_first
+) -> None:
+    bet_id = await propose(hub)
+    engine = hub.container.get("rules_engine")
+    entered, release = pause_stake_write(hub, monkeypatch)
+    acceptance = asyncio.create_task(accept(hub, bet_id))
+    await entered.wait()
+    if not accept_first:
+        fake_world.advance(20)  # The fresh bridge read sees year 21 during acceptance.
+    # An event can move the engine's year ahead of the bridge used by current_year().
+    tick = asyncio.create_task(engine.dispatch_year(21))
+    await asyncio.sleep(0)
+    release.set()
+    result, _ = await asyncio.gather(acceptance, tick, return_exceptions=True)
+    if accept_first:
+        assert result["state"] == "active"
+        assert view_of(hub, bet_id)["state"] == "active"
+        assert len(events_of(hub, "bet_placed")) == 1
+        assert settled_events(hub) == []
+        assert await balance(hub, "mira") == 95
+    else:
+        assert isinstance(result, HubError)
+        assert result.code == HubErrorCode.BAD_ARGS
+        assert "deadline" in result.message
+        assert view_of(hub, bet_id)["state"] == "void"
+        assert events_of(hub, "bet_placed") == []
+        assert [row["params"]["outcome"] for row in settled_events(hub)] == ["void"]
+        assert await balance(hub, "mira") == await balance(hub) == 100
+        assert [row["kind"] for row in mana_rows(hub, "mira")] == ["reserve", "refund"]
+
+
+@pytest.mark.parametrize("tool", ["bet_propose", "bet_accept"])
+async def test_cancellation_during_reserve_log_refunds_stake(hub, monkeypatch, tool) -> None:
+    accepting = tool == "bet_accept"
+    god = "mira" if accepting else "ignis"
+    bet_id = await propose(hub) if accepting else None
+    args = {"bet_id": bet_id} if accepting else propose_args()
+    entered, release = pause_stake_write(hub, monkeypatch)
+    task = asyncio.create_task(call(hub, god, tool, args))
+    await entered.wait()
+    assert await balance(hub, god) == 95
+    task.cancel()
+    await asyncio.sleep(0)
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert await balance(hub, god) == 100
+    assert hub.container.get("mana_ledger")._reservations == {}
+    assert [row["kind"] for row in mana_rows(hub, god)] == ["reserve", "refund"]
+    assert events_of(hub, "bet_placed") == []
+    if accepting:
+        assert view_of(hub, bet_id)["state"] == "proposed"
+    else:
+        assert (await listed(hub))["total"] == 0
+
+
 async def test_the_proposer_wins_on_another_gods_event(hub) -> None:
     bet_id = await propose(hub, stake=10)
     await accept(hub, bet_id, god="mira")
@@ -462,6 +603,9 @@ async def test_the_proposer_wins_on_stat_and_year_leaves(hub) -> None:
     await happen(hub)  # king_killed: the stat bet settles too
     outcomes = {row["params"]["bet_id"]: row["params"]["outcome"] for row in settled_events(hub)}
     assert outcomes == {stat_bet: "won", year_bet: "won"}
+    year_payout, event_payout = [row for row in mana_rows(hub) if row["kind"] == "bet_payout"]
+    assert year_payout["ref_seq"] is None
+    assert event_payout["ref_seq"] is not None
 
 
 async def test_events_below_the_acceptance_sequence_are_ignored(hub) -> None:
@@ -498,9 +642,13 @@ async def test_the_acceptor_wins_after_the_deadline(hub) -> None:
     assert view_of(hub, bet_id)["state"] == "lost"
 
 
-async def test_an_unaccepted_bet_voids_and_returns_the_stake(hub) -> None:
-    bet_id = await propose(hub, stake=10)
-    await hub.container.get("rules_engine").dispatch_year(21)
+@pytest.mark.parametrize("to_god", [None, "mira"])
+async def test_an_unaccepted_bet_voids_and_returns_the_stake(hub, to_god) -> None:
+    bet_id = await propose(hub, stake=10, to_god=to_god)
+    engine = hub.container.get("rules_engine")
+    await engine.dispatch_year(20)
+    assert view_of(hub, bet_id)["state"] == "proposed"
+    await engine.dispatch_year(21)
     assert await balance(hub) == 100  # the stake came back
     (settled,) = settled_events(hub)
     assert settled["params"] == {
@@ -531,6 +679,86 @@ async def test_the_settlement_is_saved_before_the_payout(hub, monkeypatch) -> No
     assert seen["stored"]["bet"]["state"] == "won"
     assert seen["stored"]["winner"] == "ignis"
     assert seen["grant"] == ("ignis", 10, "bet_payout", event.seq)
+
+
+@pytest.mark.parametrize("retry", ["year", "shutdown"])
+async def test_failed_save_defers_payout_until_retry(hub, monkeypatch, retry) -> None:
+    bet_id = await propose(hub)
+    await accept(hub, bet_id)
+    state = hub.container.get("rules_state")
+    engine = hub.container.get("rules_engine")
+
+    async def fail_save(episode):
+        raise OSError("disk unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(state, "asave", fail_save)
+        event = await happen(hub)
+        assert view_of(hub, bet_id)["state"] == "won"
+        assert stored(hub)["bets"]["items"][bet_id]["bet"]["state"] == "active"
+        assert await balance(hub) == 95
+        assert settled_events(hub) == []
+
+    if retry == "year":
+        await engine.dispatch_year(5)
+    else:
+        await _run_shutdown_hooks(hub.container)
+    assert stored(hub)["bets"]["items"][bet_id]["bet"]["state"] == "won"
+    assert await balance(hub) == 105
+    await engine.dispatch_year(6)
+    await _run_shutdown_hooks(hub.container)
+    assert await balance(hub) == 105
+    (payout,) = [row for row in mana_rows(hub) if row["kind"] == "bet_payout"]
+    assert payout["ref_seq"] == event.seq
+    (settled,) = settled_events(hub)
+    assert settled["params"]["bet_id"] == bet_id
+
+
+async def test_grant_failure_is_logged_and_later_settlements_continue(
+    hub, monkeypatch, caplog
+) -> None:
+    first = await propose(hub, stake=5)
+    second = await propose(hub, stake=6)
+    ledger = hub.container.get("mana_ledger")
+    original = ledger.grant
+
+    async def grant(god, amount, kind, ref_seq=None):
+        await original(god, amount, kind, ref_seq)
+        if amount == 5:
+            raise OSError("grant failed after crediting mana")
+
+    monkeypatch.setattr(ledger, "grant", grant)
+    engine = hub.container.get("rules_engine")
+    await engine.dispatch_year(21)
+    assert f"payout failed for bet {first}" in caplog.text
+    assert [row["params"]["bet_id"] for row in settled_events(hub)] == [first, second]
+    await engine.dispatch_year(22)
+    assert await balance(hub) == 100
+    assert len(settled_events(hub)) == 2
+
+
+async def test_a_proposal_during_void_scan_is_deferred_to_the_next_tick(hub, monkeypatch) -> None:
+    old_bet = await propose(hub)
+    manager = hub.container.get("bet_manager")
+    original = manager._settle
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def settle(record, outcome, ref_seq=None):
+        entered.set()
+        await release.wait()
+        await original(record, outcome, ref_seq)
+
+    monkeypatch.setattr(manager, "_settle", settle)
+    tick = asyncio.create_task(manager.on_year(21))
+    await entered.wait()
+    new_bet = await propose(hub)
+    release.set()
+    await tick
+    assert view_of(hub, old_bet)["state"] == "void"
+    assert view_of(hub, new_bet)["state"] == "proposed"
+    await manager.on_year(22)
+    assert view_of(hub, new_bet)["state"] == "void"
 
 
 async def test_a_predicate_error_leaves_the_bet_open_and_warns_once(hub, caplog) -> None:
@@ -597,6 +825,23 @@ async def test_open_bets_survive_a_restart_and_settle_once(
     assert await balance(restarted) == 110
     # New ids continue where the old hub stopped.
     assert await propose(restarted) == "bet_3"
+
+
+async def test_bet_settled_before_restart_is_never_paid_again(
+    hub, tmp_path, monkeypatch, bridge, config_dir
+) -> None:
+    bet_id = await propose(hub)
+    await accept(hub, bet_id)
+    await happen(hub)
+    assert await balance(hub) == 105
+
+    restarted = restart_hub(hub, tmp_path, monkeypatch, bridge, config_dir)
+    assert view_of(restarted, bet_id)["state"] == "won"
+    await happen(restarted)
+    await restarted.container.get("rules_engine").dispatch_year(21)
+    assert await balance(restarted) == 100  # The new ledger starts at the configured balance.
+    assert len([row for row in mana_rows(restarted) if row["kind"] == "bet_payout"]) == 1
+    assert len(settled_events(restarted)) == 1
 
 
 async def test_null_match_values_survive_a_restart(

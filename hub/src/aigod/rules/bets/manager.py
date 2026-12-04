@@ -13,10 +13,13 @@ pays the same bet twice. Payouts are `grant` lines with kind `bet_payout`.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from anyio.lowlevel import checkpoint_if_cancelled
 from pydantic import ValidationError
 
 from aigod.contracts.errors import HubError, HubErrorCode
@@ -25,6 +28,7 @@ from aigod.contracts.rules import Bet, BetState
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
 from aigod.gods.registry import GodIdentity
+from aigod.mcp_server.pipeline import _finish_shielded
 from aigod.rules.bets.models import (
     CLAIM_MAX_CHARS,
     DEADLINE_YEARS_AHEAD,
@@ -80,7 +84,10 @@ class BetManager:
         self._state = state
         self._episode = episode
         self._container = container
+        self._lock = asyncio.Lock()
         self._records: dict[str, BetRecord] = {}
+        # In memory only. Reloaded settlements have already claimed their payout.
+        self._pending_payouts: dict[str, int | None] = {}
         self._predicate_errors: set[tuple[str, HubErrorCode]] = set()
         self._next_id = 1
         self._load()
@@ -131,11 +138,13 @@ class BetManager:
         self._state.set(RULE_KEY, self._dump())
         await self._state.asave(self._episode)
 
-    async def _save_quietly(self) -> None:
+    async def _save_quietly(self) -> bool:
         try:
             await self._save()
         except Exception:
             logger.exception("rules.json could not be saved")
+            return False
+        return True
 
     # --- tools --------------------------------------------------------------------------
 
@@ -157,81 +166,121 @@ class BetManager:
             self._check_to_god(args.to_god, identity)
         if await self._engine.evaluator.evaluate(args.condition, event=None, year=year):
             raise _bad("condition is already true")
-        if self._open_count(identity.god_id) >= MAX_OPEN_PER_GOD:
-            raise HubError(
-                HubErrorCode.RATE_LIMITED,
-                f"at most {MAX_OPEN_PER_GOD} open bets per god",
+        async with self._lock:
+            if self._open_count(identity.god_id) >= MAX_OPEN_PER_GOD:
+                raise HubError(
+                    HubErrorCode.RATE_LIMITED,
+                    f"at most {MAX_OPEN_PER_GOD} open bets per god",
+                )
+            bet_id = f"bet_{self._next_id}"
+            record = BetRecord(
+                bet=Bet(
+                    bet_id=bet_id,
+                    proposer=identity.god_id,
+                    acceptor=None,
+                    claim_text=claim_text,
+                    condition=args.condition,
+                    deadline_year=args.deadline_year,
+                    stake=args.stake,
+                    state=BetState.proposed,
+                ),
+                to_god=args.to_god,
+                created_year=year,
             )
-        ledger = self._container.get("mana_ledger")
-        reservation = await ledger.reserve(identity.god_id, args.stake, PROPOSE_TOOL)
-        await ledger.commit(reservation)
-        # The stake is spent. The bet is recorded even when the save fails: it lives
-        # in memory and the shutdown hook writes it out with the rest of the state.
-        bet_id = f"bet_{self._next_id}"
-        self._next_id += 1
-        record = BetRecord(
-            bet=Bet(
-                bet_id=bet_id,
-                proposer=identity.god_id,
-                acceptor=None,
-                claim_text=claim_text,
-                condition=args.condition,
-                deadline_year=args.deadline_year,
-                stake=args.stake,
-                state=BetState.proposed,
-            ),
-            to_god=args.to_god,
-            created_year=year,
-        )
-        self._records[bet_id] = record
-        try:
-            await self._save()
-        except Exception:
-            logger.exception("rules.json could not be saved; bet %s stays in memory", bet_id)
+
+            def insert() -> None:
+                self._records[bet_id] = record
+                self._next_id += 1
+
+            cancelled = await self._escrow(identity.god_id, args.stake, PROPOSE_TOOL, insert)
+        if cancelled is not None:
+            raise cancelled
+        await checkpoint_if_cancelled()
         return record
 
     async def accept(self, identity: GodIdentity, args: BetAcceptArgs) -> BetRecord:
         """Escrow the matching stake and activate a proposed bet."""
-        record = self._records.get(args.bet_id)
-        if record is None:
-            raise HubError(HubErrorCode.NOT_FOUND, f"bet {args.bet_id} not found")
-        bet = record.bet
-        if bet.state != BetState.proposed:
-            raise _bad(f"bet {bet.bet_id} is {bet.state.value}, not proposed")
-        if bet.proposer == identity.god_id:
-            raise _bad("the proposer cannot accept its own bet")
-        if record.to_god is not None and record.to_god != identity.god_id:
-            raise _bad(f"the bet is offered to {record.to_god}")
-        year = await self._engine.current_year()
-        if year > bet.deadline_year:
-            raise _bad(f"the deadline year {bet.deadline_year} has passed")
-        self._require_pool(identity)
-        ledger = self._container.get("mana_ledger")
-        reservation = await ledger.reserve(identity.god_id, bet.stake, ACCEPT_TOOL)
-        await ledger.commit(reservation)
-        bet.acceptor = identity.god_id
-        bet.state = BetState.active
-        # The bus assigns seq before dispatch. Skip events already queued at acceptance.
-        bus_seq = getattr(self._container.get("event_bus"), "_seq", None)
-        record.accepted_seq = bus_seq if isinstance(bus_seq, int) else None
-        try:
-            await self._save()
-        except Exception:
-            logger.exception("rules.json could not be saved; bet %s stays in memory", bet.bet_id)
-        await self._engine.publish(
-            HubEventType.bet_placed.value,
-            text=f"{identity.god_id} accepted {bet.proposer}'s bet: {bet.claim_text}",
-            params={
-                "bet_id": bet.bet_id,
-                "proposer": bet.proposer,
-                "acceptor": bet.acceptor,
-                "stake": bet.stake,
-                "deadline_year": bet.deadline_year,
-                "claim_text": bet.claim_text,
-            },
-            caused_by=identity.god_id,
+        async with self._lock:
+            record = self._records.get(args.bet_id)
+            if record is None:
+                raise HubError(HubErrorCode.NOT_FOUND, f"bet {args.bet_id} not found")
+            bet = record.bet
+            if bet.proposer == identity.god_id:
+                raise _bad("the proposer cannot accept its own bet")
+            if record.to_god is not None and record.to_god != identity.god_id:
+                raise _bad(f"the bet is offered to {record.to_god}")
+
+            async def check_open() -> None:
+                if bet.state != BetState.proposed:
+                    raise _bad(f"bet {bet.bet_id} is {bet.state.value}, not proposed")
+                year = await self._engine.current_year()
+                if year > bet.deadline_year:
+                    raise _bad(f"the deadline year {bet.deadline_year} has passed")
+
+            def activate() -> None:
+                bet.acceptor = identity.god_id
+                bet.state = BetState.active
+                # Skip events already queued at acceptance.
+                bus_seq = getattr(bus, "_seq", None)
+                record.accepted_seq = bus_seq if isinstance(bus_seq, int) else None
+
+            await check_open()
+            self._require_pool(identity)
+            bus = self._container.get("event_bus")
+            cancelled = await self._escrow(
+                identity.god_id, bet.stake, ACCEPT_TOOL, activate, recheck=check_open
+            )
+        _, publish_cancelled = await _finish_shielded(
+            self._engine.publish(
+                HubEventType.bet_placed.value,
+                text=f"{identity.god_id} accepted {bet.proposer}'s bet: {bet.claim_text}",
+                params={
+                    "bet_id": bet.bet_id,
+                    "proposer": bet.proposer,
+                    "acceptor": bet.acceptor,
+                    "stake": bet.stake,
+                    "deadline_year": bet.deadline_year,
+                    "claim_text": bet.claim_text,
+                },
+                caused_by=identity.god_id,
+            )
         )
+        if cancellation := cancelled or publish_cancelled:
+            raise cancellation
+        await checkpoint_if_cancelled()
         return record
+
+    async def _escrow(
+        self,
+        god_id: str,
+        stake: int,
+        tool: str,
+        apply: Callable[[], None],
+        *,
+        recheck: Callable[[], Awaitable[None]] | None = None,
+    ) -> asyncio.CancelledError | None:
+        """Hold a stake until the caller is ready to commit it and record the bet."""
+        ledger = self._container.get("mana_ledger")
+        # Reserve can debit before its log write. Get the id even if the call is cancelled.
+        reservation, cancelled = await _finish_shielded(ledger.reserve(god_id, stake, tool))
+
+        async def commit() -> None:
+            await ledger.commit(reservation)
+            apply()
+            await self._save_quietly()
+
+        try:
+            if cancelled is not None:
+                raise cancelled
+            if recheck is not None:
+                await recheck()
+            await checkpoint_if_cancelled()
+            # Once commit starts, apply the matching record even on cancellation.
+            _, cancelled = await _finish_shielded(commit())
+        except (Exception, asyncio.CancelledError):
+            await _finish_shielded(ledger.refund(reservation))
+            raise
+        return cancelled
 
     def page(
         self, *, state: BetState | None, limit: int, offset: int
@@ -278,13 +327,17 @@ class BetManager:
         An event caused by the proposer never settles its own bet, and neither
         does an event at or below the seq the bet was accepted at.
         """
+        matched = False
         for record in self._active():
             if event.caused_by == record.bet.proposer:
                 continue
             if record.accepted_seq is not None and event.seq <= record.accepted_seq:
                 continue
             if await self._matches(record, event):
+                matched = True
                 await self._settle(record, "won", ref_seq=event.seq)
+        if matched:
+            await self.flush_payouts()
 
     async def on_year(self, year: int) -> None:
         """Settle active bets whose condition holds, then the ones past their deadline."""
@@ -293,11 +346,12 @@ class BetManager:
                 await self._settle(record, "won")
             elif year > record.bet.deadline_year:
                 await self._settle(record, "lost")
-        for record in self._records.values():
+        for record in list(self._records.values()):
             if record.bet.state != BetState.proposed:
                 continue
             if year > record.bet.deadline_year:
                 await self._settle(record, "void")
+        await self.flush_payouts()
 
     def _active(self) -> list[BetRecord]:
         return [r for r in self._records.values() if r.bet.state == BetState.active]
@@ -315,20 +369,45 @@ class BetManager:
             return False
 
     async def _settle(self, record: BetRecord, outcome: str, ref_seq: int | None = None) -> None:
-        """End a bet exactly once: save the new state, then pay, then tell the bus."""
+        """Decide the outcome once and queue its payout for the next successful save."""
+        async with self._lock:
+            bet = record.bet
+            expected = BetState.proposed if outcome == "void" else BetState.active
+            if bet.state != expected:
+                return
+            if outcome == "void":
+                record.payout = bet.stake
+            else:
+                record.winner = bet.proposer if outcome == "won" else bet.acceptor
+                record.payout = 2 * bet.stake
+            bet.state = _STATE_OF_OUTCOME[outcome]
+            self._pending_payouts[bet.bet_id] = ref_seq
+
+    async def flush_payouts(self) -> None:
+        """Save and pay decided bets, including any left unpaid by a failed save."""
+        _, cancelled = await _finish_shielded(self._flush_payouts())
+        if cancelled is not None:
+            raise cancelled
+
+    async def _flush_payouts(self) -> None:
+        async with self._lock:
+            if not self._pending_payouts or not await self._save_quietly():
+                return
+            payouts = self._pending_payouts
+            self._pending_payouts = {}
+        for bet_id, ref_seq in payouts.items():
+            await self._pay(self._records[bet_id], ref_seq)
+
+    async def _pay(self, record: BetRecord, ref_seq: int | None) -> None:
         bet = record.bet
-        if outcome in ("won", "lost"):
-            record.winner = bet.proposer if outcome == "won" else bet.acceptor
-            record.payout = 2 * bet.stake
-        else:
-            record.winner = None
-            record.payout = bet.stake
-        bet.state = _STATE_OF_OUTCOME[outcome]
-        # Claimed and saved before the grant: a hub that dies here never pays twice.
-        await self._save_quietly()
+        outcome = bet.state.value
         payee = bet.proposer if outcome == "void" else record.winner
         ledger = self._container.get("mana_ledger")
-        await ledger.grant(payee, record.payout, PAYOUT_KIND, ref_seq)
+        try:
+            await ledger.grant(payee, record.payout, PAYOUT_KIND, ref_seq)
+        except Exception:
+            # A grant may have already credited the balance before raising.
+            logger.exception("payout failed for bet %s", bet.bet_id)
         await self._engine.publish(
             HubEventType.bet_settled.value,
             text=_settle_text(record, outcome),
