@@ -100,7 +100,8 @@ async def test_build_app_health_and_ports(tmp_path: Path, monkeypatch: pytest.Mo
         assert isinstance(bridge, BridgePort)
         assert "h01-fixture-token-9f3a" not in repr(bridge)
         assert isinstance(app.container.get("clock"), Clock)
-        assert app.container.get("http_routes") == []
+        # h01 creates the list. Later services (the overlay server) append routes.
+        assert isinstance(app.container.get("http_routes"), list)
         episode = app.container.get("episode")
         assert episode.record.episode_id.endswith("-demo")
         assert episode.path.parent == tmp_path / "episodes"
