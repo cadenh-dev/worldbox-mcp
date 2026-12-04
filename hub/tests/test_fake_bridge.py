@@ -1033,11 +1033,12 @@ async def test_save_and_load_world_round_trip(app: Starlette, fake_world: FakeWo
     assert status == 200
     assert loaded["result"] == {
         "scheduled": True,
-        "bytes": len("save1"),
+        "bytes": fake_world.save_bytes["save1"],
         "source": "path",
         "path": "save1",
         "note": "Load runs asynchronously. Poll get_world_state until tick advances.",
     }
+    assert loaded["result"]["bytes"] > 0
     assert fake_world.paused is False
 
 
@@ -1076,6 +1077,26 @@ async def test_reads_do_not_advance_the_tick(app: Starlette, fake_world: FakeWor
     assert fake_world.tick == before + 1
 
 
+async def test_load_reports_the_size_of_the_save_it_read(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """Upstream reports `data.Length`: the save file's size, both load branches."""
+    await post(app, "save_world", {"folder": "sized"})
+    recorded = fake_world.save_bytes["sized"]
+    assert recorded > 0
+
+    _, by_path = await post(app, "load_world", {"path": "/saves/sized"})
+    assert by_path["result"]["bytes"] == recorded
+
+    payload = base64.b64encode(b"sized").decode("ascii")
+    _, by_bytes = await post(app, "load_world", {"bytes_b64": payload})
+    assert by_bytes["result"]["bytes"] == recorded
+    # A different snapshot has a different size, so the number is not a constant.
+    await post(app, "generate_world", {})
+    await post(app, "save_world", {"folder": "sized"})
+    assert fake_world.save_bytes["sized"] != recorded
+
+
 async def test_load_unknown_save_uses_the_not_found_convention(app: Starlette) -> None:
     """CONTRACTS.md 1: a missing object is BAD_ARGS with `<kind> <id> not found`."""
     status, body = await post(app, "load_world", {"path": "save9"})
@@ -1091,7 +1112,7 @@ async def test_load_world_from_bytes_b64(app: Starlette, fake_world: FakeWorld) 
     status, body = await post(app, "load_world", {"bytes_b64": payload})
     assert status == 200
     assert body["result"]["source"] == "bytes_b64"
-    assert body["result"]["bytes"] == len(payload)
+    assert body["result"]["bytes"] == fake_world.save_bytes["save2"]
     assert body["result"]["scheduled"] is True
     # `readFrom` stays null on the bytes branch, so the key is absent on the wire.
     assert "path" not in body["result"]

@@ -16,16 +16,18 @@ history:
 - `load_world` — `Commands/Control/LoadWorldCommand.cs`. Returns
   `{scheduled, bytes, source, path, note}`; `source` is `"path"` or
   `"bytes_b64"`, and `path` is the resolved save name for the path branch and
-  `null` for the bytes branch. A save that is not there is
-  `BAD_ARGS` with `"<kind> <id> not found"` (CONTRACTS.md 1). The load itself is
-  asynchronous: with `world.load_latency_calls > 0` it stays pending for that
-  many state reads (see `FakeWorld.settle_pending_load`).
+  `null` (so absent from the wire) for the bytes branch. `bytes` is the size of
+  the save file that was read, the same value `save_world` wrote. A save that is
+  not there is `BAD_ARGS` with `"<kind> <id> not found"` (CONTRACTS.md 1). The
+  load itself is asynchronous: with `world.load_latency_calls > 0` it stays
+  pending for that many `get_world_state` / `get_ui_state` reads (see
+  `FakeWorld.settle_pending_load`).
 - `dismiss_window` — `Commands/Control/DismissWindowCommand.cs`. Returns
   `{dismissed, window}`, works with no world.
 
-The fake's save file is a name in `world.saves`; `bytes_b64` is the base64 of
-that name. Real save bytes are a zipped map, so a test that round-trips a save
-only needs the name.
+The fake's save file is a name in `world.saves` plus its rendered size in
+`world.save_bytes`; `bytes_b64` is the base64 of that name. Real save bytes are
+a zipped map, so a test that round-trips a save only needs the name.
 
 Deliberately stricter than live: unknown argument names are rejected.
 """
@@ -135,23 +137,26 @@ def load_world(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     # `bytes_b64` wins when both are supplied.
     if payload is not None:
         try:
-            name = base64.b64decode(payload, validate=True).decode("utf-8")
-        except (binascii.Error, ValueError, UnicodeDecodeError) as error:
+            decoded = base64.b64decode(payload, validate=True)
+        except (binascii.Error, ValueError) as error:
             raise FakeBridgeError("BAD_ARGS", f"bytes_b64 invalid: {error}") from error
-        size = len(payload)
+        try:
+            name = decoded.decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise FakeBridgeError("BAD_ARGS", f"bytes_b64 invalid: {error}") from error
         source = "bytes_b64"
         reported_path = None
         world.ext.setdefault(EXT_KEY, {})["bytes"] = payload
     else:
         assert path is not None
         name = _save_name(path)
-        size = len(name)
         source = "path"
         reported_path = name
 
     if name not in world.saves:
         # `path` stands in for a save file that does not exist on disk.
         raise not_found("save", name)
+    size = world.save_bytes.get(name, 0)
     world.load(name)
     return {
         "scheduled": True,

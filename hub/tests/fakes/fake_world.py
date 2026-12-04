@@ -281,6 +281,8 @@ class FakeWorld:
     event_ring: list[RawEvent] = field(default_factory=list)
     power_log: list[dict[str, Any]] = field(default_factory=list)
     saves: dict[str, Any] = field(default_factory=dict)
+    # Byte size of each fake save file, as `save_world` would have written it.
+    save_bytes: dict[str, int] = field(default_factory=dict)
     ext: dict[str, Any] = field(default_factory=dict)
     # `ext` keys whose value models saved world data. Saves carry them, loads
     # put them back; every other key is bridge-side and survives a load.
@@ -524,8 +526,10 @@ class FakeWorld:
         self.ext = {**restored, **kept}
 
     def save(self, name: str) -> None:
-        """Store a snapshot under a save name."""
-        self.saves[name] = self.snapshot()
+        """Store a snapshot under a save name, with the byte size of its file."""
+        state = self.snapshot()
+        self.saves[name] = state
+        self.save_bytes[name] = len(render_save(state))
 
     def load(self, name: str) -> None:
         """Restore the snapshot stored under a save name and announce the new world."""
@@ -615,3 +619,26 @@ class FakeWorld:
 def find_asset(catalog: list[dict[str, Any]], asset_id: str) -> dict[str, Any] | None:
     """Return the catalog entry with this id, or None."""
     return next((entry for entry in catalog if entry.get("id") == asset_id), None)
+
+
+def render_save(state: Mapping[str, Any]) -> str:
+    """Render a snapshot as the fake's save file text.
+
+    A real save is a zipped map; the fake's is canonical JSON, so the same
+    snapshot is always the same number of bytes and `load_world` can report a
+    `bytes` value that matches the save that wrote it.
+    """
+    import json
+
+    return json.dumps(_jsonable(state), sort_keys=True, separators=(",", ":"))
+
+
+def _jsonable(value: Any) -> Any:
+    """Snapshots hold dataclasses; the save file holds JSON."""
+    if isinstance(value, dict):
+        return {str(key): _jsonable(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_jsonable(item) for item in value]
+    if hasattr(value, "__dict__"):
+        return {key: _jsonable(item) for key, item in vars(value).items()}
+    return value
