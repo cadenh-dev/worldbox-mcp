@@ -329,6 +329,20 @@ async def test_the_wheel_realigns_when_the_world_next_age_changed(
     assert wheel(fake_world)[(slot + 1) % AGE_SLOTS] == "age_wonders"
 
 
+async def test_the_wheel_realigns_to_the_empty_age_placeholder(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """An empty next slot reports `age_unknown`; the wheel must say the same."""
+    await call(app, "aigod_age_get")
+    slot = fake_world.ext[STATE_KEY]["slot"]
+    fake_world.next_age_id = "age_unknown"
+
+    _, body = await call(app, "aigod_age_get")
+
+    assert wheel(fake_world)[(slot + 1) % AGE_SLOTS] == "age_unknown"
+    assert AgeStatus.model_validate(body["result"]).next_id == "age_unknown"
+
+
 async def test_age_set_rejects_unknown_age_with_suggestions(
     app: Starlette,
 ) -> None:

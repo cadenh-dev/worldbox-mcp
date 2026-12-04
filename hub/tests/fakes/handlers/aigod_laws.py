@@ -76,7 +76,7 @@ def _state(world: FakeWorld) -> dict[str, Any]:
         slots = state["slots"]
 
     next_slot = (_current_slot(state, world) + 1) % len(slots)
-    if world.next_age_id in _age_ids(world) and slots[next_slot] != world.next_age_id:
+    if isinstance(world.next_age_id, str) and slots[next_slot] != world.next_age_id:
         # The world reports a next age the wheel does not hold: follow the world.
         slots[next_slot] = world.next_age_id
     return state
