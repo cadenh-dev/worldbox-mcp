@@ -38,7 +38,7 @@ Last update: 2026-12-04 (afternoon). Merged today: x02, h01, h12 part 1, p01, f0
 | h05-tools-act | 3 | todo | Cursor Grok 4.7 (high) | h03-mcp-server, f03-fake-bridge | – | – |  |
 | h06-mana | 3 | running | Mistral Vibe DeepSeek V4.1 Flash (max; was Cursor Grok) | h03-mcp-server | wp/h06-mana | – | Launched from ai-god-plan |
 | h07-time-control | 2 | review | Mistral Vibe Mistral Large 4 (high; routed up from tier F: it needs a config contract) | h03-mcp-server | wp/h07-time-control (6861b9f) | – | Built (36 timectl tests, 1184 py). TimectlConfig added (CONTRACTS 9.1, 27a30be); accepted extra paths: generated fixtures, test_server tool sets. Kiro PASS (its conftest.py basename flag overridden: conftest files are exempt, rule clarified in E2). Sonnet Gate 2 running (Claude Caden) |
-| h08-event-bus | 3 | review | Mistral Vibe DeepSeek V4.1 Flash (max; was Cursor Grok) | h01-hub-skeleton, f03-fake-bridge | wp/h08-event-bus-r3 | – | Fix round 1 restarted on Mistral DeepSeek from da53556 (reads the Cursor drafts). Decisions in CONTRACTS 3.2 and DECISIONS O-09 |
+| h08-event-bus | 3 | review | Mistral Vibe DeepSeek V4.1 Flash (max; was Cursor Grok) | h01-hub-skeleton, f03-fake-bridge | wp/h08-event-bus-r3 | – | Fix round 1 restarted on Mistral DeepSeek from da53556 (reads the Cursor drafts). Decisions in CONTRACTS 3.2 and DECISIONS O-09; scope widened: ImportanceConfig.power_categories in contracts/config.py + schemas |
 | h09-subscriptions | 3 | todo | Cursor DeepSeek Flash (max) | h08-event-bus, h03-mcp-server | – | – |  |
 | h10-decision-log | 2 | review | Mistral Vibe GLM 5.3 (high, low-context) | h03-mcp-server | wp/h10-decision-log (b5e1a4a) | – | Built (13 tests) plus the pipeline fix: god_action always published by the pipeline (pipeline.py line 133; six pipeline tests updated, one added). make check green (1161 py). Kiro PASS (64 decisions+pipeline tests stable). Sonnet Gate 2 running (Claude Caden). Low: the no-publish test is a source scan; PRIORITY value untested |
 | h11-snapshots | 3 | todo | Cursor Grok 4.7 (high) | h05-tools-act, h08-event-bus | – | – |  |
@@ -49,7 +49,7 @@ Last update: 2026-12-04 (afternoon). Merged today: x02, h01, h12 part 1, p01, f0
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| g10-camera-director | 4 | running | Codex sol (high) | f04-bridge-core | wp/g10-camera-director-s | – | Codex stopped at its usage limit after the Core math (948d30f); the Sonnet overflow on Claude Zach also hit its limit mid-build. Resumed in its Claude Zach thread at 10:40. C#: needs live check |
+| g10-camera-director | 4 | review | Codex sol (high) | f04-bridge-core | wp/g10-camera-director-s (dbe997c) | – | Built (Codex Core math, finished by the Sonnet overflow): 66 fake tests, 119 C#; parent make check PASS. Decision in CONTRACTS 2.9 (2bafa41): tile coordinates, off-map OUT_OF_BOUNDS (it returns BAD_ARGS today: Gate 2 fix). Kiro running. C#: needs live check |
 | g11-ui-layers | 3 | accepted-build | Codex astra (high) | f04-bridge-core | wp/g11-ui-layers-r2 (1ce7018) | – | Merged and deployed. Follow-ups in the earlier note. At the next GAME_API touch: §11 table. C#: needs live check |
 | g12-markers | 4 | running | Codex sol (high) | f04-bridge-core | wp/g12-markers-s | – | Codex stopped at its usage limit; the Sonnet overflow on Claude Zach also hit its limit mid-build. Resumed in its Claude Zach thread at 10:40. C#: needs live check |
 | h13-highlights | 3 | todo | Cursor Grok 4.7 (high) | h08-event-bus, h12-stats-reader | – | – |  |
