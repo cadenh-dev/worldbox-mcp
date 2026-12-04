@@ -30,7 +30,7 @@ A handler raises `FakeBridgeError(code, message)` for errors.
 |---|---|
 | Phase | 0 |
 | Role · depth | implementation · 2 |
-| Target | DeepSeek (variant=high) |
+| Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=high) |
 | Depends on | – |
 | Read | AGENTS.md, ARCHITECTURE.md §3 and §7, CONTRACTS.md §9 |
 
@@ -86,7 +86,7 @@ A handler raises `FakeBridgeError(code, message)` for errors.
 |---|---|
 | Phase | 0 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | f01-scaffold |
 | Read | CONTRACTS.md (all), DECISIONS D-15 |
 
@@ -118,7 +118,7 @@ A handler raises `FakeBridgeError(code, message)` for errors.
 |---|---|
 | Phase | 0 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=max) |
 | Depends on | f02-contracts |
 | Read | CONTRACTS.md §1, §2.1, §7; `docs/upstream/worldbox-mcp/protocol.md`, `command-reference.md`, `examples/ScreenshotCommand.cs.txt` |
 
@@ -153,7 +153,7 @@ A handler raises `FakeBridgeError(code, message)` for errors.
 |---|---|
 | Phase | 0 |
 | Role · depth | implementation · 4 |
-| Target | Codex gpt-6.2-sol (reasoningEffort=high) |
+| Target | Codex · gpt-6.2-sol (reasoningEffort=high) |
 | Depends on | f01-scaffold |
 | Read | DECISIONS D-01, D-03, D-14; GAME_API.md §1, §2; CONTRACTS.md §2 intro and §2.1; `docs/upstream/worldbox-mcp/examples/*` |
 

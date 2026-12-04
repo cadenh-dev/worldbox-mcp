@@ -2,7 +2,7 @@
 
 AI agents play gods inside WorldBox. Several gods share one world, pay mana for their powers, talk with voices and portraits, and every episode is recorded and turned into video.
 
-This folder is the complete plan. It holds no code. Work is cut into **75 work packages (WPs)**. Each WP has a fixed write scope, a spec, acceptance tests and a target model, so agents (DeepSeek V4.1 Flash for most WPs, Codex for the hardest) can build them in parallel without merge conflicts.
+This folder is the complete plan. It holds no code. Work is cut into **75 work packages (WPs)**. Each WP has a fixed write scope, a spec, acceptance tests and a target model, so a fleet of agents (Codex for the hardest, Cursor Grok 4.7 and DeepSeek V4.1 Flash for most backend work, Antigravity Hydrogen for overlay, voice and narrative, GLM 5.3 for small modules) can build them in parallel without merge conflicts. Kiro (Haiku 5.5) and Claude Sonnet 5.5 review every WP; HANDOFF.md has the routing matrix.
 
 ## Read in this order
 
@@ -15,7 +15,7 @@ This folder is the complete plan. It holds no code. Work is cut into **75 work p
 | 5 | [`GAME_API.md`](GAME_API.md) | WorldBox classes and methods for C# WPs, with the decompile recipe | C# agents |
 | 6 | [`tasks/`](tasks/) | The WPs, grouped by epic | the agent doing that WP |
 | 7 | [`ROADMAP.md`](ROADMAP.md) | Phases 0–5, milestones M0–M5, dependency tables, waves | orchestrator |
-| 8 | [`HANDOFF.md`](HANDOFF.md) | Routing, the brief template, the 3 acceptance gates | orchestrator |
+| 8 | [`HANDOFF.md`](HANDOFF.md) | Fleet routing matrix, the brief template, the review pipeline (Kiro → Sonnet → Opus) | orchestrator |
 | 9 | [`STATUS.md`](STATUS.md) | Live state of every WP | orchestrator, user |
 | 10 | [`LIVE_TESTS.md`](LIVE_TESTS.md) | Checks a human runs with the real game | user |
 
@@ -39,8 +39,8 @@ Phases 0–2 are fully specified and ready to delegate in order. Phase 3+ WPs ar
 ## How to run the plan
 
 1. **Answer what you can in DECISIONS.md "Open".** Nothing there blocks Waves 1–7.
-2. **Commit the plan to `main`.** Delegated agents work in git worktrees, which only see committed files.
-3. **Launch Wave 1** (f01-scaffold) from [`plan.wave1.json`](plan.wave1.json). It is validated against the orchestrator schema. Before launch, the orchestrator re-reads live targets and runs the off-peak gate for DeepSeek.
+2. **Commit the plan to `ai-god-plan`** (the integration branch, HANDOFF.md §7). Delegated agents work in git worktrees, which only see committed files.
+3. **Launch Wave 1** (f01-scaffold) from [`plan.wave1.json`](plan.wave1.json). It is validated against the orchestrator schema. Before launch, the orchestrator re-reads live targets and runs the off-peak gate (the Wave 1 target is Cursor DeepSeek V4.1 Flash).
 4. **Accept each WP through the gates** in HANDOFF.md §4, merge it, and update STATUS.md. Then write `plan.wave<N>.json` for the next wave from ROADMAP.md "Waves".
 5. **Run the live checks** in LIVE_TESTS.md when C# WPs land. f05 (does upstream worldbox-mcp work on game 0.50.0?) can run any time and should run before Wave 3.
 

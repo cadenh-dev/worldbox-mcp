@@ -4,113 +4,113 @@ Owned by the orchestrating agent. Delegated agents never edit this file. Update 
 
 States: `todo` (dependencies not accepted) · `ready` (can launch) · `needs-refine` (run a design unit first, HANDOFF.md §6) · `running` · `review` · `accepted-build` (C#: built and tested without the game) · `accepted-live` (C#: live checks passed) · `accepted` (Python/web) · `blocked`.
 
-Last update: 2026-12-03. Nothing is launched yet. The plan is committed on branch `ai-god-plan` (pushed to github.com/cadenh-dev/worldbox-mcp), not yet on `main`.
+Last update: 2026-12-03. Nothing is launched yet. Targets follow the fleet routing matrix in HANDOFF.md §2. The plan is committed on branch `ai-god-plan` (pushed to github.com/cadenh-dev/worldbox-mcp), not yet on `main`.
 
 ## Phase 0
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| f01-scaffold | 2 | ready | DeepSeek (high) | – | – | – | Wave 1; plan in plan.wave1.json |
-| f02-contracts | 3 | todo | DeepSeek (max) | f01-scaffold | – | – |  |
-| f03-fake-bridge | 3 | todo | DeepSeek (max) | f02-contracts | – | – |  |
-| f04-bridge-core | 4 | todo | Codex gpt-6.2-sol (high) | f01-scaffold | – | – | C#: needs live check |
-| f05-live-baseline | 1 | ready | human | – | – | – | human; LIVE_TESTS.md |
-| h01-hub-skeleton | 3 | todo | DeepSeek (max) | f02-contracts | – | – |  |
+| f01-scaffold | 2 | ready | Cursor DeepSeek Flash (high) | – | – | – | Wave 1; plan in plan.wave1.json |
+| f02-contracts | 3 | todo | Cursor Grok 4.7 (high) | f01-scaffold | – | – |  |
+| f03-fake-bridge | 3 | todo | Cursor DeepSeek Flash (max) | f02-contracts | – | – |  |
+| f04-bridge-core | 4 | todo | Codex sol (high) | f01-scaffold | – | – | C#: needs live check |
+| f05-live-baseline | 1 | ready | Human | – | – | – | human; LIVE_TESTS.md |
+| h01-hub-skeleton | 3 | todo | Cursor Grok 4.7 (high) | f02-contracts | – | – |  |
 
 ## Phase 1
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| g01-chronicle | 3 | todo | DeepSeek (max) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
-| g02-actor-editor | 3 | todo | DeepSeek (max) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
-| g05-laws-ages | 2 | todo | DeepSeek (high) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
-| g06-diplomacy | 3 | todo | DeepSeek (max) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
-| g13-map-grid | 3 | todo | DeepSeek (max) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
-| h02-god-registry | 3 | todo | DeepSeek (max) | h01-hub-skeleton | – | – |  |
-| h03-mcp-server | 4 | todo | Codex gpt-6.2-sol (high) | h02-god-registry | – | – |  |
-| h04-tools-observe | 3 | todo | DeepSeek (max) | h03-mcp-server, f03-fake-bridge | – | – |  |
-| h05-tools-act | 3 | todo | DeepSeek (max) | h03-mcp-server, f03-fake-bridge | – | – |  |
-| h06-mana | 3 | todo | DeepSeek (max) | h03-mcp-server | – | – |  |
-| h07-time-control | 2 | todo | DeepSeek (high) | h03-mcp-server | – | – |  |
-| h08-event-bus | 3 | todo | DeepSeek (max) | h01-hub-skeleton, f03-fake-bridge | – | – |  |
-| h09-subscriptions | 3 | todo | DeepSeek (max) | h08-event-bus, h03-mcp-server | – | – |  |
-| h10-decision-log | 2 | todo | DeepSeek (high) | h03-mcp-server | – | – |  |
-| h11-snapshots | 3 | todo | DeepSeek (max) | h05-tools-act, h08-event-bus | – | – |  |
-| h12-stats-reader | 3 | todo | DeepSeek (max) | h01-hub-skeleton | – | – |  |
-| h15-persona-prompts | 2 | todo | DeepSeek (high) | h04-tools-observe, h05-tools-act | – | – |  |
+| g01-chronicle | 3 | todo | Codex astra (high) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
+| g02-actor-editor | 3 | todo | Cursor DeepSeek Flash (max) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
+| g05-laws-ages | 2 | todo | Cursor DeepSeek Flash (high) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
+| g06-diplomacy | 3 | todo | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
+| g13-map-grid | 3 | todo | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
+| h02-god-registry | 3 | todo | Cursor Grok 4.7 (high) | h01-hub-skeleton | – | – |  |
+| h03-mcp-server | 4 | todo | Codex sol (high) | h02-god-registry | – | – |  |
+| h04-tools-observe | 3 | todo | Cursor DeepSeek Flash (max) | h03-mcp-server, f03-fake-bridge | – | – |  |
+| h05-tools-act | 3 | todo | Cursor Grok 4.7 (high) | h03-mcp-server, f03-fake-bridge | – | – |  |
+| h06-mana | 3 | todo | Cursor Grok 4.7 (high) | h03-mcp-server | – | – |  |
+| h07-time-control | 2 | todo | OpenCode DeepSeek Free (high, low-context) | h03-mcp-server | – | – |  |
+| h08-event-bus | 3 | todo | Cursor Grok 4.7 (high) | h01-hub-skeleton, f03-fake-bridge | – | – |  |
+| h09-subscriptions | 3 | todo | Cursor DeepSeek Flash (max) | h08-event-bus, h03-mcp-server | – | – |  |
+| h10-decision-log | 2 | todo | Cursor GLM 5.3 Flash (high, low-context) | h03-mcp-server | – | – |  |
+| h11-snapshots | 3 | todo | Cursor Grok 4.7 (high) | h05-tools-act, h08-event-bus | – | – |  |
+| h12-stats-reader | 3 | todo | Cursor GLM 5.3 (max) | h01-hub-skeleton | – | – |  |
+| h15-persona-prompts | 2 | todo | Antigravity Hydrogen (medium) | h04-tools-observe, h05-tools-act | – | – |  |
 
 ## Phase 2
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| g10-camera-director | 4 | todo | Codex gpt-6.2-sol (high) | f04-bridge-core | – | – | C#: needs live check |
-| g11-ui-layers | 3 | todo | DeepSeek (max) | f04-bridge-core | – | – | C#: needs live check |
-| g12-markers | 4 | todo | Codex gpt-6.2-sol (high) | f04-bridge-core | – | – | C#: needs live check |
-| h13-highlights | 3 | todo | DeepSeek (max) | h08-event-bus, h12-stats-reader | – | – |  |
-| c01-character-sheets | 3 | todo | DeepSeek (max) | h02-god-registry | – | – |  |
-| c02-image-engine | 3 | todo | DeepSeek (max) | c01-character-sheets | – | – |  |
-| c03-tts-engine | 3 | todo | DeepSeek (max) | f02-contracts | – | – |  |
-| c04-speech-queue | 3 | todo | DeepSeek (max) | c03-tts-engine, p01-cue-clock, o01-overlay-server | – | – |  |
-| p01-cue-clock | 3 | todo | DeepSeek (max) | h01-hub-skeleton | – | – |  |
-| p02-obs | 3 | todo | DeepSeek (max) | p01-cue-clock | – | – |  |
-| p12-director | 3 | todo | DeepSeek (max) | g10-camera-director, g11-ui-layers, h08-event-bus, p01-cue-clock | – | – |  |
-| o01-overlay-server | 3 | todo | DeepSeek (max) | h01-hub-skeleton | – | – |  |
-| o02-talking-heads | 3 | todo | DeepSeek (max) | o01-overlay-server, c02-image-engine | – | – |  |
-| o03-captions-titles | 2 | todo | DeepSeek (high) | o01-overlay-server | – | – |  |
+| g10-camera-director | 4 | todo | Codex sol (high) | f04-bridge-core | – | – | C#: needs live check |
+| g11-ui-layers | 3 | todo | Codex astra (high) | f04-bridge-core | – | – | C#: needs live check |
+| g12-markers | 4 | todo | Codex sol (high) | f04-bridge-core | – | – | C#: needs live check |
+| h13-highlights | 3 | todo | Cursor Grok 4.7 (high) | h08-event-bus, h12-stats-reader | – | – |  |
+| c01-character-sheets | 3 | todo | Antigravity Hydrogen (high) | h02-god-registry | – | – |  |
+| c02-image-engine | 3 | todo | Antigravity Hydrogen (high) | c01-character-sheets | – | – |  |
+| c03-tts-engine | 3 | todo | Antigravity Hydrogen (high) | f02-contracts | – | – |  |
+| c04-speech-queue | 3 | todo | Antigravity Hydrogen (high) | c03-tts-engine, p01-cue-clock, o01-overlay-server | – | – |  |
+| p01-cue-clock | 3 | todo | Cursor GLM 5.3 (max) | h01-hub-skeleton | – | – |  |
+| p02-obs | 3 | todo | Cursor Grok 4.7 (high) | p01-cue-clock | – | – |  |
+| p12-director | 3 | todo | Cursor Grok 4.7 (high) | g10-camera-director, g11-ui-layers, h08-event-bus, p01-cue-clock | – | – |  |
+| o01-overlay-server | 3 | todo | Cursor Grok 4.7 (high) | h01-hub-skeleton | – | – |  |
+| o02-talking-heads | 3 | todo | Antigravity Hydrogen (high) | o01-overlay-server, c02-image-engine | – | – |  |
+| o03-captions-titles | 2 | todo | Antigravity Hydrogen (medium) | o01-overlay-server | – | – |  |
 
 ## Phase 3
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| p03-subtitles | 2 | needs-refine | DeepSeek (high) | p01 | – | – |  |
-| p04-timeline-export | 4 | needs-refine | Codex gpt-6.2-sol (high) | p01, h13, p03 | – | – |  |
-| p05-timelapse | 3 | needs-refine | DeepSeek (max) | g10, g11 | – | – |  |
-| p06-shorts | 3 | needs-refine | DeepSeek (max) | h13, p03 | – | – |  |
-| p07-thumbnails | 2 | needs-refine | DeepSeek (high) | g10, g11, c02 | – | – |  |
-| p08-music-sfx | 3 | needs-refine | DeepSeek (max) | p01, h08 | – | – |  |
-| o04-charts | 3 | needs-refine | DeepSeek (max) | o01, h12 | – | – |  |
-| o05-ticker | 2 | needs-refine | DeepSeek (high) | o01, h08 | – | – |  |
+| p03-subtitles | 2 | needs-refine | Cursor GLM 5.3 (high) | p01 | – | – |  |
+| p04-timeline-export | 4 | needs-refine | Codex sol (high) | p01, h13, p03 | – | – |  |
+| p05-timelapse | 3 | needs-refine | Cursor Grok 4.7 (high) | g10, g11 | – | – |  |
+| p06-shorts | 3 | needs-refine | Antigravity Hydrogen (high) | h13, p03 | – | – |  |
+| p07-thumbnails | 2 | needs-refine | Antigravity Hydrogen (medium) | g10, g11, c02 | – | – |  |
+| p08-music-sfx | 3 | needs-refine | Cursor GLM 5.3 (max) | p01, h08 | – | – |  |
+| o04-charts | 3 | needs-refine | Antigravity Hydrogen (high) | o01, h12 | – | – |  |
+| o05-ticker | 2 | needs-refine | Antigravity Hydrogen (medium) | o01, h08 | – | – |  |
 
 ## Phase 4
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| g03-actor-equipment | 3 | todo | DeepSeek (max) | g02-actor-editor | – | – | C#: needs live check |
-| g04-actor-orders | 3 | todo | DeepSeek (max) | g02-actor-editor | – | – | C#: needs live check |
-| g07-plots | 3 | todo | DeepSeek (max) | f04-bridge-core | – | – | C#: needs live check |
-| g08-meta-reads | 3 | todo | DeepSeek (max) | f04-bridge-core | – | – | C#: needs live check |
-| g09-books | 2 | todo | DeepSeek (high) | f04-bridge-core | – | – | C#: needs live check |
-| g14-kingdom-mutators | 2 | todo | DeepSeek (high) | f04-bridge-core | – | – | C#: needs live check |
-| h14-runner | 4 | todo | Codex gpt-6.2-sol (high) | h03-mcp-server, h09-subscriptions | – | – |  |
-| h16-tools-act-extra | 2 | todo | DeepSeek (high) | h05-tools-act, g03-actor-equipment, g04-actor-orders, g07-plots, g14-kingdom-mutators | – | – |  |
-| r01-triggers | 3 | todo | DeepSeek (max) | h08-event-bus, h06-mana, h05-tools-act, h12-stats-reader | – | – |  |
-| r02-prophecies | 3 | needs-refine | DeepSeek (max) | r01 | – | – |  |
-| r03-prayers | 3 | needs-refine | DeepSeek (max) | h12, h06, r01 | – | – |  |
-| r04-bets | 2 | needs-refine | DeepSeek (high) | r01 | – | – |  |
-| r05-scenarios | 3 | needs-refine | DeepSeek (max) | r01, h11 | – | – |  |
-| r06-champions | 3 | needs-refine | DeepSeek (max) | g02, g04, g12, h05 | – | – |  |
-| c05-memory | 3 | needs-refine | DeepSeek (max) | h03 | – | – |  |
-| c06-world-bible | 2 | needs-refine | DeepSeek (high) | h03 | – | – |  |
-| l01-books-authoring | 2 | needs-refine | DeepSeek (high) | g09, c06 | – | – |  |
-| l02-naming | 2 | needs-refine | DeepSeek (high) | g08, g14 | – | – |  |
+| g03-actor-equipment | 3 | todo | Cursor DeepSeek Flash (max) | g02-actor-editor | – | – | C#: needs live check |
+| g04-actor-orders | 3 | todo | Cursor Grok 4.7 (high) | g02-actor-editor | – | – | C#: needs live check |
+| g07-plots | 3 | todo | Cursor DeepSeek Flash (max) | f04-bridge-core | – | – | C#: needs live check |
+| g08-meta-reads | 3 | todo | Cursor Grok 4.7 (high) | f04-bridge-core | – | – | C#: needs live check |
+| g09-books | 2 | todo | Cursor DeepSeek Flash (high) | f04-bridge-core | – | – | C#: needs live check |
+| g14-kingdom-mutators | 2 | todo | Cursor DeepSeek Flash (high) | f04-bridge-core | – | – | C#: needs live check |
+| h14-runner | 4 | todo | Codex sol (high) | h03-mcp-server, h09-subscriptions | – | – |  |
+| h16-tools-act-extra | 2 | todo | Cursor DeepSeek Flash (high) | h05-tools-act, g03-actor-equipment, g04-actor-orders, g07-plots, g14-kingdom-mutators | – | – |  |
+| r01-triggers | 3 | todo | Cursor Grok 4.7 (high) | h08-event-bus, h06-mana, h05-tools-act, h12-stats-reader | – | – |  |
+| r02-prophecies | 3 | needs-refine | Cursor GLM 5.3 (max) | r01 | – | – |  |
+| r03-prayers | 3 | needs-refine | Cursor Grok 4.7 (high) | h12, h06, r01 | – | – |  |
+| r04-bets | 2 | needs-refine | Cursor GLM 5.3 (high) | r01 | – | – |  |
+| r05-scenarios | 3 | needs-refine | Cursor Grok 4.7 (high) | r01, h11 | – | – |  |
+| r06-champions | 3 | needs-refine | Cursor Grok 4.7 (high) | g02, g04, g12, h05 | – | – |  |
+| c05-memory | 3 | needs-refine | Antigravity Hydrogen (high) | h03 | – | – |  |
+| c06-world-bible | 2 | needs-refine | Cursor GLM 5.3 (high) | h03 | – | – |  |
+| l01-books-authoring | 2 | needs-refine | Antigravity Hydrogen (medium) | g09, c06 | – | – |  |
+| l02-naming | 2 | needs-refine | Cursor GLM 5.3 Flash (high, low-context) | g08, g14 | – | – |  |
 
 ## Phase 5
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| r07-human-god | 2 | needs-refine | DeepSeek (high) | o06 | – | – |  |
-| p09-recaps | 2 | needs-refine | DeepSeek (high) | h13, c05 | – | – |  |
-| p10-news | 2 | needs-refine | DeepSeek (high) | h08, o05 | – | – |  |
-| p11-interviews | 2 | needs-refine | DeepSeek (high) | g02, c03, g12 | – | – |  |
-| o06-dashboard | 3 | needs-refine | DeepSeek (max) | o01, h10, h06, h02 | – | – |  |
-| o07-family-tree | 3 | needs-refine | DeepSeek (max) | g08, o01 | – | – |  |
-| a01-twitch | 3 | needs-refine | DeepSeek (max) | h08 | – | – |  |
-| a02-youtube | 3 | needs-refine | DeepSeek (max) | h08 | – | – |  |
-| a03-voting | 3 | needs-refine | DeepSeek (max) | a01 or a02, o01, h05 | – | – |  |
-| a04-voice-commands | 3 | needs-refine | DeepSeek (max) | c04 | – | – |  |
-| l03-wiki-export | 3 | needs-refine | DeepSeek (max) | g08, l01, h12, c06 | – | – |  |
-| v01-benchmark | 4 | needs-refine | Codex gpt-6.2-sol (high) | h14, r05 | – | – |  |
+| r07-human-god | 2 | needs-refine | Cursor GLM 5.3 (high) | o06 | – | – |  |
+| p09-recaps | 2 | needs-refine | Antigravity Hydrogen (medium) | h13, c05 | – | – |  |
+| p10-news | 2 | needs-refine | Antigravity Hydrogen (medium) | h08, o05 | – | – |  |
+| p11-interviews | 2 | needs-refine | Antigravity Hydrogen (medium) | g02, c03, g12 | – | – |  |
+| o06-dashboard | 3 | needs-refine | Antigravity Hydrogen (high) | o01, h10, h06, h02 | – | – |  |
+| o07-family-tree | 3 | needs-refine | Antigravity Hydrogen (high) | g08, o01 | – | – |  |
+| a01-twitch | 3 | needs-refine | Antigravity Hydrogen (high) | h08 | – | – |  |
+| a02-youtube | 3 | needs-refine | Antigravity Hydrogen (high) | h08 | – | – |  |
+| a03-voting | 3 | needs-refine | Antigravity Hydrogen (high) | a01 or a02, o01, h05 | – | – |  |
+| a04-voice-commands | 3 | needs-refine | Antigravity Hydrogen (high) | c04 | – | – |  |
+| l03-wiki-export | 3 | needs-refine | Antigravity Hydrogen (high) | g08, l01, h12, c06 | – | – |  |
+| v01-benchmark | 4 | needs-refine | Codex sol (high) | h14, r05 | – | – |  |
 
 ## Open decisions that block work
 
-See DECISIONS.md §Open. None blocks Wave 1. O-01/O-02 (art style, image model) block c02 portraits beyond the `solid_color` and `local_file` backends. O-03 (LLMs and cost caps) blocks h14. O-08 (the web-research target is unavailable) blocks any delegated web research.
+See DECISIONS.md §Open. None blocks Wave 1. O-01/O-02 (art style, image model) block c02 portraits beyond the `solid_color` and `local_file` backends. O-03 (LLMs and cost caps) blocks h14. O-08 is resolved: web research goes to Antigravity Hydrogen.

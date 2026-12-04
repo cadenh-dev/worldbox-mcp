@@ -16,7 +16,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · GLM 5.3 (reasoning=max) |
 | Depends on | h01-hub-skeleton |
 | Read | CONTRACTS.md §5.3, §7 (Clock), §10; DECISIONS D-04, D-15 |
 
@@ -40,7 +40,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | p01-cue-clock |
 | Read | CONTRACTS.md §7 (ObsPort), §9.1 `[obs]`, §10 |
 | Extras | `obs` (tests must not need it) |
@@ -66,7 +66,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | g10-camera-director, g11-ui-layers, h08-event-bus, p01-cue-clock |
 | Read | CONTRACTS.md §2.9, §2.10, §3, §5.3, §8.2 (camera row); DECISIONS D-11 |
 
@@ -86,7 +86,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ## p03-subtitles — SRT/VTT export (needs-refine)
 
-| Phase 3 · implementation · 2 · DeepSeek (high) · depends on p01 |
+| Phase 3 · implementation · 2 · Cursor GLM 5.3 (high) · depends on p01 |
 |---|
 
 **Objective.** Export speech cues as `.srt` and `.vtt`, with speaker names, split at 42 chars × 2 lines, min 1 s per subtitle. Write scope `studio/subtitles/**`. CLI `aigod export <episode> --subtitles`.
@@ -95,7 +95,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ## p04-timeline-export — Timeline for DaVinci Resolve (needs-refine)
 
-| Phase 3 · implementation · 4 · Codex gpt-6.2-sol (high) · depends on p01, h13, p03 · extras `video` |
+| Phase 3 · implementation · 4 · Codex sol (high) · depends on p01, h13, p03 · extras `video` |
 |---|
 
 **Objective.** One command turns an episode into an editable timeline: track V1 = OBS recording, A1 = game audio, A2 = god voices (WAV stems at cue times), A3 = music/SFX (p08), subtitles track, chapter markers, highlight markers.
@@ -108,7 +108,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ## p05-timelapse — Political map timelapse (needs-refine)
 
-| Phase 3 · implementation · 3 · DeepSeek (max) · depends on g10, g11 |
+| Phase 3 · implementation · 3 · Cursor Grok 4.7 (high) · depends on g10, g11 |
 |---|
 
 **Objective.** Every N in-game years, briefly: hide UI, fit world, enable the kingdom layer, take a full-size screenshot, restore the view; then render frames to an MP4 with a year counter (ffmpeg drawtext). Frames in `images/timelapse/`. Must not disturb recording: only run while recording is paused or into a separate OBS scene, or when no recording is active (refine).
@@ -117,7 +117,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ## p06-shorts — Vertical highlight clips (needs-refine)
 
-| Phase 3 · implementation · 3 · DeepSeek (max) · depends on h13, p03 |
+| Phase 3 · implementation · 3 · Antigravity Hydrogen (high) · depends on h13, p03 |
 |---|
 
 **Objective.** Cut the top N highlights from the recording into 1080×1920 clips (crop around the highlight's screen position when known, else center; burned-in captions from speech in range; title card first 2 s) with ffmpeg. Output `exports/shorts/*.mp4` plus a `shorts.json` with titles and descriptions.
@@ -126,7 +126,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ## p07-thumbnails — Thumbnails and map atlas (needs-refine)
 
-| Phase 3 · implementation · 2 · DeepSeek (high) · depends on g10, g11, c02 |
+| Phase 3 · implementation · 2 · Antigravity Hydrogen (medium) · depends on g10, g11, c02 |
 |---|
 
 **Objective.** End-of-episode political map (full size, kingdom layer on, UI hidden) and a 1280×720 thumbnail composed with Pillow: best highlight screenshot + the two most active gods' portraits + a short title.
@@ -135,7 +135,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ## p08-music-sfx — Mood music and stingers (needs-refine)
 
-| Phase 3 · implementation · 3 · DeepSeek (max) · depends on p01, h08 |
+| Phase 3 · implementation · 3 · Cursor GLM 5.3 (max) · depends on p01, h08 |
 |---|
 
 **Objective.** A mood state machine (peace, tension, war, disaster, wonder, ending) driven by events; logs `music` cues (track id per mood from a user-supplied library in `data/music/<mood>/*.ogg`) and `sfx` cues for stingers (war horn on war start, bass drop on cataclysm). Optional live playback. No music is generated or downloaded by the hub.
@@ -144,7 +144,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ## p09-recaps — "Previously on" recaps (needs-refine)
 
-| Phase 5 · implementation · 2 · DeepSeek (high) · depends on h13, c05 |
+| Phase 5 · implementation · 2 · Antigravity Hydrogen (medium) · depends on h13, c05 |
 |---|
 
 **Objective.** Write a 60–90 s recap script from the last episode's highlights and god summaries, and voice it with the narrator voice.
@@ -153,7 +153,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ## p10-news — News segment writer (needs-refine)
 
-| Phase 5 · implementation · 2 · DeepSeek (high) · depends on h08, o05 |
+| Phase 5 · implementation · 2 · Antigravity Hydrogen (medium) · depends on h08, o05 |
 |---|
 
 **Objective.** Every N in-game years, write a short "WorldBox Nightly News" bulletin from recent events, voice it with the narrator, and push headlines to the ticker.
@@ -162,7 +162,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ## p11-interviews — Unit interviews (needs-refine)
 
-| Phase 5 · implementation · 2 · DeepSeek (high) · depends on g02, c03, g12 |
+| Phase 5 · implementation · 2 · Antigravity Hydrogen (medium) · depends on g02, c03, g12 |
 |---|
 
 **Objective.** Pick a random notable unit near a recent event, write 1–2 in-character lines from its traits, kingdom and recent events, voice them with a generic voice, and show a bubble over the unit.

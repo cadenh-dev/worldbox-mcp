@@ -40,7 +40,7 @@ class ToolResult:
 |---|---|
 | Phase | 0 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | f02-contracts |
 | Read | ARCHITECTURE.md; CONTRACTS.md §7, §9, §10; `docs/upstream/worldbox-mcp/protocol.md` |
 
@@ -73,7 +73,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | h01-hub-skeleton |
 | Read | CONTRACTS.md §8.1, §8.2, §9.2; DECISIONS D-09, D-11 |
 
@@ -99,7 +99,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 4 |
-| Target | Codex gpt-6.2-sol (reasoningEffort=high) |
+| Target | Codex · gpt-6.2-sol (reasoningEffort=high) |
 | Depends on | h02-god-registry |
 | Read | ARCHITECTURE.md §4; CONTRACTS.md §4.1, §7, §8; DECISIONS D-09 |
 
@@ -128,7 +128,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=max) |
 | Depends on | h03-mcp-server, f03-fake-bridge |
 | Read | CONTRACTS.md §2, §8.2 (observe row); `docs/upstream/worldbox-mcp/command-reference.md` |
 
@@ -156,7 +156,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | h03-mcp-server, f03-fake-bridge |
 | Read | CONTRACTS.md §2.3–§2.5, §8.2 (act row), §9.3; command-reference.md (`invoke_power`, `spawn`, `paint_tile`) |
 
@@ -180,7 +180,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | h03-mcp-server |
 | Read | CONTRACTS.md §4.2, §7 (ManaLedger), §9.3; DECISIONS D-10 |
 
@@ -206,7 +206,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 2 |
-| Target | DeepSeek (variant=high) |
+| Target | OpenCode · DeepSeek V4.1 Flash Free (variant=high) · low-context tier |
 | Depends on | h03-mcp-server |
 | Read | DECISIONS D-11; CONTRACTS.md §8.2 (time row) |
 
@@ -226,7 +226,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | h01-hub-skeleton, f03-fake-bridge |
 | Read | ARCHITECTURE.md §5; CONTRACTS.md §2.2, §3, §7 (EventBus); DECISIONS D-16 |
 
@@ -252,7 +252,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=max) |
 | Depends on | h08-event-bus, h03-mcp-server |
 | Read | CONTRACTS.md §3, §8.2 (events row) |
 
@@ -272,7 +272,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 2 |
-| Target | DeepSeek (variant=high) |
+| Target | Cursor · GLM 5.3 Flash (reasoning=high) · low-context tier |
 | Depends on | h03-mcp-server |
 | Read | CONTRACTS.md §4.1 |
 
@@ -292,7 +292,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | h05-tools-act, h08-event-bus |
 | Read | CONTRACTS.md §5.4, §9.1, §9.3 (`[destructive]`); DECISIONS D-04; command-reference.md (`save_world`, `load_world`, `get_ui_state`) |
 
@@ -317,7 +317,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · GLM 5.3 (reasoning=max) |
 | Depends on | h01-hub-skeleton |
 | Read | GAME_API.md §4; DECISIONS D-05; CONTRACTS.md §8.2 (history row) |
 
@@ -342,7 +342,7 @@ class ToolResult:
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | h08-event-bus, h12-stats-reader |
 | Read | CONTRACTS.md §3, §5.5 |
 
@@ -362,7 +362,7 @@ class ToolResult:
 |---|---|
 | Phase | 4 |
 | Role · depth | implementation · 4 |
-| Target | Codex gpt-6.2-sol (reasoningEffort=high) |
+| Target | Codex · gpt-6.2-sol (reasoningEffort=high) |
 | Depends on | h03-mcp-server, h09-subscriptions |
 | Read | CONTRACTS.md §4.1, §7 (LlmClient), §9.2; DECISIONS D-09; DECISIONS O-03 |
 | Extras | `llm` |
@@ -388,7 +388,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 2 |
-| Target | DeepSeek (variant=high) |
+| Target | Antigravity · Gemini 4 Hydrogen (thinking_level=medium) |
 | Depends on | h04-tools-observe, h05-tools-act |
 | Read | CONTRACTS.md §8, §9.2; DECISIONS O-06 |
 
@@ -411,7 +411,7 @@ class ToolResult:
 |---|---|
 | Phase | 4 |
 | Role · depth | implementation · 2 |
-| Target | DeepSeek (variant=high) |
+| Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=high) |
 | Depends on | h05-tools-act, g03-actor-equipment, g04-actor-orders, g07-plots, g14-kingdom-mutators |
 | Read | CONTRACTS.md §2.3, §2.6, §2.13, §8.2 |
 

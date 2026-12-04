@@ -71,4 +71,4 @@ A game event is attributed to a god when the god acted within 20 tiles and 2 in-
 | O-05 | Streaming platform(s): Twitch, YouTube, both, none | build both adapters; disabled in config | a01, a02 live use |
 | O-06 | Content tone limits for gods (violence wording, insults between gods) | PG-13 wording rules in persona prompts | h15 |
 | O-07 | Video formats to prioritize first (long documentary, Shorts, live stream) | long documentary first | phase order of p05–p11 |
-| O-08 | Routing policy says web research goes to `antigravity:gemini-3.8-flash`, but that model is not offered now (only `gemini-4-hydrogen`) | no web-research units are planned; ask before adding one | none today |
+| O-08 | ~~Web-research target `antigravity:gemini-3.8-flash` is not offered~~ **Resolved 2026-12-03:** web research goes to `antigravity:gemini-4-hydrogen` (routing policy updated) | – | none |

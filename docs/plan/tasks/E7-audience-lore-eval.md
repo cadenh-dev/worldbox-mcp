@@ -18,7 +18,7 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ## a01-twitch — Twitch chat adapter (needs-refine)
 
-| Phase 5 · implementation · 3 · DeepSeek (max) · depends on h08 · extras `audience` |
+| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on h08 · extras `audience` |
 |---|
 
 **Objective.** Read Twitch chat for the configured channel and publish each message as an `audience_message` event.
@@ -31,7 +31,7 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ## a02-youtube — YouTube live chat adapter (needs-refine)
 
-| Phase 5 · implementation · 3 · DeepSeek (max) · depends on h08 · extras `audience` |
+| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on h08 · extras `audience` |
 |---|
 
 **Objective.** The same as a01 for YouTube live chat. Reuse `audience/common.py` from a01. If a01 is not merged yet, the design unit moves `common.py` into this WP and a01 depends on a02 instead.
@@ -44,7 +44,7 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ## a03-voting — Votes and polls (needs-refine)
 
-| Phase 5 · implementation · 3 · DeepSeek (max) · depends on a01 or a02, o01, h05 |
+| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on a01 or a02, o01, h05 |
 |---|
 
 **Objective.** The director or the human opens a poll ("Which disaster next?" with 2–4 options). Viewers vote with `!vote <n>`. When the poll closes, the winning option runs as an action of the `audience` identity through the tool pipeline.
@@ -57,7 +57,7 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ## a04-voice-commands — Microphone to the hub (needs-refine)
 
-| Phase 5 · implementation · 3 · DeepSeek (max) · depends on c04 · extras `stt` |
+| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on c04 · extras `stt` |
 |---|
 
 **Objective.** The user speaks into a microphone as the human god. Push-to-talk audio becomes text, and the text becomes either a `speak` line or a tool call.
@@ -70,7 +70,7 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ## l01-books-authoring — Gods write the books (needs-refine)
 
-| Phase 4 · implementation · 2 · DeepSeek (high) · depends on g09, c06 |
+| Phase 4 · implementation · 2 · Antigravity Hydrogen (medium) · depends on g09, c06 |
 |---|
 
 **Objective.** A god or the narrator writes a short book. The hub stores the text. The game gets a matching book object, so units read it in the world.
@@ -83,7 +83,7 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ## l02-naming — Names that fit each language (needs-refine)
 
-| Phase 4 · implementation · 2 · DeepSeek (high) · depends on g08, g14 |
+| Phase 4 · implementation · 2 · Cursor GLM 5.3 Flash (high, low-context) · depends on g08, g14 |
 |---|
 
 **Objective.** When a god renames a kingdom, city or champion, it can ask for a name that sounds like that kingdom's language.
@@ -96,7 +96,7 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ## l03-wiki-export — World wiki (needs-refine)
 
-| Phase 5 · implementation · 3 · DeepSeek (max) · depends on g08, l01, h12, c06 |
+| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on g08, l01, h12, c06 |
 |---|
 
 **Objective.** After an episode, build a static HTML wiki of the world: one page per kingdom, god, war, religion, notable unit and book, with a timeline and charts. It opens from a folder with no server.
@@ -109,7 +109,7 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ## v01-benchmark — Model benchmark (needs-refine)
 
-| Phase 5 · implementation · 4 · Codex gpt-6.2-sol (high) · depends on h14, r05 |
+| Phase 5 · implementation · 4 · Codex sol (high) · depends on h14, r05 |
 |---|
 
 **Objective.** Run the same scenario with different LLMs as the gods, and compare them on score, cost and behavior.

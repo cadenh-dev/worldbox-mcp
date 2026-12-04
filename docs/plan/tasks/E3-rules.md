@@ -19,7 +19,7 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 |---|---|
 | Phase | 4 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | h08-event-bus, h06-mana, h05-tools-act, h12-stats-reader |
 | Read | CONTRACTS.md §3, §6.1, §6.2, §8.2 (rules row) |
 
@@ -39,7 +39,7 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ## r02-prophecies — Prophecies (needs-refine)
 
-| Phase 4 · implementation · 3 · DeepSeek (max) · depends on r01 · contracts §6.3 |
+| Phase 4 · implementation · 3 · Cursor GLM 5.3 (max) · depends on r01 · contracts §6.3 |
 |---|
 
 **Objective.** A god declares a public prophecy with a machine-checkable condition and deadline; the hub resolves it and pays or takes mana.
@@ -52,7 +52,7 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ## r03-prayers — Prayers (needs-refine)
 
-| Phase 4 · implementation · 3 · DeepSeek (max) · depends on h12, h06, r01 · contracts §6.4 |
+| Phase 4 · implementation · 3 · Cursor Grok 4.7 (high) · depends on h12, h06, r01 · contracts §6.4 |
 |---|
 
 **Objective.** Kingdoms in trouble send prayers to their patron god (or any god); gods may answer by acting nearby and gain mana/renown.
@@ -65,7 +65,7 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ## r04-bets — Bets between gods (needs-refine)
 
-| Phase 4 · implementation · 2 · DeepSeek (high) · depends on r01 · contracts §6.5 |
+| Phase 4 · implementation · 2 · Cursor GLM 5.3 (high) · depends on r01 · contracts §6.5 |
 |---|
 
 **Objective.** Gods bet mana on outcomes; the hub holds stakes and settles automatically.
@@ -76,7 +76,7 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ## r05-scenarios — Scenarios and objectives (needs-refine)
 
-| Phase 4 · implementation · 3 · DeepSeek (max) · depends on r01, h11 · contracts §6.6 |
+| Phase 4 · implementation · 3 · Cursor Grok 4.7 (high) · depends on r01, h11 · contracts §6.6 |
 |---|
 
 **Objective.** Start an episode from a scenario file (world, gods, speed, length) and score objectives.
@@ -89,7 +89,7 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ## r06-champions — Champions (needs-refine)
 
-| Phase 4 · implementation · 3 · DeepSeek (max) · depends on g02, g04, g12, h05 |
+| Phase 4 · implementation · 3 · Cursor Grok 4.7 (high) · depends on g02, g04, g12, h05 |
 |---|
 
 **Objective.** Each god may name one mortal champion, buff it, and give it standing orders.
@@ -100,7 +100,7 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ## r07-human-god — Human god panel backend (needs-refine)
 
-| Phase 5 · implementation · 2 · DeepSeek (high) · depends on o06 |
+| Phase 5 · implementation · 2 · Cursor GLM 5.3 (high) · depends on o06 |
 |---|
 
 **Objective.** Let the user play as a god from the dashboard with the same tools and rules.

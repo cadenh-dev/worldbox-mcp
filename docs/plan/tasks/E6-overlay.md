@@ -19,7 +19,7 @@ Rules for pages:
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | h01-hub-skeleton |
 | Read | CONTRACTS.md §11, §12; ARCHITECTURE.md §2 |
 
@@ -45,7 +45,7 @@ Rules for pages:
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Antigravity · Gemini 4 Hydrogen (thinking_level=high) |
 | Depends on | o01-overlay-server, c02-image-engine |
 | Read | CONTRACTS.md §5.1, §11 (`god_state`, `speak_start`, `speak_end`) |
 
@@ -69,7 +69,7 @@ Rules for pages:
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 2 |
-| Target | DeepSeek (variant=high) |
+| Target | Antigravity · Gemini 4 Hydrogen (thinking_level=medium) |
 | Depends on | o01-overlay-server |
 | Read | CONTRACTS.md §11 (`subtitle`, `title_card`, `speak_start`) |
 
@@ -88,7 +88,7 @@ Rules for pages:
 
 ## o04-charts — Stat chart overlay (needs-refine)
 
-| Phase 3 · implementation · 3 · DeepSeek (max) · depends on o01, h12 |
+| Phase 3 · implementation · 3 · Antigravity Hydrogen (high) · depends on o01, h12 |
 |---|
 
 **Objective.** Animated line charts (SVG drawn by hand, no chart library) of kingdom populations or war deaths over years, shown for a few seconds. Hub side `overlay/charts.py`: tool `show_chart(meta, ids[≤5], field, from_year?)` for director/narrator builds a `chart` message from h12 series. Follow the `dataviz` skill's color and labeling rules when refining.
@@ -97,7 +97,7 @@ Rules for pages:
 
 ## o05-ticker — News ticker (needs-refine)
 
-| Phase 3 · implementation · 2 · DeepSeek (high) · depends on o01, h08 |
+| Phase 3 · implementation · 2 · Antigravity Hydrogen (medium) · depends on o01, h08 |
 |---|
 
 **Objective.** A bottom ticker that scrolls the latest events with importance ≥ 50 (year, short text, god color dot), max 8 items, updated by `ticker` messages from `overlay/ticker.py`.
@@ -106,7 +106,7 @@ Rules for pages:
 
 ## o06-dashboard — Control dashboard (needs-refine)
 
-| Phase 5 · implementation · 3 · DeepSeek (max) · depends on o01, h10, h06, h02 |
+| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on o01, h10, h06, h02 |
 |---|
 
 **Objective.** A local web page to watch and control an episode: gods (portrait, role, mana, last 5 actions, kill/revive), time controls, live event feed with filters, cost table (tokens/USD per god, budget bars), snapshot list with "branch", and approve/reject queue for `request_time_change`. Backend: CONTRACTS.md §12 in `hub/src/aigod/api/**`. Frontend in `overlay/dashboard/`.
@@ -115,7 +115,7 @@ Rules for pages:
 
 ## o07-family-tree — Dynasty tree page (needs-refine)
 
-| Phase 5 · implementation · 3 · DeepSeek (max) · depends on g08, o01 |
+| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on g08, o01 |
 |---|
 
 **Objective.** A page that draws a royal family tree (from `aigod_family_tree`) as an animated SVG layout (generations as rows), highlighting kings and living members, for use as a B-roll scene in OBS. Backend route `/api/family_tree?actor_id=` proxies the bridge.

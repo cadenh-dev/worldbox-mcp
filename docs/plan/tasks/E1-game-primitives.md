@@ -35,7 +35,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Codex · gpt-6.2-astra (reasoningEffort=high) |
 | Depends on | f04-bridge-core, f03-fake-bridge |
 | Area | `Chronicle` |
 | Contracts | CONTRACTS.md §2.2 |
@@ -64,7 +64,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=max) |
 | Depends on | f04-bridge-core, f03-fake-bridge |
 | Area | `Actors` |
 | Contracts | CONTRACTS.md §2.3 (`aigod_actor_get`, `aigod_actor_set`, `aigod_actor_traits`, `aigod_traits_list`, `aigod_items_list`) |
@@ -90,7 +90,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 4 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=max) |
 | Depends on | g02-actor-editor |
 | Area | `Equipment` |
 | Contracts | CONTRACTS.md §2.3 (`aigod_actor_equip`, `aigod_actor_unequip`) |
@@ -114,7 +114,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 4 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | g02-actor-editor |
 | Area | `Orders` |
 | Contracts | CONTRACTS.md §2.3 (`aigod_actor_order`) |
@@ -138,7 +138,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 2 |
-| Target | DeepSeek (variant=high) |
+| Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=high) |
 | Depends on | f04-bridge-core, f03-fake-bridge |
 | Area | `World` |
 | Contracts | CONTRACTS.md §2.4 |
@@ -161,7 +161,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | f04-bridge-core, f03-fake-bridge |
 | Area | `Diplomacy` |
 | Contracts | CONTRACTS.md §2.5 |
@@ -186,7 +186,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 4 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=max) |
 | Depends on | f04-bridge-core |
 | Area | `Plots` |
 | Contracts | CONTRACTS.md §2.6 |
@@ -206,7 +206,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 4 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | f04-bridge-core |
 | Area | `Meta` (use folder name `MetaObjects` to avoid clashing with f04's `Meta`) |
 | Contracts | CONTRACTS.md §2.7 |
@@ -229,7 +229,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 4 |
 | Role · depth | implementation · 2 |
-| Target | DeepSeek (variant=high) |
+| Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=high) |
 | Depends on | f04-bridge-core |
 | Area | `Books` |
 | Contracts | CONTRACTS.md §2.8 |
@@ -247,7 +247,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 4 |
-| Target | Codex gpt-6.2-sol (reasoningEffort=high) |
+| Target | Codex · gpt-6.2-sol (reasoningEffort=high) |
 | Depends on | f04-bridge-core |
 | Area | `Camera` |
 | Contracts | CONTRACTS.md §2.9 |
@@ -274,7 +274,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Codex · gpt-6.2-astra (reasoningEffort=high) |
 | Depends on | f04-bridge-core |
 | Area | `Ui` |
 | Contracts | CONTRACTS.md §2.10 |
@@ -297,7 +297,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 4 |
-| Target | Codex gpt-6.2-sol (reasoningEffort=high) |
+| Target | Codex · gpt-6.2-sol (reasoningEffort=high) |
 | Depends on | f04-bridge-core |
 | Area | `Markers` |
 | Contracts | CONTRACTS.md §2.11 |
@@ -321,7 +321,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | DeepSeek (variant=max) |
+| Target | Cursor · Grok 4.7 (reasoning_effort=high) |
 | Depends on | f04-bridge-core, f03-fake-bridge |
 | Area | `MapGrid` |
 | Contracts | CONTRACTS.md §2.12 |
@@ -345,7 +345,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 |---|---|
 | Phase | 4 |
 | Role · depth | implementation · 2 |
-| Target | DeepSeek (variant=high) |
+| Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=high) |
 | Depends on | f04-bridge-core |
 | Area | `Kingdoms` |
 | Contracts | CONTRACTS.md §2.13 |
