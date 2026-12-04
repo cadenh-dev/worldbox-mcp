@@ -10,7 +10,7 @@ from itertools import count
 from pathlib import Path
 from time import perf_counter
 from traceback import format_tb
-from typing import Any, Protocol
+from typing import Any
 
 from anyio import CancelScope, move_on_after
 from anyio.lowlevel import checkpoint_if_cancelled
@@ -19,7 +19,7 @@ from pydantic import BaseModel, ValidationError
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Attribution, Event, EventSource, HubEventType
 from aigod.contracts.logs import ActionRecord, Via
-from aigod.contracts.ports import ManaLedger as BaseManaLedger
+from aigod.contracts.ports import DecisionLog, ManaLedger, TurnGate
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
 from aigod.gods.permissions import can_use
@@ -35,30 +35,6 @@ class CallUsage:
     tokens_in: int
     tokens_out: int
     usd: float | None = None
-
-
-class ManaLedger(BaseManaLedger, Protocol):
-    def price(
-        self,
-        god: str,
-        tool: str,
-        args: dict[str, Any],
-        *,
-        price_key: str | None = None,
-        units: int = 1,
-    ) -> int: ...
-
-
-class TurnGate(Protocol):
-    async def check(self, identity: GodIdentity, spec: ToolSpec) -> None: ...
-
-    def settled(self, identity: GodIdentity, spec: ToolSpec, ok: bool) -> None: ...
-
-
-class DecisionLog(Protocol):
-    def next_seq(self) -> int: ...
-
-    async def record(self, action: ActionRecord) -> None: ...
 
 
 class ToolPipeline:
