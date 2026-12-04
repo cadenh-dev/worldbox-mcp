@@ -203,3 +203,41 @@ def test_pricing_never_mutates_the_config(balance: BalanceConfig, ignis: GodIden
     before = balance.model_dump()
     cost(balance, ignis, power_id="fire", radius=4, pulses=30, units=2)
     assert balance.model_dump() == before
+
+
+def test_float_coordinates_reach_the_owner_lookup_as_ints(
+    balance: BalanceConfig, ignis: GodIdentity
+) -> None:
+    seen: list[tuple[int, int]] = []
+
+    def owner(x: int, y: int) -> int:
+        seen.append((x, y))
+        return 1
+
+    # The pipeline validates a model, so JSON numbers can arrive as floats.
+    assert cost(balance, ignis, power_id="fire", owner=owner, x=5.0, y=7.0) == 10
+    assert seen == [(5, 7)]
+
+
+def test_a_float_modifier_keeps_a_whole_price_whole(
+    balance: BalanceConfig, ignis: GodIdentity
+) -> None:
+    """50 * 1.1 is 55.00000000000001 in floats; the price is 55, not 56."""
+    modifiers = balance.model_dump(mode="json")["modifiers"]
+    elevated = BalanceConfig.model_validate(
+        {
+            **balance.model_dump(mode="json"),
+            "modifiers": {**modifiers, "rival_patron_multiplier": 1.1},
+        }
+    )
+
+    def owner(_x: int, _y: int) -> int:
+        return 2  # nix's patron kingdom, so the rival multiplier applies
+
+    assert cost(elevated, ignis, power_id="dragon", owner=owner, x=5, y=5, rival_kingdoms={2}) == 55
+
+    def patron(_x: int, _y: int) -> int:
+        return 1
+
+    # The committed 0.5 still rounds up where it should: 5 * 0.5 = 2.5 -> 3.
+    assert cost(balance, ignis, power_id="bless", owner=patron, x=5, y=5) == 3

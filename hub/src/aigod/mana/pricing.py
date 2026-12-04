@@ -31,6 +31,9 @@ PULSES_ARG = "pulses"
 X_ARG = "x"
 Y_ARG = "y"
 
+# Digits kept after applying a float modifier, before rounding the price up.
+DECIMALS = 9
+
 # Owner of a tile, from the cached kingdom grid. None means unclaimed water or
 # land, or a wild kingdom, so no patron modifier applies.
 OwnerAt = Callable[[int, int], int | None]
@@ -67,7 +70,9 @@ def price(
     cost += radius_cost(args, balance)
     cost += pulses_cost(args, balance)
     cost *= max(units, 1)
-    return ceil(cost * zone_factor(args, balance, owner_at, god, rival_kingdoms))
+    # A float factor leaves 55.00000000000001 for 50 * 1.1; round away the noise
+    # so a whole result stays whole.
+    return ceil(round(cost * zone_factor(args, balance, owner_at, god, rival_kingdoms), DECIMALS))
 
 
 def pays_mana(god: CostedGod, *, human_uses_mana: bool = False) -> bool:
@@ -128,10 +133,10 @@ def zone_factor(
     rival_kingdoms: Collection[int] = (),
 ) -> float:
     """Patron discount or rival multiplier for the call's tile. 1.0 otherwise."""
-    x, y = args.get(X_ARG), args.get(Y_ARG)
-    if _whole(x) is None or _whole(y) is None:
+    x, y = _whole(args.get(X_ARG)), _whole(args.get(Y_ARG))
+    if x is None or y is None:
         return 1.0
-    owner = owner_at(x, y)  # type: ignore[arg-type]
+    owner = owner_at(x, y)
     if owner is None:
         return 1.0
     patron = god.patron_kingdom_id
