@@ -47,7 +47,13 @@ async def forward_ticker(
         nonlocal last_sent_at
         if delay > 0:
             await asyncio.sleep(delay)
-        await hub.send(OverlayMessage(ticker_state.message()))
+        try:
+            await hub.send(OverlayMessage(ticker_state.message()))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("ticker update failed")
+            return
         last_sent_at = loop.time()
 
     def cancel_pending() -> None:
@@ -64,6 +70,9 @@ async def forward_ticker(
             if event.type == HubEventType.episode_started.value:
                 cancel_pending()
                 ticker_state.clear()
+                # An empty list hides the band, so the old episode's lines go away now.
+                await hub.send(OverlayMessage(ticker_state.message()))
+                last_sent_at = loop.time()
                 continue
             if not ticker_state.add(event):
                 continue

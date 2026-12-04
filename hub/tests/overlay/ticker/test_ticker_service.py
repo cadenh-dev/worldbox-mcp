@@ -113,16 +113,34 @@ async def test_episode_started_resets_ticker_state() -> None:
     assert [item.text for item in last.items] == ["New peace"]
 
 
+async def test_episode_started_sends_an_empty_ticker_at_once() -> None:
+    events = [
+        _event(seq=1, text="Old war"),
+        _event(seq=2, type="episode_started", source="hub", importance=10, text="Episode 2"),
+    ]
+    hub = Recorder()
+
+    await forward_ticker(ListBus(events), hub, min_interval_s=0.05)
+
+    last = hub.messages[-1].root
+    assert isinstance(last, TickerMessage)
+    assert last.items == []
+
+
 async def test_run_ticker_skips_when_ports_missing() -> None:
     container = ServiceContainer()
     await run_ticker(container)
 
-    container.set("event_bus", ListBus([]))
+    bus_only = ListBus([_event(seq=1)])
+    container.set("event_bus", bus_only)
     await run_ticker(container)
+    assert bus_only.closed is False  # never subscribed without a sink
 
+    sink = Recorder()
     container_only_sink = ServiceContainer()
-    container_only_sink.set("overlay_sink", Recorder())
+    container_only_sink.set("overlay_sink", sink)
     await run_ticker(container_only_sink)
+    assert sink.messages == []
 
 
 async def test_cancel_closes_subscription_cleanly() -> None:

@@ -7,7 +7,8 @@
   left: 0;
   bottom: 0;
   width: 1920px;
-  height: 56px;
+  /* 48 px keeps the band clear of the heads dock (heads.css bottom: 52px). */
+  height: 48px;
   display: flex;
   align-items: center;
   overflow: hidden;
