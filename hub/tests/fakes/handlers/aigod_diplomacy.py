@@ -324,6 +324,7 @@ def _alliance_row(alliance: Alliance) -> dict[str, Any]:
 
 
 def _state(world: FakeWorld) -> dict[str, Any]:
+    world.saved_ext_keys.add("diplomacy")
     state = world.ext.get("diplomacy")
     if not isinstance(state, dict):
         state = {}

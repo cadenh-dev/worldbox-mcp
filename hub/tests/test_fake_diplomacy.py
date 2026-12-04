@@ -345,6 +345,28 @@ async def test_city_rebel_requires_a_leader_and_a_city(bridge: Any, fake_world: 
     assert missing.message == "city 50 not found"
 
 
+async def test_loading_an_older_save_restores_diplomacy(bridge: Any, fake_world: FakeWorld) -> None:
+    first_plot = await _call(bridge, "aigod_city_rebel", {"city_id": 2})
+    await _call(bridge, "aigod_war_end", {"war_id": 1, "winner": "attackers"})
+    await _call(bridge, "save_world", {"folder": "before"})
+
+    second_plot = await _call(bridge, "aigod_city_rebel", {"city_id": 4})
+    started = await _call(
+        bridge, "aigod_war_start", {"attacker_kingdom_id": 1, "defender_kingdom_id": 3}
+    )
+    await _call(bridge, "aigod_war_end", {"war_id": started["war_id"], "winner": "defenders"})
+    assert first_plot["plot_id"] != second_plot["plot_id"]
+
+    await _call(bridge, "load_world", {"path": "/saves/before"})
+    await _call(bridge, "get_world_state")
+
+    state = fake_world.ext["diplomacy"]
+    assert state["war_winners"] == {1: "attackers"}
+    assert [plot["plot_id"] for plot in state["rebellions"]] == [first_plot["plot_id"]]
+    assert [war.id for war in fake_world.wars] == [1]
+    await _call(bridge, "aigod_city_rebel", {"city_id": 4})
+
+
 async def test_commands_reject_a_missing_world(bridge: Any, fake_world: FakeWorld) -> None:
     fake_world.world_loaded = False
     for name, args in (
