@@ -16,9 +16,10 @@ WorldBox 0.51.2 has no material variants - a material is part of the item asset 
 exactly as the real command does.
 
 Equipment lives on the g02 actor model as `FakeWorld.Actor.equipment`, so it travels
-with the actor in a save snapshot. Rows stay in the order the real game lists them,
-the `ActorEquipment` slot order helmet, armor, weapon, boots, ring, amulet, which is
-the order `aigod_actor_get.equipment` reports.
+with the actor in a save snapshot and `aigod_actor_get` reads the same rows through
+`equipment_of`. Rows stay in the order the real game lists them, the `ActorEquipment`
+slot order helmet, armor, weapon, boots, ring, amulet, which is the order
+`aigod_actor_get.equipment` reports.
 """
 
 from __future__ import annotations
