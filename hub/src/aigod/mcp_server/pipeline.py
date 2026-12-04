@@ -7,6 +7,7 @@ import logging
 from collections.abc import Coroutine
 from dataclasses import asdict, dataclass
 from itertools import count
+from math import isfinite
 from pathlib import Path
 from time import perf_counter
 from traceback import format_tb
@@ -27,6 +28,9 @@ from aigod.gods.registry import HUMAN_GOD_ID, GodIdentity
 from aigod.tools._registry import ActionIntent, ToolContext, ToolResult, ToolSpec
 
 logger = logging.getLogger(__name__)
+
+# Upper bound for work that runs after a call has settled (failure cleanup, post-commit tail).
+SETTLE_TIMEOUT_S = 5
 
 
 @dataclass(frozen=True)
@@ -84,7 +88,7 @@ class ToolPipeline:
             registry = self._container.get("god_registry")
             if identity.god_id == HUMAN_GOD_ID:
                 # by_token() issues this exact object for the dashboard bearer.
-                if identity is registry._human:
+                if identity is registry.human_identity():
                     return identity
             else:
                 try:
@@ -134,6 +138,7 @@ class ToolPipeline:
         arguments = {}
         cost = 0
         committed = False
+        gate_passed = False
 
         async def balance() -> int | None:
             if ledger is not None:
@@ -169,17 +174,22 @@ class ToolPipeline:
             if ledger is not None:
                 await ledger.commit(reservation_id)
             committed = True
-            mana_left = await balance()
-            await record(mana_left)
-            if bus is not None:
-                try:
-                    await _publish_action(bus, ctx, spec, arguments, cost)
-                except Exception as exc:
-                    _internal("action publish", exc)
+            mana_left = None
+            # The mana is spent. A hung balance, bridge or log must not hold the caller forever.
+            with move_on_after(SETTLE_TIMEOUT_S, shield=True) as deadline:
+                mana_left = await balance()
+                await record(mana_left)
+                if bus is not None:
+                    try:
+                        await _publish_action(bus, ctx, spec, arguments, cost)
+                    except Exception as exc:
+                        _internal("action publish", exc)
+            if deadline.cancelled_caught:
+                logger.error("tool post-commit bookkeeping timed out")
             return mana_left
 
         async def cleanup(error: HubError | None) -> None:
-            with move_on_after(5, shield=True) as deadline:
+            with move_on_after(SETTLE_TIMEOUT_S, shield=True) as deadline:
                 if ledger is not None and reservation_id is not None:
                     try:
                         await ledger.refund(reservation_id)
@@ -197,6 +207,7 @@ class ToolPipeline:
             arguments = args.model_dump(mode="json", exclude={"intent"})
             if gate is not None:
                 await gate.check(ctx.god, spec)
+                gate_passed = True
             if ledger is not None:
                 # The ledger handles the synthetic human before looking up a god in h06.
                 units = spec.cost_units(args) if spec.cost_units is not None else 1
@@ -232,7 +243,8 @@ class ToolPipeline:
                 raise
             raise error from exc
         finally:
-            notify_settled = getattr(gate, "settled", None)
+            # A call the gate rejected never reaches `settled`.
+            notify_settled = getattr(gate, "settled", None) if gate_passed else None
             if notify_settled is not None:
                 try:
                     notify_settled(ctx.god, spec, committed)
@@ -253,6 +265,11 @@ async def _finish_shielded[T](
                 await asyncio.shield(task)
             except asyncio.CancelledError as exc:
                 cancelled = exc
+            except Exception:
+                pass  # The task is done; its failure is read from it below.
+    if cancelled is not None and not task.cancelled() and task.exception() is not None:
+        # Cancellation wins over an inner failure: the caller must see it.
+        raise cancelled from task.exception()
     return task.result(), cancelled
 
 
@@ -292,6 +309,24 @@ def _parse_args(spec: ToolSpec, raw_args: dict[str, Any]) -> tuple[BaseModel, st
             "invalid tool arguments",
             {"issues": exc.errors(include_url=False, include_context=False, include_input=False)},
         ) from None
+
+
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _game_time(value: object) -> float:
+    if isinstance(value, int | float) and not isinstance(value, bool) and isfinite(value):
+        return float(value)
+    return 0.0
+
+
+def _tile(args: dict[str, Any]) -> tuple[int | None, int | None]:
+    """The target tile, only when the tool has both x and y."""
+    x, y = args.get("x"), args.get("y")
+    if _is_int(x) and _is_int(y):
+        return x, y
+    return None, None
 
 
 async def _world_time(ctx: ToolContext) -> dict[str, Any]:
@@ -339,17 +374,18 @@ async def _publish_action(
     bus: Any, ctx: ToolContext, spec: ToolSpec, args: dict, cost: int
 ) -> None:
     world_time = await _world_time(ctx)
+    x, y = _tile(args)
     await bus.publish(
         Event(
             seq=1,  # The bus assigns the episode-wide sequence.
             type=HubEventType.god_action,
             source=EventSource.hub,
-            year=world_time.get("year", 0),
-            game_time=world_time.get("game_time", 0),
+            year=world_time["year"] if _is_int(world_time.get("year")) else 0,
+            game_time=_game_time(world_time.get("game_time")),
             wall_time=ctx.clock.now_wall(),
             rec_time=ctx.clock.rec_time(),
-            x=args.get("x"),
-            y=args.get("y"),
+            x=x,
+            y=y,
             text=f"{ctx.god.god_id} used {spec.name}",
             params={"tool": spec.name, "args": args, "cost": cost},
             caused_by=ctx.god.god_id,

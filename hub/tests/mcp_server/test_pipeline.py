@@ -1,8 +1,10 @@
 """Pipeline ordering and failures without an HTTP server."""
 
 import asyncio
+import logging
 from dataclasses import replace
 from datetime import UTC, datetime
+from time import perf_counter
 
 import pytest
 from anyio import CancelScope
@@ -186,9 +188,13 @@ async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
             assert error.value.code == HubErrorCode.GAME_REJECTED
             assert calls == [*order[:-1], "refund", "record"]
 
-    assert settlements == [
-        (identity, "test_action", success, "refund" if failure == "cancel" else "record")
-    ]
+    if failure == "gate":
+        # A call the gate rejected never reaches `settled`.
+        assert settlements == []
+    else:
+        assert settlements == [
+            (identity, "test_action", success, "refund" if failure == "cancel" else "record")
+        ]
     assert ledger.amount == (13 if success else 20)
     if failure not in ("record", "cancel"):
         (record,) = log.records
@@ -519,3 +525,304 @@ async def test_task_cancel_preserves_mana_settlement(hub_app, stage):
             expected.append("handler")
         assert calls == [*expected, "refund"]
         assert ledger.amount == 20
+
+
+class ArgsWithTile(ContractModel):
+    x: int
+    y: int
+
+
+class TimedBridge:
+    async def call(self, name, args):
+        assert (name, args) == ("aigod_world_time", {})
+        return {"year": 12, "game_time": 345.5}
+
+
+class CollectBus:
+    def __init__(self):
+        self.events = []
+
+    async def publish(self, event):
+        self.events.append(event)
+
+
+async def _noop_handler(_ctx, _args):
+    return ToolResult({"acted": True})
+
+
+async def test_god_action_event_carries_time_tile_and_params(hub_app):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    bus = CollectBus()
+    container.set("bridge_port", TimedBridge())
+    container.set("event_bus", bus)
+    registry = container.get("tool_registry")
+    registry.add(
+        ToolSpec("test_tile", "act", "Test.", ArgsWithTile, None, True, None, _noop_handler)
+    )
+    registry.add(
+        ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, None, _noop_handler)
+    )
+    pipeline = container.get("tool_pipeline")
+    await pipeline.call(identity, "test_tile", {"x": 3, "y": 9}, via="runner")
+    await pipeline.call(identity, "test_action", {"x": 3}, via="runner")
+    tile, other = bus.events
+    assert (tile.year, tile.game_time, tile.x, tile.y) == (12, 345.5, 3, 9)
+    assert tile.params == {"tool": "test_tile", "args": {"x": 3, "y": 9}, "cost": 0}
+    assert tile.caused_by == "ignis"
+    # A tool with only one coordinate has no target tile.
+    assert (other.year, other.game_time, other.x, other.y) == (12, 345.5, None, None)
+    assert other.params == {"tool": "test_action", "args": {"x": 3}, "cost": 0}
+
+
+async def test_unissued_human_identity_is_rejected_without_dashboard_token(hub_app, monkeypatch):
+    container = hub_app.container
+    registry = container.get("god_registry")
+    human = registry.by_token(DASHBOARD_TOKEN)
+    assert human is registry.human_identity()
+    monkeypatch.setattr(registry, "human_identity", lambda: None)
+    with pytest.raises(HubError) as error:
+        await container.get("tool_pipeline").call(human, "whoami", {}, via="dashboard")
+    assert error.value.code == HubErrorCode.UNAUTHORIZED
+
+
+async def test_gate_without_settled_is_supported(hub_app):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    seen = []
+
+    class CheckOnlyGate:
+        async def check(self, god, spec):
+            seen.append((god, spec.name))
+
+    container.set("turn_gate", CheckOnlyGate())
+    container.get("tool_registry").add(
+        ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, None, _noop_handler)
+    )
+    pipeline = container.get("tool_pipeline")
+    result = await pipeline.call(identity, "test_action", {"x": 5}, via="runner")
+    assert result.data == {"acted": True}
+    assert seen == [(identity, "test_action")]
+    with pytest.raises(HubError):
+        await pipeline.call(identity, "test_action", {"x": "bad"}, via="runner")
+
+
+async def test_settled_is_skipped_when_arguments_fail_before_the_gate(hub_app):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    settlements = []
+
+    class Gate:
+        async def check(self, god, spec):
+            return None
+
+        def settled(self, god, spec, ok):
+            settlements.append(ok)
+
+    container.set("turn_gate", Gate())
+    container.get("tool_registry").add(
+        ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, None, _noop_handler)
+    )
+    pipeline = container.get("tool_pipeline")
+    with pytest.raises(HubError) as error:
+        await pipeline.call(identity, "test_action", {"x": "bad"}, via="runner")
+    assert error.value.code == HubErrorCode.BAD_ARGS
+    assert settlements == []
+    await pipeline.call(identity, "test_action", {"x": 1}, via="runner")
+    assert settlements == [True]
+
+
+async def test_failure_record_carries_usage(hub_app):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    log = SpyLog([])
+    container.set("decision_log", log)
+
+    async def handler(_ctx, _args):
+        raise HubError(HubErrorCode.GAME_REJECTED, "action rejected")
+
+    container.get("tool_registry").add(
+        ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, None, handler)
+    )
+    usage = pipeline_module.CallUsage("test-model", 31, 7, 0.02)
+    with pytest.raises(HubError):
+        await container.get("tool_pipeline").call(
+            identity, "test_action", {"x": 5}, via="runner", usage=usage
+        )
+    (record,) = log.records
+    assert record.ok is False
+    assert record.error_code == HubErrorCode.GAME_REJECTED
+    assert (record.model, record.tokens_in, record.tokens_out, record.usd) == (
+        "test-model",
+        31,
+        7,
+        0.02,
+    )
+
+
+async def test_finish_shielded_reraises_cancellation_over_inner_failure():
+    release = asyncio.Event()
+
+    async def failing():
+        await release.wait()
+        raise RuntimeError("inner failure")
+
+    task = asyncio.create_task(pipeline_module._finish_shielded(failing()))
+    await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.sleep(0)
+    release.set()
+    async with asyncio.timeout(2):
+        with pytest.raises(asyncio.CancelledError) as error:
+            await task
+    assert isinstance(error.value.__cause__, RuntimeError)
+
+
+async def test_task_cancel_over_failing_commit_refunds_and_reports_cancellation(hub_app):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    calls = []
+    reached = asyncio.Event()
+    release = asyncio.Event()
+
+    class Ledger(SpyLedger):
+        async def commit(self, reservation_id):
+            reached.set()
+            await release.wait()
+            raise RuntimeError("commit failed")
+
+    ledger = Ledger(calls, expected_seq=None)
+    container.set("mana_ledger", ledger)
+    container.get("tool_registry").add(
+        ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, "power", _noop_handler)
+    )
+    async with asyncio.timeout(2):
+        task = asyncio.create_task(
+            container.get("tool_pipeline").call(identity, "test_action", {"x": 5}, via="runner")
+        )
+        await reached.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert calls == ["price", "reserve", "refund"]
+    assert ledger.amount == 20
+
+
+@pytest.fixture
+def fast_settle(monkeypatch):
+    monkeypatch.setattr(pipeline_module, "SETTLE_TIMEOUT_S", 0.2)
+
+
+@pytest.mark.parametrize("hung", ["bridge", "balance", "bus"])
+async def test_post_commit_tail_is_bounded_and_never_refunds(hub_app, fast_settle, caplog, hung):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    calls = []
+    log = SpyLog(calls)
+    ledger = SpyLedger(calls, expected_seq=None if hung == "bus" else 1)
+
+    class HangingBridge:
+        async def call(self, name, args):
+            await asyncio.Event().wait()
+
+    class HangingBus:
+        async def publish(self, event):
+            await asyncio.Event().wait()
+
+    if hung == "bridge":
+        container.set("bridge_port", HangingBridge())
+        container.set("decision_log", log)
+    if hung == "balance":
+
+        async def hang(_god):
+            await asyncio.Event().wait()
+
+        ledger.balance = hang
+        container.set("decision_log", log)
+    if hung == "bus":
+        container.set("event_bus", HangingBus())
+    container.set("mana_ledger", ledger)
+    container.get("tool_registry").add(
+        ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, "power", _noop_handler)
+    )
+    pipeline = container.get("tool_pipeline")
+    started = perf_counter()
+    with caplog.at_level(logging.ERROR):
+        result = await asyncio.wait_for(
+            pipeline.call(identity, "test_action", {"x": 5}, via="runner"), timeout=3
+        )
+    assert perf_counter() - started < 2
+    assert "refund" not in calls
+    assert ledger.amount == 13
+    assert "post-commit bookkeeping timed out" in caplog.text
+    assert result.data == (
+        {"acted": True} if hung == "balance" else {"acted": True, "mana_left": 13}
+    )
+    assert log.records == []
+
+
+async def test_cancelled_call_finishes_a_hung_tail_within_the_deadline(hub_app, fast_settle):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    calls = []
+    reached = asyncio.Event()
+
+    class HangingBridge:
+        async def call(self, name, args):
+            reached.set()
+            await asyncio.Event().wait()
+
+    ledger = SpyLedger(calls)
+    container.set("bridge_port", HangingBridge())
+    container.set("mana_ledger", ledger)
+    container.set("decision_log", SpyLog(calls))
+    container.get("tool_registry").add(
+        ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, "power", _noop_handler)
+    )
+    task = asyncio.create_task(
+        container.get("tool_pipeline").call(identity, "test_action", {"x": 5}, via="runner")
+    )
+    await asyncio.wait_for(reached.wait(), timeout=2)
+    started = perf_counter()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, timeout=3)
+    assert 0.1 < perf_counter() - started < 2
+    assert calls == ["price", "reserve", "commit"]
+    assert ledger.amount == 13
+
+
+async def test_failure_cleanup_is_bounded(hub_app, fast_settle, caplog):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    calls = []
+    log = SpyLog(calls)
+
+    class Ledger(SpyLedger):
+        async def refund(self, reservation_id):
+            calls.append("refund")
+            await asyncio.Event().wait()
+
+    async def handler(_ctx, _args):
+        raise HubError(HubErrorCode.GAME_REJECTED, "action rejected")
+
+    container.set("mana_ledger", Ledger(calls))
+    container.set("decision_log", log)
+    container.get("tool_registry").add(
+        ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, "power", handler)
+    )
+    started = perf_counter()
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(HubError) as error:
+            await asyncio.wait_for(
+                container.get("tool_pipeline").call(
+                    identity, "test_action", {"x": 5}, via="runner"
+                ),
+                timeout=3,
+            )
+    assert error.value.code == HubErrorCode.GAME_REJECTED
+    assert 0.1 < perf_counter() - started < 2
+    assert "cleanup timed out" in caplog.text
+    assert calls == ["price", "reserve", "refund"]
