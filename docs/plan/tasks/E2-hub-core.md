@@ -109,7 +109,7 @@ class ToolResult:
 
 **Spec**
 1. `tools/_registry.py`: `ToolSpec`, `ToolResult`, `ToolContext`, `ToolRegistry` (add, get, list_for(identity)); `load_all()` imports every module in `aigod/tools/` except `_*.py` and calls `register`.
-2. `mcp_server/pipeline.py`: `async def call(identity, tool_name, raw_args, via) -> ToolResult` implementing steps 1–10. Steps use container ports if present and skip cleanly if absent: `turn_gate` (h07), `mana_ledger` (h06), `pre_action_hooks` (a list; h11 adds one), `decision_log` (h10), `event_bus` (h08). Errors are `HubError`; the pipeline refunds reserved mana on any failure after step 5.
+2. `mcp_server/pipeline.py`: `async def call(identity, tool_name, raw_args, via, *, usage: CallUsage | None = None) -> ToolResult` implementing steps 1–10. `CallUsage` (defined in `mcp_server/pipeline.py`) carries `model, tokens_in, tokens_out, usd` from the runner (h14) into the `ActionRecord`. h03's `provide` creates `pre_action_hooks` as an empty list; other services append `async hook(ctx, spec, params)` to it and never replace it. Once `ledger.commit` succeeds the action counts: nothing after it refunds (balance, record and publish are best-effort and logged). Steps use container ports if present and skip cleanly if absent: `turn_gate` (h07), `mana_ledger` (h06), `pre_action_hooks` (a list; h11 adds one), `decision_log` (h10), `event_bus` (h08). Errors are `HubError`; the pipeline refunds reserved mana on any failure after step 5.
 3. `mcp_server/server.py`: MCP server using the `mcp` 2.x SDK (read its docs/source in the installed package for the current low-level server API and Streamable HTTP transport). Auth: Starlette middleware reads `Authorization: Bearer`, resolves `GodIdentity`, stores it in a contextvar; unauthenticated → HTTP 401. `list_tools` returns only tools the caller may use, with JSON schemas from the params models (`intent` described). `call_tool` → pipeline; `ToolResult.images` become image content; `HubError` → tool error content `{"error": {"code", "message", "detail"}}` with `isError: true`.
 4. MCP prompts: expose `aigod/prompts` packs if the `prompt_packs` port exists (h15 provides it); otherwise none.
 5. `tools/meta.py`: `whoami` (identity, role, patron, mana if available), `help` (short how-to-play text built from the caller's tool list).
@@ -200,6 +200,8 @@ class ToolResult:
 
 ---
 
+**From h03 (2026-12-04)**: `price` takes `price_key` and `units` from the pipeline (CONTRACTS §7). Handle `god = "human"` before any registry lookup (`registry.get("human")` raises `NOT_FOUND`).
+
 ## h07-time-control — Time arbitration
 
 | Field | Value |
@@ -219,6 +221,8 @@ class ToolResult:
 **Acceptance**: rate limit test with `FixedClock`; turn rotation test; director-only enforcement.
 
 ---
+
+**From h03 (2026-12-04)**: the turn gate implements CONTRACTS §7 `TurnGate`; the turn passes in `settled(identity, spec, ok)`, which the pipeline calls once per call.
 
 ## h08-event-bus — Events: poll, normalize, attribute, publish
 
@@ -285,6 +289,8 @@ class ToolResult:
 **Acceptance**: records written with all fields; query filters; `god_action` published with `params.tool/args/cost`.
 
 ---
+
+**From h03 (2026-12-04)**: implement CONTRACTS §7 `DecisionLog` including sync `next_seq()`; the pipeline uses it instead of reading `decisions.jsonl`. Resume after a torn last line.
 
 ## h11-snapshots — Periodic and safety saves
 
@@ -399,7 +405,7 @@ class ToolResult:
 **Spec**
 1. Packs (Markdown with a TOML header: id, title, roles): `benevolent_gardener`, `chaotic_trickster`, `historian_narrator` (narrator role), `balance_tester`, `disaster_director` (director role), `rival_patron` (protects its patron kingdom, competes with other gods).
 2. Every pack has the same sections: Identity; Goals; How the world works (mana, tiers, cooldowns, patron discount — generated from the live balance config with placeholders like `{mana.max}`); How to act well (observe → decide → act → pass `intent`); Speaking rules (≤ 2 sentences, in character, PG-13, no slurs, no real people); Tool tips (which tools to prefer, `wait_events` instead of polling).
-3. `render(pack_id, identity, balance) -> str`; `prompt_packs` port listing packs for MCP prompts.
+3. `render(pack_id, identity, balance) -> str`; `prompt_packs` port listing packs for MCP prompts. The port follows the `PromptPacks` Protocol in CONTRACTS §7 (sync; h03 fetches the balance before calling `render`).
 
 **Acceptance**: every pack renders with the example configs; no unreplaced `{...}`; length ≤ 6,000 characters each.
 

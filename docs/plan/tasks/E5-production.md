@@ -88,6 +88,8 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ---
 
+**From g11 (2026-12-04)**: camera follow clears the clean plate; re-apply `main_hidden` after a follow when it was set (CONTRACTS 2.10).
+
 ## p03-subtitles — SRT/VTT export (needs-refine)
 
 | Phase 3 · implementation · 2 · Mistral Vibe Mistral Large 4 (high) · depends on p01 |

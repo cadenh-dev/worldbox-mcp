@@ -135,6 +135,10 @@ A new `move` cancels a running move or follow.
 
 `layer_id` values (from the g11 research on 0.51.2): `kingdoms`, `cities`, `clans`, `religions`, `cultures`, `subspecies`, `families`, `languages`, `alliances`, `armies`. The game allows at most one map layer at a time (turning one on turns the others off, as the in-game buttons do). `aigod_ui_set` with two or more layers set to `true` is rejected with `BAD_ARGS` before anything changes; `false` values are applied in any combination. Turning a layer on keeps that layer's display mode preference (borders, units, ...); `aigod_ui_get` reports every layer id. g11 records the game setting behind each id in GAME_API.md §11.
 
+- `main_hidden = true` is the clean plate for video: the bottom power bar (`Config.ui_main_hidden`), the game's unhide button and the layer toast are hidden while it is set. Tooltips, nameplates, map names and open windows are not covered.
+- Esc, the game's unhide button and camera follow (`MoveCamera.focusOnAndFollow`) clear the game flag. Commands that start a follow (g10, p12) re-apply `main_hidden` afterwards when it was set; `aigod_ui_get` reports the current game state.
+- Layer state is a player preference: the game saves it in the player config, so it survives a game restart. Callers restore what they changed.
+
 ### 2.11 Markers (g12)
 | Command | Args | Result |
 |---|---|---|
@@ -295,8 +299,11 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | `BridgePort` | `call(name, args) -> dict`, `health() -> dict` | `aigod.bridge.client` | `fake_bridge` |
 | `Clock` | `now_wall()`, `rec_time() -> float|None` (sync) | `aigod.studio.cues.clock` | `FixedClock` |
 | `EventBus` | `publish(Event)`, `subscribe(filter) -> AsyncIterator[Event]` | `aigod.events.bus` | in-memory |
-| `ManaLedger` | `price(god, tool, args) -> int` (sync; patron checks use a cached ownership grid), `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id) -> None`, `refund(reservation_id) -> None`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None) -> None` | `aigod.mana` | – |
+| `ManaLedger` | `price(god, tool, args, *, price_key: str\|None = None, units: int = 1) -> int` (sync; patron checks use a cached ownership grid; the pipeline passes the tool's `price_key` and `units = spec.cost_units(validated_params)` or 1; the ledger multiplies by `units`). The human (`god = "human"`) is handled before any registry lookup: price 0 and a no-op reservation unless `human_uses_mana`. `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id) -> None`, `refund(reservation_id) -> None`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None) -> None` | `aigod.mana` | – |
 | `ServiceContainer` | `get(port_name)`, `set(port_name, impl)` (sync) | `aigod.core.container` | plain dict |
+| `TurnGate` | `check(identity, spec) -> None` (raises `NOT_YOUR_TURN`); optional sync `settled(identity, spec, ok: bool) -> None`, called once after the call settles (success or failure) | `aigod.time` (h07) | – |
+| `DecisionLog` | `next_seq() -> int` (sync), `record(ActionRecord) -> None` | `aigod.decisions` (h10) | – |
+| `PromptPacks` | `list_for(identity) -> list[{id, title, description}]` (sync), `render(pack_id, identity, balance: int\|None) -> str` (sync; the caller fetches the balance first) | `aigod.prompts` (h15) | – |
 | `TtsEngine` | `synthesize(text, voice) -> Path` (wav), `voices() -> list`. `voice` is the `voice_id` string; implementations may add keyword-only `speed: float = 1.0, pitch: float = 0.0` (from `CharacterSheet.voice`). Callers get the duration from the WAV with `aigod.studio.tts.wav_duration(path)`. Engines also have `async warmup()` (import, resolve the device, load the model); the hub calls it at startup and `aigod serve` exits with a clear message if it fails. The returned path may be a cache file: the caller copies it into the episode `audio/` folder at once. Synthesis runs in a worker thread, never on the event loop | `aigod.studio.tts.*` | `NullTts` (writes silence) |
 | `ImageBackend` | `generate(prompt, width: int, height: int, seed: int\|None = None) -> bytes` (png) | `aigod.studio.images.*` | `SolidColorImages` |
 | `LlmClient` | `chat(messages, tools, model, max_tokens) -> LlmResponse`. `LlmResponse = {content: str\|null, tool_calls: [{id, name, args: dict}], model, tokens_in: int, tokens_out: int, usd: float\|null}` (`usd` from the price table; null when the model has no price) | `aigod.runner.llm` | `ScriptedLlm` |
