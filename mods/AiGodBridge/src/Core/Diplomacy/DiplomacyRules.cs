@@ -51,7 +51,8 @@ namespace AiGodBridge.Core.Diplomacy
             FormattableString.Invariant($"kingdom {kingdomId} could not join alliance {allianceId}");
 
         public static string? CityRebel(long cityId, bool alive, bool hasLeader,
-            KingdomCheck? kingdom, bool leaderIsKing, bool capital, bool oneCity, bool leaderHasPlot)
+            KingdomCheck? kingdom, bool leaderIsKing, bool capital, bool oneCity, bool leaderHasPlot,
+            bool plotAvailable, bool worldLawsAllow, bool hasClan, bool civilizedUnit, bool assignedToCity, bool canBeForced)
         {
             if (!alive)
                 return FormattableString.Invariant($"city {cityId} is not alive");
@@ -70,6 +71,18 @@ namespace AiGodBridge.Core.Diplomacy
                 return FormattableString.Invariant($"city {cityId} is the capital");
             if (leaderHasPlot)
                 return FormattableString.Invariant($"city {cityId}'s leader already has a plot");
+            if (!plotAvailable)
+                return "rebellion plot type is unavailable";
+            if (!worldLawsAllow)
+                return "rebellions are switched off by a world law";
+            if (!hasClan)
+                return FormattableString.Invariant($"city {cityId}'s leader has no clan");
+            if (!civilizedUnit)
+                return FormattableString.Invariant($"city {cityId}'s leader is not a unit of its civilized kingdom");
+            if (!assignedToCity)
+                return FormattableString.Invariant($"city {cityId}'s leader is not assigned to the city");
+            if (!canBeForced)
+                return FormattableString.Invariant($"city {cityId}'s rebellion plot cannot be forced");
             return null;
         }
 

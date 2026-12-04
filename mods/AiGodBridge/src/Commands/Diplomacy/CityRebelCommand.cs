@@ -26,6 +26,9 @@ namespace AiGodBridge.Commands.Diplomacy
             var city = DiplomacyWorld.City(world, cityId);
             var leader = city.leader;
             var kingdom = city.kingdom;
+            var asset = global::AssetManager.plots_library?.get("rebellion");
+            var civilizedUnit = kingdom != null && leader?.kingdom == kingdom && leader.isKingdomCiv();
+            var assignedToCity = leader?.city == city && leader.isCityLeader();
             DiplomacyWorld.Reject(DiplomacyRules.CityRebel(
                 city.id,
                 city.isAlive(),
@@ -34,10 +37,16 @@ namespace AiGodBridge.Commands.Diplomacy
                 leaderIsKing: leader?.isKing() == true,
                 capital: kingdom != null && city.isCapitalCity(),
                 oneCity: kingdom?.countCities() == 1,
-                leaderHasPlot: leader?.hasPlot() == true));
+                leaderHasPlot: leader?.hasPlot() == true,
+                plotAvailable: asset != null,
+                worldLawsAllow: asset?.isAllowedByWorldLaws() == true,
+                hasClan: leader?.hasClan() == true,
+                civilizedUnit: civilizedUnit,
+                assignedToCity: assignedToCity,
+                canBeForced: civilizedUnit && assignedToCity && asset?.check_can_be_forced?.Invoke(leader) != false));
 
             var before = kingdom!.id;
-            var plotId = RebellionStarter.Start(world, city, leader!);
+            var plotId = RebellionStarter.Start(world, asset!, leader!);
             var afterCity = city.kingdom?.id;
             var afterLeader = leader!.kingdom?.id;
             return new JObject

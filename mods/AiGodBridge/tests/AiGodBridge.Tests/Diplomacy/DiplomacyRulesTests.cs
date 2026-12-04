@@ -105,27 +105,42 @@ namespace AiGodBridge.Tests.Diplomacy
         [Fact]
         public void CityRebelRequiresALivingLeaderAndACivilizedKingdom()
         {
-            Assert.Null(DiplomacyRules.CityRebel(3, true, true, Kingdom(1), false, false, false, false));
+            Assert.Null(DiplomacyRules.CityRebel(3, true, true, Kingdom(1), false, false, false, false,
+                    true, true, true, true, true, true));
             Assert.Equal("city 3 is not alive",
-                DiplomacyRules.CityRebel(3, false, true, Kingdom(1), false, false, false, false));
+                DiplomacyRules.CityRebel(3, false, true, Kingdom(1), false, false, false, false,
+                    true, true, true, true, true, true));
             Assert.Equal("city 3 has no leader",
-                DiplomacyRules.CityRebel(3, true, false, Kingdom(1), false, false, false, false));
+                DiplomacyRules.CityRebel(3, true, false, Kingdom(1), false, false, false, false,
+                    true, true, true, true, true, true));
             Assert.Equal("city 3 has no kingdom",
-                DiplomacyRules.CityRebel(3, true, true, null, false, false, false, false));
+                DiplomacyRules.CityRebel(3, true, true, null, false, false, false, false,
+                    true, true, true, true, true, true));
             Assert.Equal("kingdom 9 is not civilized",
-                DiplomacyRules.CityRebel(3, true, true, Kingdom(9, wild: true), false, false, false, false));
+                DiplomacyRules.CityRebel(3, true, true, Kingdom(9, wild: true), false, false, false, false,
+                    true, true, true, true, true, true));
         }
 
         [Theory]
-        [InlineData(true, false, false, false, "city 3's leader is the king")]
-        [InlineData(false, true, false, false, "city 3 is the capital")]
-        [InlineData(false, true, true, false, "kingdom 1 has only one city")]
-        [InlineData(false, false, false, true, "city 3's leader already has a plot")]
-        public void CityRebelRejectsIneligiblePlots(
-            bool leaderIsKing, bool capital, bool oneCity, bool leaderHasPlot, string message)
+        [InlineData(true, true, true, true, false, false, false, false, false, false, "city 3's leader is the king")]
+        [InlineData(false, true, true, true, false, false, false, false, false, false, "kingdom 1 has only one city")]
+        [InlineData(false, false, true, true, false, false, false, false, false, false, "city 3 is the capital")]
+        [InlineData(false, false, false, true, false, false, false, false, false, false, "city 3's leader already has a plot")]
+        [InlineData(false, false, false, false, false, false, false, false, false, false, "rebellion plot type is unavailable")]
+        [InlineData(false, false, false, false, true, false, false, false, false, false, "rebellions are switched off by a world law")]
+        [InlineData(false, false, false, false, true, true, false, false, false, false, "city 3's leader has no clan")]
+        [InlineData(false, false, false, false, true, true, true, false, false, false, "city 3's leader is not a unit of its civilized kingdom")]
+        [InlineData(false, false, false, false, true, true, true, true, false, false, "city 3's leader is not assigned to the city")]
+        [InlineData(false, false, false, false, true, true, true, true, true, false, "city 3's rebellion plot cannot be forced")]
+        [InlineData(false, false, false, false, true, true, true, true, true, true, null)]
+        public void CityRebelReturnsFirstRejection(
+            bool leaderIsKing, bool oneCity, bool capital, bool leaderHasPlot, bool plotAvailable,
+            bool worldLawsAllow, bool hasClan, bool civilizedUnit, bool assignedToCity, bool canBeForced,
+            string? message)
         {
             Assert.Equal(message, DiplomacyRules.CityRebel(
-                3, true, true, Kingdom(1), leaderIsKing, capital, oneCity, leaderHasPlot));
+                3, true, true, Kingdom(1), leaderIsKing, capital, oneCity, leaderHasPlot,
+                plotAvailable, worldLawsAllow, hasClan, civilizedUnit, assignedToCity, canBeForced));
         }
 
         [Fact]
