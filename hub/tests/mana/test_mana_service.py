@@ -25,6 +25,7 @@ from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core.app import build_app
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
+from aigod.core.testing import write_test_importance
 from aigod.mana import service
 from aigod.mana.ledger import ManaLedger
 
@@ -159,6 +160,7 @@ async def test_the_app_discovers_the_service(
     app_dir = tmp_path / "config"
     app_dir.mkdir()
     (app_dir / "gods.toml").write_text(GODS_TOML, encoding="utf-8")
+    write_test_importance(app_dir)
     (app_dir / "balance.toml").write_text(
         (config_dir / "balance.toml").read_text(encoding="utf-8"), encoding="utf-8"
     )
