@@ -112,22 +112,25 @@ async def _palette_count(bridge: Any, kingdom_id: int) -> int:
     raise ValueError(f"color_index {COLOR_PROBE} was accepted; there is no color range")
 
 
-async def _index_of_color(
-    bridge: Any, kingdom_id: int, color_hex: object, count: int
-) -> int | None:
-    """The swatch index whose color is `color_hex`.
-
-    The index of the current color is not readable, so this walks the palette
-    from 0 and stops on the first match, which leaves the kingdom's color as it
-    started. A bridge error is not swallowed: it means the walk stopped early.
-    """
-    for index in range(count):
-        result = await bridge.call(
-            "aigod_kingdom_set", {"kingdom_id": kingdom_id, "color_index": index}
-        )
-        if _same_color(result.get("color_hex"), color_hex):
-            return index
+def _rgb(color: object) -> bytes | None:
+    if isinstance(color, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", color):
+        return bytes.fromhex(color[1:])
     return None
+
+
+def _restore_index(palette: dict[int, str], original: object) -> int:
+    for index, swatch in palette.items():
+        if _same_color(swatch, original):
+            return index
+    rgb = _rgb(original)
+    if rgb is None:
+        return next(iter(palette))
+
+    def distance(index: int) -> int:
+        candidate = bytes.fromhex(palette[index][1:])
+        return sum((a - b) ** 2 for a, b in zip(candidate, rgb, strict=True))
+
+    return min(palette, key=distance)
 
 
 async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, str]]:
@@ -152,40 +155,41 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
     original_city_name = city["name"]
     steps.append(("find a city", True, f"city {city_id} '{original_city_name}'"))
 
-    # The color index the kingdom starts on, and the swatch the check moves to.
-    # Finding the starting index changes the color, so it runs inside the try:
-    # the finally below puts it back even when discovery fails.
+    palette: dict[int, str] = {}
     original_index: int | None = None
     target_index: int | None = None
     color_count = 0
 
     try:
+        walk_error = ""
         try:
             color_count = await _palette_count(bridge, kingdom_id)
-            original_index = await _index_of_color(bridge, kingdom_id, original_color, color_count)
+            for index in range(color_count):
+                result = await bridge.call(
+                    "aigod_kingdom_set", {"kingdom_id": kingdom_id, "color_index": index}
+                )
+                swatch = result.get("color_hex")
+                if isinstance(swatch, str) and _rgb(swatch) is not None:
+                    palette[index] = swatch
         except Exception as error:  # noqa: BLE001
-            steps.append(("find the kingdom color", False, str(error)))
+            walk_error = f" (walk stopped: {error})"
+
+        if palette:
+            original_index = _restore_index(palette, original_color)
+            indices = list(palette)
+            start = indices.index(original_index) + COLOR_STEP
+            for offset in range(len(indices)):
+                index = indices[(start + offset) % len(indices)]
+                if not _same_color(palette[index], original_color):
+                    target_index = index
+                    break
+            discovery = f"restore color index {original_index} from {len(palette)} swatches"
         else:
-            if original_index is None:
-                steps.append(
-                    (
-                        "find the kingdom color",
-                        False,
-                        f"no swatch among {color_count} matches {original_color}",
-                    )
-                )
-            else:
-                target_index = (original_index + COLOR_STEP) % color_count
-                steps.append(
-                    (
-                        "find the kingdom color",
-                        True,
-                        f"color index {original_index} of {color_count}, moving to {target_index}",
-                    )
-                )
+            discovery = "no usable swatch was reachable"
+        steps.append(("find the kingdom color", bool(palette), discovery + walk_error))
 
         await _rename_kingdom(bridge, ask, steps, kingdom_id, original_kingdom_name)
-        if target_index is not None and color_count > 1:
+        if target_index is not None:
             await _recolor_kingdom(bridge, ask, steps, kingdom_id, original_color, target_index)
         if color_count > 0:
             await _check_bad_color(bridge, steps, kingdom_id, color_count)
@@ -201,6 +205,7 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
                 original_city_name,
                 original_color,
                 original_index,
+                palette.get(original_index) if original_index is not None else None,
             )
         )
 
@@ -346,8 +351,10 @@ async def _restore(
     city_name: str,
     color_hex: object,
     color_index: int | None,
+    restore_hex: str | None,
 ) -> tuple[str, bool, str]:
     """Put both names and the color back. Never raises, so it cannot hide an earlier error."""
+    notes = []
     problems = []
     for label, call in (
         ("kingdom name", ("aigod_kingdom_set", {"kingdom_id": kingdom_id, "name": kingdom_name})),
@@ -362,7 +369,7 @@ async def _restore(
         ("city name", ("aigod_city_set", {"city_id": city_id, "name": city_name})),
     ):
         if call is None:
-            problems.append(f"{label}: the starting index was never found, restore it by hand")
+            problems.append(f"{label}: no usable swatch was reachable")
             continue
         try:
             await bridge.call(call[0], call[1])
@@ -381,10 +388,20 @@ async def _restore(
             )
         if final_city.get("name") != city_name:
             problems.append(f"city name is {final_city.get('name')!r}, expected {city_name!r}")
-        if not _same_color(final_kingdom.get("color_hex"), color_hex):
+        if restore_hex is not None and not _same_color(final_kingdom.get("color_hex"), restore_hex):
             problems.append(
-                f"kingdom color is {final_kingdom.get('color_hex')}, expected {color_hex}"
+                f"kingdom color is {final_kingdom.get('color_hex')}, expected {restore_hex}"
             )
 
-    detail = "; ".join([*problems, "A rename leaves custom_name true and adds past_names entries."])
+        elif restore_hex is not None and not _same_color(restore_hex, color_hex):
+            reason = (
+                f"nearest to original {color_hex}"
+                if _rgb(color_hex) is not None
+                else f"original color {color_hex!r} has no RGB value"
+            )
+            notes.append(f"restored to swatch {color_index} ({restore_hex}), {reason}")
+
+    detail = "; ".join(
+        [*problems, *notes, "A rename leaves custom_name true and adds past_names entries."]
+    )
     return "Restore the kingdom and city", not problems, detail

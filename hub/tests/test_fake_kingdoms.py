@@ -412,7 +412,7 @@ async def test_livecheck_restores_after_a_failed_rename(
     assert any(name == "Restore the kingdom and city" and passed for name, passed, _d in steps)
 
 
-async def test_livecheck_reports_a_failed_color_restore(
+async def test_livecheck_reports_no_reachable_swatch(
     bridge: Any, fake_world: FakeWorld, g14: ModuleType
 ) -> None:
     # The palette walk is how the check learns the starting index, so failing it
@@ -425,7 +425,24 @@ async def test_livecheck_reports_a_failed_color_restore(
     assert "no route" in discovery
     name, passed, detail = steps[-1]
     assert (name, passed) == ("Restore the kingdom and city", False)
-    assert "restore it by hand" in detail
+    assert "no usable swatch was reachable" in detail
+
+
+@pytest.mark.parametrize("interrupted", [False, True])
+async def test_livecheck_restores_nearest_reachable_swatch(
+    bridge: Any, fake_world: FakeWorld, g14: ModuleType, interrupted: bool
+) -> None:
+    fake_world.kingdom(1).color_hex = "#001003"
+    fake_world.ext[KINGDOM_COLORS_KEY] = ["#ffffff", "#001000", "#001004", "#000000"]
+    if interrupted:
+        bridge = _Flaky(bridge, [(lambda cmd, args: args.get("color_index") == 2, "no route")])
+
+    steps = await g14.run(bridge, lambda _: True)
+
+    index, color = (1, "#001000") if interrupted else (2, "#001004")
+    assert all(passed for _, passed, _ in steps), steps
+    assert fake_world.kingdom(1).color_hex == color
+    assert f"restored to swatch {index} ({color}), nearest to original #001003" in steps[-1][2]
 
 
 async def test_livecheck_reports_a_failed_city_restore(
