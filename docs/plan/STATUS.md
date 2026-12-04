@@ -50,7 +50,7 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and m
 | h13-highlights | 3 | todo | Cursor Grok 4.7 (high) | h08-event-bus, h12-stats-reader | – | – |  |
 | c01-character-sheets | 3 | todo | Antigravity Hydrogen (high) | h02-god-registry | – | – |  |
 | c02-image-engine | 3 | todo | Antigravity Hydrogen (high) | c01-character-sheets | – | – |  |
-| c03-tts-engine | 3 | todo | Antigravity Hydrogen (high) | f02-contracts | – | – |  |
+| c03-tts-engine | 3 | running | Antigravity Hydrogen (high) | f02-contracts | wp/c03-tts-engine | – | Launched from 1c7478d (pipelined, Phase 2 WP with no open dependency) |
 | c04-speech-queue | 3 | todo | Antigravity Hydrogen (high) | c03-tts-engine, p01-cue-clock, o01-overlay-server | – | – |  |
 | p01-cue-clock | 3 | todo | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | – | – |  |
 | p02-obs | 3 | todo | Cursor Grok 4.7 (high) | p01-cue-clock | – | – |  |

@@ -4,7 +4,7 @@ Agents cannot run these. A human runs them and pastes results into STATUS.md.
 
 ## Setup (every session)
 
-1. BepInEx 5 (x64) is unpacked into `C:\Program Files (x86)\Steam\steamapps\common\worldbox` and WorldBoxBridge 0.6.0 is in `BepInEx/plugins/`. On Windows no Steam launch option is needed.
+1. BepInEx 5 (x64) is unpacked into the game folder and WorldBoxBridge 0.6.0 is in `BepInEx/plugins/`. Windows (`win_x64` build): no Steam launch option is needed. Linux (native build, `linux_x64` BepInEx): set the Steam launch option `"<game folder>/run_bepinex.sh" %command%`. Run live checks on both OSes before a milestone.
 2. Start WorldBox. Load or generate a world. Close the welcome window.
 3. Check `BepInEx/LogOutput.log` contains:
    - `[Info: WorldBoxBridge] listening on http://127.0.0.1:8723`

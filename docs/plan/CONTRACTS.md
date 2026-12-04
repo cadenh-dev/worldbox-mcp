@@ -313,13 +313,17 @@ Every acting tool accepts an optional `intent` string (§4.1).
 ```toml
 [hub]      host = "127.0.0.1"   port = 8730   episodes_dir = "episodes"   data_dir = "data"
 [bridge]   url = "http://127.0.0.1:8723"   token_env = "WORLDBOX_MCP_TOKEN"   # empty env → read WorldBoxBridge.cfg
-[game]     dir = "C:/Program Files (x86)/Steam/steamapps/common/worldbox"   stats_db = "~/AppData/LocalLow/mkarpenko/WorldBox/stats.s3db"
+[game]     dir = "auto"   stats_db = "auto"            # or explicit paths; see the notes below
 [events]   poll_interval_s = 1.0
 [snapshots] every_years = 25   keep = 12   pre_destructive = true
 [obs]      enabled = false   url = "ws://127.0.0.1:4455"   password_env = "OBS_PASSWORD"
-[tts]      engine = "kokoro"   live_playback = false
+[tts]      engine = "kokoro"   device = "auto"   live_playback = false     # device: auto | cpu | cuda
 [images]   backend = "local_file"
 ```
+The hub runs on Windows and Linux (DECISIONS D-17). `"auto"` paths resolve per OS; an explicit path always wins, and `~` and `${ENV}` expand:
+- `game.dir = "auto"`: the first folder that contains `worldbox_Data` among the Steam libraries listed in `libraryfolders.vdf` (Steam root on Windows from `HKCU\Software\Valve\Steam\SteamPath`, default `C:/Program Files (x86)/Steam`; on Linux `~/.local/share/Steam`, then `~/.steam/steam`), each plus `steamapps/common/worldbox`. Not found: the hub still starts; commands that need the game folder fail with a clear message.
+- `game.stats_db = "auto"`: Windows `~/AppData/LocalLow/mkarpenko/WorldBox/stats.s3db`; Linux `~/.config/unity3d/mkarpenko/WorldBox/stats.s3db`.
+- `tts.device = "auto"`: CUDA when a CUDA GPU and a CUDA-enabled runtime are present, otherwise CPU. `cpu` and `cuda` force it; `cuda` without a GPU is a startup error. Any later local model (STT, images) follows the same rule.
 
 ### 9.2 `config/gods.toml` (example committed as `gods.example.toml`)
 ```toml
