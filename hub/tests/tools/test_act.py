@@ -14,7 +14,7 @@ from aigod.contracts.config import HubConfig
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core.app import build_app
 from aigod.core.container import ServiceContainer
-from aigod.core.testing import FixedClock
+from aigod.core.testing import FixedClock, write_test_importance
 from aigod.gods.permissions import can_use
 from aigod.tools import ToolContext, ToolResult, load_all
 from aigod.tools._macros import MAX_STAMPS, TilePoint, area_stamps
@@ -782,6 +782,7 @@ patron_kingdom = 1
 """,
         encoding="utf-8",
     )
+    write_test_importance(cfg_dir)
     monkeypatch.setenv("AIGOD_CONFIG_DIR", str(cfg_dir))
     monkeypatch.setenv("H05_GOD_TOKEN", GOD_TOKEN)
     monkeypatch.setenv("H05_BRIDGE_TOKEN", "h05-test-bridge")
