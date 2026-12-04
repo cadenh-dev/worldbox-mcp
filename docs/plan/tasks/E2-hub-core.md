@@ -289,9 +289,9 @@ class ToolResult:
 
 **Write scope**: `hub/src/aigod/decisions/**`, `hub/tests/decisions/**`.
 
-**Spec**: provides the `decision_log` port the pipeline calls (`record(ActionRecord)`), an in-memory index (by god, by tool), `query(god_id?, after_seq?, limit)`, `costs()` summary (mana per god, USD/tokens per god when the runner fills them). Publishes `god_action` events through `event_bus` if present (this is what attribution uses).
+**Spec**: provides the `decision_log` port the pipeline calls (`record(ActionRecord)`), an in-memory index (by god, by tool), `query(god_id?, after_seq?, limit)`, `costs()` summary (mana per god, USD/tokens per god when the runner fills them). Does NOT publish `god_action`: the pipeline (h03, x04) already publishes it with `year`, `game_time`, `x`, `y` (CONTRACTS 3.2). Implements CONTRACTS §7 `DecisionLog` (`next_seq()` sync, `record` async).
 
-**Acceptance**: records written with all fields; query filters; `god_action` published with `params.tool/args/cost`.
+**Acceptance**: records written with all fields; query filters; `next_seq` continues after a restart and skips a torn last line; nothing published.
 
 ---
 
