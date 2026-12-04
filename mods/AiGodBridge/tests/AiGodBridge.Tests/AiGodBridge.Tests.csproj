@@ -7,23 +7,21 @@
     <IsPackable>false</IsPackable>
     <AssemblyName>AiGodBridge.Tests</AssemblyName>
     <RootNamespace>AiGodBridge.Tests</RootNamespace>
-    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
     <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5" PrivateAssets="all" />
-    <PackageReference Include="FluentAssertions" Version="8.8.0" />
+    <!-- 7.2.2 is the last Apache-2.0 release; 8.x moved to a paid licence. -->
+    <PackageReference Include="FluentAssertions" Version="7.2.2" />
     <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
   </ItemGroup>
 
-  <!-- Compile the plugin's game-free code. No game or Unity references here. -->
+  <!-- Compile the plugin's game-free code. No game or Unity references here.
+       Local *.cs files are picked up by the SDK defaults. -->
   <ItemGroup>
     <Compile Include="../../src/Core/**/*.cs" LinkBase="Core" />
-    <Compile Remove="../../src/Core/**/obj/**" />
-    <Compile Remove="../../src/Core/**/bin/**" />
-    <Compile Include="SmokeTests.cs" />
   </ItemGroup>
 
 </Project>
