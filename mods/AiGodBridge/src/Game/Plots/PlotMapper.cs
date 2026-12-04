@@ -9,9 +9,10 @@ namespace AiGodBridge.Game.Plots;
 /// Fields used:
 /// - `id`: `plot.getID()` (`PlotData.id`).
 /// - `type_id`: `plot.getAsset().id`, else the saved `plot.data.plot_type_id`.
-/// - `author_actor_id`: `plot.data.founder_id`. The live `getAuthor()` is null
-///   once the author is gone, while the founder id stays valid and is what the
-///   plots window shows as "started by".
+/// - `author_actor_id`: `plot.data.founder_id`, mapped by `PlotAuthor` so the
+///   game's -1 placeholder becomes null. The live `getAuthor()` is null once
+///   the author's unit is gone, while the founder id stays valid and is what
+///   the plots window shows as "started by".
 /// - `state`: `plot.getState()` (`PlotState` ordinal mapped by
 ///   `PlotStateNames`; the enum has no reference in `src/Core`).
 /// - `progress`: `plot.getProgress() / plot.getProgressMax()`, where
@@ -19,19 +20,24 @@ namespace AiGodBridge.Game.Plots;
 ///   `PlotAsset.progress_needed`. The contract field is a 0..1 share.
 ///
 /// The manager can hand back a plot that is already disposed (`data` or the
-/// asset cleared) for a frame, so every read is guarded.
+/// asset cleared) for a frame, so every read is guarded and a plot whose data
+/// is gone is reported as null so the list can skip it.
 /// </summary>
 internal static class PlotMapper
 {
-    public static JObject Entry(global::Plot plot)
+    /// <summary>The contract entry, or null when the plot's data is already gone.</summary>
+    public static JObject? Entry(global::Plot plot)
     {
         var data = plot.data;
+        if (data == null)
+            return null;
+
         var asset = plot.getAsset();
         return new JObject
         {
-            ["id"] = SafeId(plot),
-            ["type_id"] = PlotTypeCatalog.TypeIdOf(asset?.id, data?.plot_type_id),
-            ["author_actor_id"] = data?.founder_id ?? -1L,
+            ["id"] = data.id,
+            ["type_id"] = PlotTypeCatalog.TypeIdOf(asset?.id, data.plot_type_id),
+            ["author_actor_id"] = Id(PlotAuthor.FromFounderId(data.founder_id)),
             ["state"] = SafeState(plot),
             ["progress"] = Progress(plot),
         };
@@ -51,17 +57,8 @@ internal static class PlotMapper
         }
     }
 
-    private static long SafeId(global::Plot plot)
-    {
-        try
-        {
-            return plot.getID();
-        }
-        catch (System.Exception)
-        {
-            return -1L;
-        }
-    }
+    /// <summary>An id key: the number, or an explicit null for no value.</summary>
+    private static JToken Id(long? id) => id is long value ? new JValue(value) : JValue.CreateNull();
 
     private static string SafeState(global::Plot plot)
     {

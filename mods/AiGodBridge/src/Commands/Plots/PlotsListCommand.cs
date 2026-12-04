@@ -18,10 +18,11 @@ internal sealed class PlotsListCommand : AiGodCommandBase
 {
     public override string Name => "aigod_plots_list";
     public override string Description =>
-        "Lists the world's plots: id, type_id, author_actor_id, state "
-        + "(active|finished|cancelled) and progress (0..1 of the plot's target). "
-        + "The game drops a plot a moment after it finishes, so the list is "
-        + "effectively the active plots. Paginated with limit/offset.";
+        "Lists the world's plots: id, type_id, author_actor_id (null when unknown), "
+        + "state (active|finished|cancelled|unknown) and progress (0..1 of the plot's "
+        + "target). The game drops a plot a moment after it finishes, so the list is "
+        + "effectively the active plots. Paginated with limit/offset; use limit 500 "
+        + "for a full read.";
     public override CommandCategory Category => CommandCategory.Read;
 
     public override JObject Schema => new SchemaBuilder()
@@ -40,10 +41,12 @@ internal sealed class PlotsListCommand : AiGodCommandBase
         var plots = plotManager == null
             ? new List<JObject>()
             : plotManager
-                .Where(plot => plot != null)
+                .Where(plot => plot?.data != null)
                 // The manager enumerates a hash set; id order keeps pages stable.
-                .OrderBy(plot => plot.getID())
-                .Select(PlotMapper.Entry)
+                .OrderBy(plot => plot.data.id)
+                .Select(plot => PlotMapper.Entry(plot))
+                .Where(entry => entry != null)
+                .Select(entry => entry!)
                 .ToList();
 
         var page = Paging.Apply(plots, limit, offset);

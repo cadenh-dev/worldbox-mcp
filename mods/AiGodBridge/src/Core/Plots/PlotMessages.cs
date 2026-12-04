@@ -13,6 +13,13 @@ public static class PlotMessages
     public static string CouldNotStart(string? reason) =>
         string.IsNullOrEmpty(reason) ? "plot could not start" : $"plot could not start: {reason}";
 
+    /// <summary>
+    /// `GAME_REJECTED` for a start the game declined after every gate passed:
+    /// the type's own target search found nothing, or the caller had no type.
+    /// </summary>
+    public static string NoTarget(string? typeId) =>
+        CouldNotStart(PlotStartGate.NoTargetReason(typeId) ?? PlotStartGate.UnknownTarget);
+
     /// <summary>`UNKNOWN_ASSET` for a plot type id that is not in the catalog.</summary>
     public static string UnknownType(string typeId) =>
         FormattableString.Invariant($"unknown plot type '{typeId}'");
