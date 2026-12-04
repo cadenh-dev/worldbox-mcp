@@ -1,0 +1,96 @@
+{
+  "goal": "Wave 3 of the AI God plan: the fake bridge for tests (f03) and the hub skeleton (h01), in parallel. Both need f02 merged.",
+  "mode": "delegated",
+  "ignore_cost": false,
+  "units": [
+    {
+      "id": "f03-fake-bridge",
+      "title": "f03-fake-bridge: Fake bridge for tests",
+      "role": "implementation",
+      "objective": "In-memory fake of the upstream bridge protocol with drop-in handlers, a deterministic world fixture and a BridgePort client.",
+      "depends_on": [],
+      "isolation": "worktree",
+      "mode": "async",
+      "target": {
+        "providerInstanceId": "cursor",
+        "model": "deepseek-v41-flash-1017",
+        "options": {
+          "reasoning_effort": "max"
+        }
+      },
+      "write_scope": [
+        "hub/tests/fakes/fake_bridge.py",
+        "hub/tests/fakes/fake_world.py",
+        "hub/tests/fakes/world_fixture.py",
+        "hub/tests/fakes/client.py",
+        "hub/tests/fakes/handlers/upstream_*.py",
+        "hub/tests/fakes/handlers/aigod_meta.py",
+        "hub/tests/test_fake_bridge.py",
+        "hub/tests/conftest.py"
+      ],
+      "acceptance": [
+        "Wrong token -> 401 + UNAUTHORIZED; unknown command -> 404 + UNKNOWN_COMMAND; bad power id -> 400 + UNKNOWN_ASSET with did_you_mean (status codes and envelopes from docs/upstream/worldbox-mcp/protocol.md).",
+        "query_actors pagination returns has_more correctly.",
+        "A handler module created at test time in a temp package is discovered (test the discovery function with an explicit package path); duplicate command names across handler modules raise at startup.",
+        "FakeBridgeClient satisfies isinstance(x, BridgePort) from aigod.contracts.ports, and its call() raises aigod.contracts.errors.HubError for bridge errors with detail.bridge_code set, the same mapping h01's real client uses (GAME_REJECTED stays; UNKNOWN_ASSET, BAD_ARGS, OUT_OF_BOUNDS -> BAD_ARGS; others -> INTERNAL; detail.did_you_mean passed through).",
+        "aigod_ping and aigod_world_time results validate against PingResult and WorldTimeResult from aigod.contracts.bridge; aigod_world_time with no world returns the GAME_REJECTED error per CONTRACTS.md 2.1.",
+        "make_world(seed=1) is deterministic (two calls give equal worlds)."
+      ],
+      "commands": [
+        "make check-py",
+        "make check"
+      ],
+      "deliverable": "Commits on branch wp/f03-fake-bridge in the delegate worktree; report with test output.",
+      "brief": "ROLE: implementation\nOBJECTIVE: Complete work package f03-fake-bridge (\"Fake bridge for tests\") exactly as its section specifies.\n\nCONTEXT\n- Repository: C:\\Users\\minisforum-zach\\worldbox-mcp (use the worktree you are given)\n- Base branch: ai-god-plan at <BASE> (your worktree starts there; check with `git log -1 --oneline`). Create and work on branch wp/f03-fake-bridge.\n- Read first, in this order, and nothing else unless the WP says so:\n  1. AGENTS.md\n  2. docs/plan/tasks/E0-foundation.md: the \"Epic context\" section, then the \"f03-fake-bridge\" section\n  3. docs/plan/CONTRACTS.md sections 1, 2.1 and 7\n  4. docs/upstream/worldbox-mcp/protocol.md, command-reference.md and examples/ScreenshotCommand.cs.txt\n  5. docs/plan/GAME_API.md section 6 (law ids for the fixture world)\n  6. The aigod.contracts package (hub/src/aigod/contracts, merged from f02): ports.py, errors.py, bridge.py\n- Environment: Windows 11; run every command in Git Bash. .NET SDK in ~/.dotnet: run `export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH` first. uv for Python 3.12. GNU make 4.4.1 is on PATH. WorldBox 0.51.2 is installed at C:\\Program Files (x86)\\Steam\\steamapps\\common\\worldbox with BepInEx 5.4.23.6 and WorldBoxBridge 0.6.0. You must not start the game.\n- h01-hub-skeleton runs in parallel and writes hub/src/aigod/core/** and hub/src/aigod/bridge/**. Do not import from aigod.bridge or aigod.core.config; your client is self-contained over httpx.ASGITransport.\n- The epic context defines the fake handler module shape (HANDLERS, optional SCHEMAS, FakeBridgeError). Later WPs drop handler modules into hub/tests/fakes/handlers/ without editing fake_bridge.py, so keep discovery generic.\n\nWRITE SCOPE\n- hub/tests/fakes/fake_bridge.py\n- hub/tests/fakes/fake_world.py\n- hub/tests/fakes/world_fixture.py\n- hub/tests/fakes/client.py\n- hub/tests/fakes/handlers/upstream_*.py\n- hub/tests/fakes/handlers/aigod_meta.py\n- hub/tests/test_fake_bridge.py\n- hub/tests/conftest.py (add fixtures only; keep existing content)\n\nDO NOT TOUCH\n- Any path outside the write scope, including docs/plan/**, docs/upstream/**, AGENTS.md, Makefile, hub/pyproject.toml, hub/uv.lock, hub/src/aigod/contracts/**, hub/schemas/**, mods/**.\n- Do not add dependencies. Do not reformat unrelated files.\n\nACCEPTANCE\n- Wrong token -> 401 + UNAUTHORIZED; unknown command -> 404 + UNKNOWN_COMMAND; bad power id -> 400 + UNKNOWN_ASSET with did_you_mean (status codes and envelopes from docs/upstream/worldbox-mcp/protocol.md).\n- query_actors pagination returns has_more correctly.\n- A handler module created at test time in a temp package is discovered (test the discovery function with an explicit package path); duplicate command names across handler modules raise at startup.\n- FakeBridgeClient satisfies isinstance(x, BridgePort) from aigod.contracts.ports, and its call() raises aigod.contracts.errors.HubError for bridge errors with detail.bridge_code set, the same mapping h01's real client uses (GAME_REJECTED stays; UNKNOWN_ASSET, BAD_ARGS, OUT_OF_BOUNDS -> BAD_ARGS; others -> INTERNAL; detail.did_you_mean passed through).\n- aigod_ping and aigod_world_time results validate against PingResult and WorldTimeResult from aigod.contracts.bridge; aigod_world_time with no world returns the GAME_REJECTED error per CONTRACTS.md 2.1.\n- make_world(seed=1) is deterministic (two calls give equal worlds).\n- git diff --name-only <BASE>...wp/f03-fake-bridge lists only paths inside the write scope.\n- make check passes.\n\nCOMMANDS\n- make check-py\n- make check\n\nDELIVERABLE\n- Commits on wp/f03-fake-bridge in your worktree. Do not push and do not open a PR; the orchestrator merges. Never push to main.\n\nREPORT\n- Changed files; commands and results (paste the last lines of test output); what needs the live game; any upstream protocol detail you relied on that the docs leave vague; open questions.\n\nRULES\n- Do the work yourself. Do not start subagents.\n- Use the checkout you are given; do not create a worktree.\n- Do not modify files outside the write scope. Do not touch secrets. Do not start WorldBox, Steam or OBS.\n- No network: tests use httpx.ASGITransport only.\n- If the WP is unclear or conflicts with CONTRACTS.md, stop and ask one specific question with the options you considered.\n"
+    },
+    {
+      "id": "h01-hub-skeleton",
+      "title": "h01-hub-skeleton: Config, bridge client, episodes, app root, CLI",
+      "role": "implementation",
+      "objective": "Hub base: config loading, HubBridgeClient, episodes with JSONL writers, service container and app root, and the serve/episode/livecheck/bridge CLI commands.",
+      "depends_on": [],
+      "isolation": "worktree",
+      "mode": "async",
+      "target": {
+        "providerInstanceId": "cursor",
+        "model": "grok-4.7",
+        "options": {
+          "reasoning_effort": "high"
+        }
+      },
+      "write_scope": [
+        "hub/src/aigod/core/**",
+        "hub/src/aigod/bridge/**",
+        "hub/tests/core/**",
+        "hub/tests/bridge/**"
+      ],
+      "acceptance": [
+        "Tests: config loading with ~ and ${ENV} expansion and the config-dir search order; token read from a WorldBoxBridge.cfg fixture when the env var is empty; BUSY retry (respx or a fake app returning 503 then 200) with the 0.2/0.5/1.0 s schedule (patch the sleep); the error mapping table; JsonlWriter: 50 concurrent appends give 50 valid lines; service discovery runs provide() in PRIORITY order (temp package).",
+        "HubBridgeClient implements BridgePort (isinstance) and never logs or reprs the token (test it).",
+        "uv run aigod episode new --slug test creates a folder with a valid episode.json (EpisodeRecord from aigod.contracts.api).",
+        "uv run aigod livecheck --list lists hub/livecheck/checks/f04_ping.py (merged), loading check modules by file path.",
+        "The f01 tests in hub/tests/test_smoke.py still pass unchanged."
+      ],
+      "commands": [
+        "make check-py",
+        "cd hub && uv run aigod episode new --slug test",
+        "cd hub && uv run aigod livecheck --list",
+        "make check"
+      ],
+      "deliverable": "Commits on branch wp/h01-hub-skeleton in the delegate worktree; report with test output.",
+      "brief": "ROLE: implementation\nOBJECTIVE: Complete work package h01-hub-skeleton (\"Config, bridge client, episodes, app root, CLI\") exactly as its section specifies.\n\nCONTEXT\n- Repository: C:\\Users\\minisforum-zach\\worldbox-mcp (use the worktree you are given)\n- Base branch: ai-god-plan at <BASE> (your worktree starts there; check with `git log -1 --oneline`). Create and work on branch wp/h01-hub-skeleton.\n- Read first, in this order, and nothing else unless the WP says so:\n  1. AGENTS.md\n  2. docs/plan/tasks/E2-hub-core.md: the \"Epic context\" section, then the \"h01-hub-skeleton\" section\n  3. docs/plan/ARCHITECTURE.md\n  4. docs/plan/CONTRACTS.md sections 7, 9 and 10 (and 8.3 for HubError codes)\n  5. docs/upstream/worldbox-mcp/protocol.md\n  6. The aigod.contracts package (hub/src/aigod/contracts, merged from f02): config.py, ports.py, errors.py, api.py\n  7. hub/livecheck/checks/f04_ping.py (the first live check your runner must load)\n- Environment: Windows 11; run every command in Git Bash. .NET SDK in ~/.dotnet: run `export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH` first. uv for Python 3.12. GNU make 4.4.1 is on PATH. WorldBox 0.51.2 is installed at C:\\Program Files (x86)\\Steam\\steamapps\\common\\worldbox with BepInEx 5.4.23.6 and WorldBoxBridge 0.6.0. You must not start the game.\n- f03-fake-bridge runs in parallel and writes hub/tests/fakes/** and hub/tests/conftest.py. Do not depend on its fixtures; test your bridge client with respx (in the dev group) or a local ASGI app.\n- The real token lives in C:\\Program Files (x86)\\Steam\\steamapps\\common\\worldbox\\BepInEx\\config\\WorldBoxBridge.cfg. Never read, print or copy the real file in tests or reports; use a fixture file.\n- Episodes created by your manual acceptance run go to a temp dir or are deleted afterwards; episodes/ is git-ignored, do not commit them.\n\nWRITE SCOPE\n- hub/src/aigod/core/** (extend cli.py; keep its f01 structure and the command-module convention in core/commands/__init__.py)\n- hub/src/aigod/bridge/**\n- hub/tests/core/**\n- hub/tests/bridge/**\n\nDO NOT TOUCH\n- Any path outside the write scope, including docs/plan/**, docs/upstream/**, AGENTS.md, Makefile, hub/pyproject.toml, hub/uv.lock, hub/src/aigod/contracts/**, hub/schemas/**, mods/**.\n- Do not add dependencies. Do not reformat unrelated files.\n\nACCEPTANCE\n- Tests: config loading with ~ and ${ENV} expansion and the config-dir search order; token read from a WorldBoxBridge.cfg fixture when the env var is empty; BUSY retry (respx or a fake app returning 503 then 200) with the 0.2/0.5/1.0 s schedule (patch the sleep); the error mapping table; JsonlWriter: 50 concurrent appends give 50 valid lines; service discovery runs provide() in PRIORITY order (temp package).\n- HubBridgeClient implements BridgePort (isinstance) and never logs or reprs the token (test it).\n- uv run aigod episode new --slug test creates a folder with a valid episode.json (EpisodeRecord from aigod.contracts.api).\n- uv run aigod livecheck --list lists hub/livecheck/checks/f04_ping.py (merged), loading check modules by file path.\n- The f01 tests in hub/tests/test_smoke.py still pass unchanged.\n- git diff --name-only <BASE>...wp/h01-hub-skeleton lists only paths inside the write scope.\n- make check passes.\n\nCOMMANDS\n- make check-py\n- cd hub && uv run aigod episode new --slug test\n- cd hub && uv run aigod livecheck --list\n- make check\n\nDELIVERABLE\n- Commits on wp/h01-hub-skeleton in your worktree. Do not push and do not open a PR; the orchestrator merges. Never push to main.\n\nREPORT\n- Changed files; commands and results (paste the last lines of test output); what needs the live game; any upstream protocol detail you relied on that the docs leave vague; open questions.\n\nRULES\n- Do the work yourself. Do not start subagents.\n- Use the checkout you are given; do not create a worktree.\n- Do not modify files outside the write scope. Do not touch secrets. Do not start WorldBox, Steam or OBS.\n- If the WP is unclear or conflicts with CONTRACTS.md, stop and ask one specific question with the options you considered.\n"
+    }
+  ],
+  "integration": {
+    "order": [
+      "f03-fake-bridge",
+      "h01-hub-skeleton"
+    ],
+    "tests": [
+      "make check"
+    ],
+    "review": true,
+    "notes": "Each unit: Kiro (kiro:claude-haiku-5.5) K1-K3, then Sonnet 5.5 on claudePersonal. Both define shared interfaces (the fake bridge and handler discovery used by every later test; the service container, app root and bridge client used by every hub WP), so the orchestrator signs both off. Before launch: f02 accepted and merged, plan committed, clean tree, offpeak gate for the DeepSeek target. Wave 4 is g01, g02, g05, g06, g13, h02, h08, h12 (4 at a time)."
+  },
+  "fallback": "f03 (Cursor DeepSeek Flash) rate-limited: opencode:opencode-go/deepseek-v4.1-flash (variant=max, off-peak gate), then opencode:opencode/deepseek-v4.1-flash-free (variant=max), then acpRegistry_mistral_vibe:zai-glm-5-3 (thinking=max, mode=auto-approve). h01 (Cursor Grok 4.7) rate-limited: claudePersonal:claude-sonnet-5-5 (effort=high), claudeAgent if Claude Zach is limited. Note any swap in STATUS.md. Never route a unit to Opus."
+}
