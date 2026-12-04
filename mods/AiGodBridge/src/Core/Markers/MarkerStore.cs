@@ -74,16 +74,12 @@ public sealed class MarkerStore
     }
 
     // One marker by id, or all of them. Returns how many were removed.
-    // An unknown or already expired id is "marker <id> not found".
+    // An unknown or already expired id removes zero markers.
     public int Clear(double now, long? id = null)
     {
         Expire(now);
         if (id.HasValue)
-        {
-            if (!TryRemove(id.Value))
-                throw ArgError.NotFound("marker", id.Value);
-            return 1;
-        }
+            return TryRemove(id.Value) ? 1 : 0;
 
         var count = _active.Count;
         if (count > 0)

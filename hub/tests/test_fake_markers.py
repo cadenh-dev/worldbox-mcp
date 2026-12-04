@@ -205,8 +205,7 @@ async def test_keeps_64_and_drops_the_oldest(app: Starlette, fake_world: FakeWor
         await show(app, kind="sigil", x=10, y=12, duration_s=60)
     ids = [marker["id"] for marker in active_markers(fake_world)]
     assert ids == list(range(7, 71))
-    code, message = error_of(await post(app, "aigod_marker_clear", {"marker_id": 6}))
-    assert (code, message) == ("BAD_ARGS", "marker 6 not found")
+    assert (await post(app, "aigod_marker_clear", {"marker_id": 6}))["result"] == {"cleared": 0}
 
 
 async def test_markers_expire_when_their_time_is_up(app: Starlette, fake_world: FakeWorld) -> None:
@@ -216,8 +215,7 @@ async def test_markers_expire_when_their_time_is_up(app: Starlette, fake_world: 
     assert [m["id"] for m in active_markers(fake_world)] == [short, long]
     advance_markers(fake_world, 0.1)
     assert [m["id"] for m in active_markers(fake_world)] == [long]
-    code, message = error_of(await post(app, "aigod_marker_clear", {"marker_id": short}))
-    assert (code, message) == ("BAD_ARGS", f"marker {short} not found")
+    assert (await post(app, "aigod_marker_clear", {"marker_id": short}))["result"] == {"cleared": 0}
     advance_markers(fake_world, 10)
     assert active_markers(fake_world) == []
 
@@ -246,10 +244,7 @@ async def test_clear_one_and_clear_all(app: Starlette, fake_world: FakeWorld) ->
 async def test_clear_all_with_null_id_and_bad_ids(app: Starlette) -> None:
     await show(app, kind="sigil", x=10, y=12)
     assert (await post(app, "aigod_marker_clear", {"marker_id": None}))["result"] == {"cleared": 1}
-    assert error_of(await post(app, "aigod_marker_clear", {"marker_id": 42})) == (
-        "BAD_ARGS",
-        "marker 42 not found",
-    )
+    assert (await post(app, "aigod_marker_clear", {"marker_id": 42}))["result"] == {"cleared": 0}
     assert error_of(await post(app, "aigod_marker_clear", {"marker_id": "1"}))[0] == "BAD_ARGS"
     assert error_of(await post(app, "aigod_marker_clear", {"other": 1}))[0] == "BAD_ARGS"
 
@@ -278,9 +273,7 @@ async def test_works_through_the_bridge_client(bridge: FakeBridgeClient) -> None
         "aigod_marker_show", {"kind": "label", "x": 10, "y": 12, "text": "hi", "color_hex": RED}
     )
     assert shown == {"marker_id": 1}
-    with pytest.raises(HubError) as raised:
-        await bridge.call("aigod_marker_clear", {"marker_id": 9})
-    assert raised.value.code is HubErrorCode.BAD_ARGS
+    assert await bridge.call("aigod_marker_clear", {"marker_id": 9}) == {"cleared": 0}
     assert await bridge.call("aigod_marker_clear", {}) == {"cleared": 1}
 
 

@@ -9,7 +9,7 @@ Follows `Commands/Markers/*.cs` and `Core/Markers/*.cs`:
   ignores `text`.
 - At most 64 markers: the oldest is removed first. Ids rise from 1 and are never reused.
 - `duration_s` includes the fades. A marker is gone when its time is up, and clearing an
-  id that is gone is `BAD_ARGS` "marker N not found".
+  id that is gone returns `{"cleared": 0}`.
 - Markers are an overlay, not world data: a world load or generate removes them all, and a
   marker that follows an actor goes when the actor dies or leaves the world.
 
@@ -209,7 +209,7 @@ def aigod_marker_clear(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]
             del items[index]
             world.touch()
             return {"cleared": 1}
-    raise not_found("marker", marker_id)
+    return {"cleared": 0}
 
 
 HANDLERS = {

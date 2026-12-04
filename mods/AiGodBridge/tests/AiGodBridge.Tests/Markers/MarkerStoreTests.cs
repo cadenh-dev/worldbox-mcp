@@ -83,20 +83,23 @@ public sealed class MarkerStoreTests
     }
 
     [Fact]
-    public void ClearUnknownIdIsNotFound()
+    public void ClearUnknownIdReturnsZero()
     {
         var store = new MarkerStore();
-        var error = Assert.Throws<ArgError>(() => store.Clear(0, 99));
-        Assert.Equal("marker 99 not found", error.Message);
+        var version = store.Version;
+        Assert.Equal(0, store.Clear(0, 99));
+        Assert.Equal(version, store.Version);
     }
 
     [Fact]
-    public void ClearExpiredIdIsNotFound()
+    public void ClearExpiredIdReturnsZero()
     {
         var store = new MarkerStore();
         var id = store.Add(Request(1), 0);
-        var error = Assert.Throws<ArgError>(() => store.Clear(5, id));
-        Assert.Equal($"marker {id} not found", error.Message);
+        Assert.Equal(1, store.Expire(5));
+        var version = store.Version;
+        Assert.Equal(0, store.Clear(5, id));
+        Assert.Equal(version, store.Version);
     }
 
     [Fact]

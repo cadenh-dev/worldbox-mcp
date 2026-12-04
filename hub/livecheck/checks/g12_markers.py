@@ -169,18 +169,17 @@ async def _validation_steps(bridge: Any, x: int, y: int) -> list[Step]:
             {"OUT_OF_BOUNDS"},
             "",
         ),
-        (
-            "unknown marker id",
-            "aigod_marker_clear",
-            {"marker_id": 2_000_000_000},
-            {"BAD_ARGS"},
-            "marker 2000000000 not found",
-        ),
     ]
     for step, name, args, codes, needle in cases:
         ok, detail = await _expect_error(bridge, name, args, codes, needle)
         steps.append((step, ok, detail))
+    steps.append(await _clear_absent(bridge, 2_000_000_000, "unknown marker id"))
     return steps
+
+
+async def _clear_absent(bridge: Any, marker_id: int, step: str) -> Step:
+    result = await bridge.call("aigod_marker_clear", {"marker_id": marker_id})
+    return step, result == {"cleared": 0}, str(result)
 
 
 async def _kind_step(
@@ -190,10 +189,7 @@ async def _kind_step(
     name = f"{kind} at {zoom} zoom"
     marker_id = await _show(bridge, kind=kind, duration_s=SHOW_SECONDS, **args)
     await _sleep(SHOW_SECONDS + EXPIRY_MARGIN)
-    gone, detail = await _expect_error(
-        bridge, "aigod_marker_clear", {"marker_id": marker_id}, {"BAD_ARGS"}, f"marker {marker_id}"
-    )
-    steps.append((f"{name}: expires", gone, detail))
+    steps.append(await _clear_absent(bridge, marker_id, f"{name}: expires"))
     steps.append((f"{name}: seen", ask(question), ""))
     return steps
 
@@ -290,10 +286,7 @@ async def _capacity_step(bridge: Any, x: int, y: int) -> list[Step]:
         for _ in range(MAX_MARKERS + 6)
     ]
     steps: list[Step] = [("ids increase", ids == sorted(set(ids)), f"{ids[0]}..{ids[-1]}")]
-    oldest_gone, detail = await _expect_error(
-        bridge, "aigod_marker_clear", {"marker_id": ids[0]}, {"BAD_ARGS"}, f"marker {ids[0]}"
-    )
-    steps.append(("oldest marker removed at 64", oldest_gone, detail))
+    steps.append(await _clear_absent(bridge, ids[0], "oldest marker removed at 64"))
     newest = await bridge.call("aigod_marker_clear", {"marker_id": ids[-1]})
     steps.append(("clear one", newest == {"cleared": 1}, str(newest)))
     rest = await bridge.call("aigod_marker_clear", {})
