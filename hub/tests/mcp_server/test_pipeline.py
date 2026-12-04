@@ -422,7 +422,8 @@ async def test_world_time_and_event_publish_are_best_effort(hub_app, caplog):
             events.append(event)
             raise RuntimeError("publish failed")
 
-    ledger = SpyLedger(calls, expected_seq=None)
+    # ref_seq comes from the decision log's next_seq; the hub_app episode log is fresh.
+    ledger = SpyLedger(calls, expected_seq=1)
     container.set("bridge_port", Bridge())
     container.set("mana_ledger", ledger)
     container.set("event_bus", Bus())
@@ -456,7 +457,7 @@ async def test_anyio_cancel_during_reserve_skips_handler(hub_app):
         async def handler(_ctx, _args):
             pytest.fail("the handler ran after cancellation")
 
-        ledger = Ledger(calls, expected_seq=None)
+        ledger = Ledger(calls, expected_seq=1)
         container.set("mana_ledger", ledger)
         container.get("tool_registry").add(
             ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, "power", handler)
@@ -575,6 +576,25 @@ async def test_god_action_event_carries_time_tile_and_params(hub_app):
     assert other.params == {"tool": "test_action", "args": {"x": 3}, "cost": 0}
 
 
+async def test_one_god_action_per_call_with_decision_log(hub_app):
+    # A registered decision log does not stop the pipeline from publishing;
+    # each acting call puts exactly one god_action on the bus and one
+    # record in the log, numbered by the log's next_seq.
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    bus = CollectBus()
+    container.set("event_bus", bus)
+    container.get("tool_registry").add(
+        ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, None, _noop_handler)
+    )
+    pipeline = container.get("tool_pipeline")
+    log = container.get("decision_log")
+    await pipeline.call(identity, "test_action", {"x": 5}, via="runner")
+    await pipeline.call(identity, "test_action", {"x": 6}, via="runner")
+    assert [event.type for event in bus.events] == ["god_action", "god_action"]
+    assert [record.seq for record in log.query()] == [1, 2]
+
+
 async def test_unissued_human_identity_is_rejected_without_dashboard_token(hub_app, monkeypatch):
     container = hub_app.container
     registry = container.get("god_registry")
@@ -691,7 +711,7 @@ async def test_task_cancel_over_failing_commit_refunds_and_reports_cancellation(
             await release.wait()
             raise RuntimeError("commit failed")
 
-    ledger = Ledger(calls, expected_seq=None)
+    ledger = Ledger(calls, expected_seq=1)
     container.set("mana_ledger", ledger)
     container.get("tool_registry").add(
         ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, "power", _noop_handler)
@@ -721,7 +741,8 @@ async def test_post_commit_tail_is_bounded_and_never_refunds(hub_app, fast_settl
     identity = container.get("god_registry").get("ignis")
     calls = []
     log = SpyLog(calls)
-    ledger = SpyLedger(calls, expected_seq=None if hung == "bus" else 1)
+    # Every branch numbers through a decision log, so ref_seq is always 1.
+    ledger = SpyLedger(calls, expected_seq=1)
 
     class HangingBridge:
         async def call(self, name, args):
