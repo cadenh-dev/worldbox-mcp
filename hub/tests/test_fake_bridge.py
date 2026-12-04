@@ -185,6 +185,38 @@ async def test_auth_runs_before_routing(app: Starlette) -> None:
     assert body["error"]["code"] == "UNAUTHORIZED"
 
 
+async def test_a_non_ascii_token_is_compared_as_utf8(app: Starlette, fake_world: FakeWorld) -> None:
+    """Non-ASCII tokens get an answer, never a TypeError (L7).
+
+    Header bytes reach the fake as latin-1 text, so a non-ASCII credential is
+    a live possibility on both sides of the compare. Upstream compares
+    strings and always answers; `hmac` refuses non-ASCII strings, so the fake
+    encodes both sides to UTF-8 first.
+    """
+
+    async def send(asked_app: Starlette, credential: bytes) -> tuple[int, dict[str, Any]]:
+        transport = httpx.ASGITransport(app=asked_app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://fake") as client:
+            response = await client.post(
+                "/cmd",
+                json={"name": "get_world_state", "args": {}},
+                headers={"Authorization": b"Bearer " + credential},
+            )
+        return response.status_code, response.json()
+
+    token = "tökën-ß"
+    unicode_app = make_app(fake_world, token=token)
+    # The right credential, as the header bytes it travels as.
+    status, body = await send(unicode_app, token.encode("latin-1"))
+    assert (status, body["ok"]) == (200, True)
+    # A wrong non-ASCII credential is a wrong answer, not a crash.
+    status, body = await send(unicode_app, "tökën-ẞ".encode())
+    assert (status, body["error"]["code"]) == (401, "UNAUTHORIZED")
+    # A non-ASCII credential against the default ASCII app likewise.
+    status, body = await send(app, "tökën".encode())
+    assert (status, body["error"]["code"]) == (401, "UNAUTHORIZED")
+
+
 async def test_unknown_route_is_unknown_command_404(app: Starlette) -> None:
     status, body = await get(app, "/no-such-route")
     assert status == 404
@@ -1155,7 +1187,7 @@ async def test_save_and_load_world_round_trip(app: Starlette, fake_world: FakeWo
         "scheduled": True,
         "bytes": fake_world.save_bytes["save1"],
         "source": "path",
-        "path": "save1",
+        "path": "/saves/save1",
         "note": "Load runs asynchronously. Poll get_world_state until tick advances.",
     }
     assert loaded["result"]["bytes"] > 0
@@ -1208,6 +1240,14 @@ async def test_save_world_accepts_a_path_and_keeps_the_folder_it_was_given(
     assert body["result"]["path"] == "/saves/named-slot"
 
 
+async def test_a_long_folder_is_not_rejected_on_length(app: Starlette) -> None:
+    """L5: upstream's ArgsSchema has no maxLength on `folder`; neither does the fake."""
+    folder = "f" * 300
+    status, body = await post(app, "save_world", {"folder": folder})
+    assert status == 200
+    assert body["result"]["path"] == f"/saves/{folder}"
+
+
 async def test_reads_do_not_advance_the_tick(app: Starlette, fake_world: FakeWorld) -> None:
     """`get_world_state.tick` must stay still unless something changes."""
     before = fake_world.tick
@@ -1222,17 +1262,23 @@ async def test_reads_do_not_advance_the_tick(app: Starlette, fake_world: FakeWor
 async def test_load_reports_the_size_of_the_save_it_read(
     app: Starlette, fake_world: FakeWorld
 ) -> None:
-    """Upstream reports `data.Length`: the save file's size, both load branches."""
+    """Upstream reports `data.Length`: what it read on each branch.
+
+    The path branch read the save file (the size save_world wrote); the bytes
+    branch hands the game the decoded payload, so it reports that length
+    (LoadWorldCommand.cs: `bytes = data.Length`).
+    """
     await post(app, "save_world", {"folder": "sized"})
     recorded = fake_world.save_bytes["sized"]
     assert recorded > 0
 
     _, by_path = await post(app, "load_world", {"path": "/saves/sized"})
     assert by_path["result"]["bytes"] == recorded
+    assert by_path["result"]["path"] == "/saves/sized"
 
     payload = base64.b64encode(b"sized").decode("ascii")
     _, by_bytes = await post(app, "load_world", {"bytes_b64": payload})
-    assert by_bytes["result"]["bytes"] == recorded
+    assert by_bytes["result"]["bytes"] == len(b"sized")
     # A different snapshot has a different size, so the number is not a constant.
     await post(app, "generate_world", {})
     await post(app, "save_world", {"folder": "sized"})
@@ -1254,10 +1300,11 @@ async def test_load_world_from_bytes_b64(app: Starlette, fake_world: FakeWorld) 
     status, body = await post(app, "load_world", {"bytes_b64": payload})
     assert status == 200
     assert body["result"]["source"] == "bytes_b64"
-    assert body["result"]["bytes"] == fake_world.save_bytes["save2"]
+    assert body["result"]["bytes"] == len(b"save2")
     assert body["result"]["scheduled"] is True
-    # `readFrom` stays null on the bytes branch, so the key is absent on the wire.
-    assert "path" not in body["result"]
+    # The payload decodes to the save name, so the response names the same
+    # /saves file a load by path would have read.
+    assert body["result"]["path"] == "/saves/save2"
     assert fake_world.paused is False
     assert (await post(app, "load_world", {"bytes_b64": "not-base64"}))[0] == 400
 

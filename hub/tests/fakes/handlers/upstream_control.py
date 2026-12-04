@@ -12,16 +12,20 @@ history:
   message lists every valid id; `did_you_mean` carries the 5 closest.
 - `save_world` — `Commands/Control/SaveWorldCommand.cs`. Returns
   `{saved, folder, path, compressed}`. `folder` is required; no world and a
-  world still loading are both `GAME_REJECTED`.
+  world still loading are both `GAME_REJECTED`. Upstream puts no length limit
+  on `folder` (`SaveWorldCommand.ArgsSchema` has none; `SavePathResolver`
+  trims and resolves it), so the fake does not either.
 - `load_world` — `Commands/Control/LoadWorldCommand.cs`. Returns
   `{scheduled, bytes, source, path, note}`; `source` is `"path"` or
-  `"bytes_b64"`, and `path` is the resolved save name for the path branch and
-  `null` (so absent from the wire) for the bytes branch. `bytes` is the size of
-  the save file that was read, the same value `save_world` wrote. A save that is
-  not there is `BAD_ARGS` with `"<kind> <id> not found"` (CONTRACTS.md 1). The
-  load itself is asynchronous: with `world.load_latency_calls > 0` it stays
-  pending for that many `get_world_state` / `get_ui_state` reads (see
-  `FakeWorld.settle_pending_load`).
+  `"bytes_b64"`. `path` is the resolved save, `/saves/<name>`, on both
+  branches: the fake's `bytes_b64` payload decodes to the save name, so a load
+  by bytes reads the same save a load by name would and says so. `bytes` is
+  `data.Length`: the size of the save file the path branch read (the same
+  value `save_world` wrote), the length of the decoded payload on the bytes
+  branch. A save that is not there is `BAD_ARGS` with
+  `"<kind> <id> not found"` (CONTRACTS.md 1). The load itself is asynchronous:
+  with `world.load_latency_calls > 0` it stays pending for that many commands
+  (see `FakeWorld.settle_pending_load` and `settle_after_command`).
 - `dismiss_window` — `Commands/Control/DismissWindowCommand.cs`. Returns
   `{dismissed, window}`, works with no world.
 
@@ -97,7 +101,8 @@ def set_speed(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 def save_world(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Save the world under a name; the response carries the resolved path."""
     reject_unknown(args, {"folder", "compress"})
-    folder = opt_str(args, "folder", max_len=260)
+    # No max_len: upstream's ArgsSchema has no length bound on `folder`.
+    folder = opt_str(args, "folder")
     compress = opt_bool(args, "compress", default=True)
     # `SavePathResolver.ResolveFolder` runs before the world checks, so a bad
     # folder is BAD_ARGS even with no world loaded.
@@ -129,7 +134,7 @@ def save_world(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 def load_world(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Load a saved world by path, by save name, or from base64 save bytes."""
     reject_unknown(args, {"path", "bytes_b64"})
-    path = opt_str(args, "path", max_len=260)
+    path = opt_str(args, "path")
     payload = args.get("bytes_b64")
     if payload is not None and (not isinstance(payload, str) or payload == ""):
         raise FakeBridgeError("BAD_ARGS", "bytes_b64 must be a non-empty string")
@@ -147,24 +152,27 @@ def load_world(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
         except UnicodeDecodeError as error:
             raise FakeBridgeError("BAD_ARGS", f"bytes_b64 invalid: {error}") from error
         source = "bytes_b64"
-        reported_path = None
+        # `bytes` is `data.Length`: what this branch handed to the game.
+        size = len(decoded)
         world.ext.setdefault(EXT_KEY, {})["bytes"] = payload
     else:
         assert path is not None
         name = _save_name(path)
         source = "path"
-        reported_path = name
+        # The fake's save file: the rendered snapshot `save_world` wrote.
+        size = world.save_bytes.get(name, 0)
 
     if name not in world.saves:
         # `path` stands in for a save file that does not exist on disk.
         raise not_found("save", name)
-    size = world.save_bytes.get(name, 0)
     world.load(name)
     return {
         "scheduled": True,
         "bytes": size,
         "source": source,
-        "path": reported_path,
+        # Both branches resolved to the same save under /saves, and the
+        # response says which file that is, exactly as save_world reported it.
+        "path": f"{SAVES_PREFIX}{name}",
         "note": LOAD_NOTE,
     }
 
@@ -223,7 +231,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "save_world": {
         "type": "object",
         "properties": {
-            "folder": {"type": "string", "maxLength": 260},
+            "folder": {"type": "string"},
             "compress": {"type": "boolean", "default": True},
         },
         "required": ["folder"],
@@ -232,7 +240,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "load_world": {
         "type": "object",
         "properties": {
-            "path": {"type": "string", "maxLength": 260},
+            "path": {"type": "string"},
             "bytes_b64": {"type": "string"},
         },
         "additionalProperties": False,

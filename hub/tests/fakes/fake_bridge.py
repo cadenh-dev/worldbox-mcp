@@ -387,10 +387,18 @@ def _presented_tokens(request: Request) -> list[str]:
 
 
 def _authorized(request: Request, token: str) -> bool:
+    """Constant-time token comparison over UTF-8 bytes.
+
+    Upstream compares strings (`AgentRegistry.FixedTimeEquals` over the
+    extracted token), which answers for any Unicode token. `hmac`'s string
+    comparison refuses non-ASCII, so both sides are encoded to UTF-8 first:
+    a non-ASCII token must be a wrong answer (401), never a TypeError.
+    """
     presented = _presented_tokens(request)
     if not presented:
         return False
-    return any(hmac.compare_digest(candidate, token) for candidate in presented)
+    expected = token.encode("utf-8")
+    return any(hmac.compare_digest(candidate.encode("utf-8"), expected) for candidate in presented)
 
 
 def _is_aigod_command(name: str) -> bool:
