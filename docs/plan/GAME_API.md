@@ -79,8 +79,10 @@ Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/W
 | Parents | `actor.data.parent_id_1`, `parent_id_2` (long, -1 = none) |
 | Links | `actor.kingdom`, `actor.city`, `actor.clan`, `actor.culture` (+ check `religion`, `language`, `family`, `subspecies` fields) |
 | Equipment | `actor.equipment` (`ActorEquipment`, enumerable of `ActorEquipmentSlot`). Create: `World.world.items.generateItem(EquipmentAsset asset, Kingdom k=null, string who=null, int tries=1, Actor a=null, ...)`. Put on: `slot.setItem(Item item, Actor actor)`. Catalog: `AssetManager.items.list` (EquipmentAsset; check field for slot type) |
-| Move | `actor.goTo(WorldTile tile, bool pPathOnWater=false, ...)` |
-| Attack | `actor.setAttackTarget(BaseSimObject target)` |
+| Move (g04, verified 0.51.2) | `actor.stopSleeping()`, `actor.cancelAllBeh()`, `actor.stopMovement()`, then `actor.goTo(WorldTile pTile, bool pPathOnWater=false, bool pWalkOnBlocks=false, bool pWalkOnLava=false, int pLimitPathfindingRegions=0)` → `ai.ExecuteEvent` (`True` = walk started; `False` = no path; `Continue` = not started). `goTo` sets the tile target, then `ActorMove.goTo`. Same steps as the player order `PlayerControl.tryToMoveSelectedUnit`, which also adds the `strange_urge` status (100 s; the unit ignores enemies) and `clearWait()`; g04 skips `strange_urge` |
+| Attack (g04) | `actor.cancelAllBeh()`, `actor.addAggro(Actor target)`, `actor.startFightingWith(BaseSimObject target)` (the player fight order). `actor.setAttackTarget(BaseSimObject)` only sets `attack_target` for the next enemy check |
+| Stop (g04) | `actor.cancelAllBeh()` (`ai.clearBeh`, `setTaskBehFinished`, `endJob`, `clearTasks()`: exits a building, clears attack and tile targets, stops movement), then `actor.stopMovement()` (clears path and tile target; ends `strange_urge`) |
+| Tiles | `World.world.GetTile(x, y)` returns null out of bounds; `MapBox.width`, `MapBox.height` are static ints |
 | Built-in possession | `ControllableUnit` (player mouse/keyboard control). **Not used**: it reads human input. |
 
 ## 6. World laws and ages (g05)

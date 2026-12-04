@@ -1,0 +1,38 @@
+#captions {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  padding-bottom: 320px;
+}
+
+.caption-box {
+  max-width: 920px;
+  padding: 14px 28px;
+  border-radius: 10px;
+  background: rgba(12, 14, 20, 0.82);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  color: #f4f1ea;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 32px;
+  font-weight: 600;
+  line-height: 1.32;
+  text-align: center;
+  letter-spacing: 0.01em;
+  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.75);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.caption-box.is-visible {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.caption-line {
+  white-space: pre;
+}
+
+.caption-speaker {
+  font-weight: 700;
+}

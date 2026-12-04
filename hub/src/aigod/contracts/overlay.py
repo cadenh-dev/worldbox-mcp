@@ -46,7 +46,9 @@ class OverlayGod(ContractModel):
     """
 
     god_id: GodId
+    role: Literal["god", "narrator", "director"] = "god"
     name: str = Field(min_length=1)
+    title: str | None = None
     color_hex: ColorHex
     mana: int = Field(ge=0)
     mana_max: int = Field(ge=0)
@@ -105,6 +107,8 @@ class TickerItem(ContractModel):
 
     text: str = Field(min_length=1)
     importance: int = Field(ge=0, le=100)
+    year: int | None = Field(default=None, ge=0)
+    god_id: str | None = None
 
 
 class TickerMessage(ContractModel):

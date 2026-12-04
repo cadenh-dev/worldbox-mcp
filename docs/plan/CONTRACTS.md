@@ -62,6 +62,7 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 - A dead actor is "actor N not found" (`BAD_ARGS`) for every §2.3 command, even before the game disposes it.
 - `aigod_traits_list` returns group ids (`mind`, `physique`, ...), not group names.
 - `aigod_items_list` lists only items the game's equipment editor offers (`show_in_meta_editor`); g03 equip accepts the same set.
+- `aigod_actor_order` (g04) is strict: `go_to` needs `x` and `y` and nothing else; `attack` needs `target_actor_id` and nothing else; `stop` takes no extra args; an actor cannot attack itself. Each is `BAD_ARGS`. `accepted` is true for `go_to` only when the pathfinder starts the walk; `reason` is then null, and on a refusal it says why. A refused `go_to` has already cancelled the unit's task, like the game's own move order. The game's AI may replace any order a few seconds later; callers re-issue (r06).
 
 ### 2.4 World laws and ages (g05)
 | Command | Args | Result |
@@ -203,7 +204,7 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
 | `importance` | int 0..100 | From `config/importance.toml`; default 30 |
 
 ### 3.2 Hub event types
-`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired`, `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet).
+`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired` (params: rule_id, god_id, tool, ok, fires, max_fires, state, error_code?, event_seq?; source `rules`, caused_by the owner; r01), `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet).
 
 Attribution category: `params.category` when the tool sets it; otherwise h08 derives it for `cast*` tools from `power_id` with the `[power_categories]` glob table in `config/importance.toml` (power id glob → §3.3 category).
 
@@ -261,6 +262,9 @@ Attribution category: `params.category` when the tool sets it; otherwise h08 der
 ### 5.5 Highlight (`exports/highlights.json`)
 `{highlight_id, score: float, title, start_year, end_year, start_rec?, end_rec?, x?, y?, event_seqs:[int], gods:[god_id]}`.
 
+### 5.6 JournalEntry (`data/gods/<god_id>/journal.jsonl`, one per line)
+`{wall_time, episode_id, year: int, text: str (1..500), tags: [str]}`. `tags`: at most 5, each `^[a-z0-9_-]{1,24}$`. `year` 0 = unknown (§3.2). Private to its god: only that god (and c05's summaries) read it. The model lives in `aigod.memory.journal` (c05), not in `aigod.contracts`. `summary.md` next to it is Markdown: `## Episode <episode_id> (<date>)` sections, newest last, at most 5, plus an optional `## Long ago` section first.
+
 ## 6. Rules shapes
 
 ### 6.1 Predicate (used by triggers, prophecies, objectives)
@@ -275,16 +279,16 @@ A small JSON form; no code strings.
 Leaves: `event` (matches a new Event; keys are Event fields or `params.*`; the singular keys `kingdom_id` and `actor_id` match when the value is in the Event's `kingdom_ids` or `actor_ids`; every other key is an exact match; values must have the Event field's type with no coercion, so `"120"` for `x` or `true` for `seq` is invalid; `params.<key>` names one flat key of `params` (`params.a.b` is the key `"a.b"`, there is no nested lookup) and its value may be any finite JSON value, including an empty string), `stat` (latest stats row; `op` in `< <= == >= > !=`), `year`, `exists` (`{"meta": "kingdom", "id": 12}`). Combinators: `all`, `any`, `not`.
 
 ### 6.2 TriggerRule
-`{rule_id, god_id, when: Predicate | {"at_year": int} | {"in_years": int}, then: {tool, args}, repeat: once|every, max_fires=1, expires_year?, state: armed|fired|expired|cancelled, mana_on_fire: true}`. Mana is charged when it fires. If mana is short, it fails and logs `trigger_fired` with `ok=false`.
+`{rule_id, god_id, when: Predicate | {"at_year": int} | {"in_years": int}, then: {tool, args}, repeat: once|every, max_fires=1, expires_year?, state: armed|fired|expired|cancelled, mana_on_fire: true}`. Mana is charged when it fires. If mana is short, it fails and logs `trigger_fired` with `ok=false`. `max_fires` defaults to 1 for `repeat=once` and 10 for `repeat=every`. A fire refused with `NOT_YOUR_TURN` or `COOLDOWN` does not count: the trigger stays armed and tries again on its next match (still logged with `ok=false`). A trigger never fires on an event at or below the bus seq at its creation. `in_years` is turned into `at_year` at creation. Persisted and returned predicates keep `null` match values.
 
 ### 6.3 Prophecy
-`{prophecy_id, god_id, text, condition: Predicate, deadline_year, stake: int, state: open|fulfilled|failed, resolved_year?}`. Fulfilled pays `stake*2` mana and +renown; failed loses the stake.
+`{prophecy_id, god_id, text, condition: Predicate, deadline_year, stake: int, state: open|fulfilled|failed, resolved_year?}`. Fulfilled pays `stake*2` mana and +renown; failed loses the stake. The stake (5..100) is paid at declaration; at most 3 open prophecies per god; the condition may not be true already. An event caused by the prophet itself never fulfils its prophecy; other gods may help or sabotage. `prophecy_declared` params: `prophecy_id, god_id, text, deadline_year, stake`; `prophecy_resolved` params: `prophecy_id, god_id, outcome: fulfilled|failed, payout, event_seq?`. Renown is a per-god count of fulfilled prophecies (r02 keeps it in rules state; the `prophecies` tool shows it).
 
 ### 6.4 Prayer
 `{prayer_id, kingdom_id, city_id?, need: famine|plague|war|monsters|disaster, severity: 1..5, text, patron_god_id?, created_year, expires_year, state: open|answered|ignored|expired, answered_by?}`.
 
 ### 6.5 Bet
-`{bet_id, proposer, acceptor?, claim_text, condition: Predicate, deadline_year, stake, state: proposed|active|won|lost|void}`.
+`{bet_id, proposer, acceptor?, claim_text, condition: Predicate, deadline_year, stake, state: proposed|active|won|lost|void}`. `state` is from the proposer's side (`won` = the claim came true by the deadline). Both stakes are escrowed (proposer at proposal, acceptor at acceptance); the winner gets `2*stake` (ManaEntry `bet_payout`); an unaccepted bet voids at its deadline and returns the proposer's stake. An event caused by the proposer never settles its own bet. At most 3 open bets per god. `bet_placed` (on acceptance) params: `bet_id, proposer, acceptor, stake, deadline_year, claim_text`; `bet_settled` params: `bet_id, proposer, acceptor?, winner?, outcome: won|lost|void, payout`.
 
 ### 6.6 Scenario (`config/scenarios/<id>.toml`)
 ```toml
@@ -341,6 +345,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | memory (c05, c06) | `journal_write`, `journal_read`, `bible_read`, `bible_propose` | all |
 | rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god, human (list tools: all) |
 | camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean` | director, human |
+| history, charts (o04) | `show_chart` (meta, ids 1..5, field, from_year?, to_year?, title?, duration_s 3..20 = 8); tool group `history` with explicit roles | director, narrator, human |
 | snapshots (h11) | `snapshots`, `branch_from` | director, human |
 | lore (l01) | `write_book` | god, narrator, human |
 
@@ -450,7 +455,7 @@ data/
 | `speak_end` | `cue_id, god_id` |
 | `subtitle` | `text, speaker?, duration_s` |
 | `title_card` | `title, subtitle?, duration_s, style: era\|chapter\|ending` |
-| `ticker` | `items:[{text, importance}]` |
+| `ticker` | `items:[{text, importance, year?, god_id?}]` (newest first, at most 8; `year` 0 or absent = unknown; `god_id` is the event's `caused_by` when it is a god, else absent; pages color the dot from the latest `god_state`) |
 | `chart` | `chart_id, title, series:[{name, color_hex, points:[[year, value]]}], duration_s` |
 | `event` | `event: Event` |
 | `clear` | `what: all\|subtitle\|chart\|title_card` |

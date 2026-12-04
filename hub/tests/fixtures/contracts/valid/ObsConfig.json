@@ -1,5 +1,6 @@
 {
   "enabled": true,
   "url": "value",
-  "password_env": "value"
+  "password_env": "value",
+  "scenes": {}
 }

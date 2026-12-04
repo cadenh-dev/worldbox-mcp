@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "`[obs]` in `config/hub.toml`.",
+  "description": "`[obs]` in `config/hub.toml`.\n\n`scenes` (`[obs.scenes]`, CONTRACTS.md section 9.1) maps a preset name\n(`main`, `map`, `credits`) to an OBS scene name. An empty map means a\ncaller passes raw OBS scene names.",
   "properties": {
     "enabled": {
       "title": "Enabled",
@@ -10,6 +10,17 @@
       "minLength": 1,
       "title": "Password Env",
       "type": "string"
+    },
+    "scenes": {
+      "additionalProperties": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "propertyNames": {
+        "minLength": 1
+      },
+      "title": "Scenes",
+      "type": "object"
     },
     "url": {
       "minLength": 1,
