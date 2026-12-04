@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
 import pytest
@@ -88,3 +89,31 @@ def test_close_uses_the_container_shutdown_hook_when_h01_provides_one(
     reader = container.ports["stats_reader"]
     assert isinstance(reader, StatsReader)
     assert container.hooks == [reader.close]
+
+
+def test_the_shutdown_hook_may_run_on_the_event_loop_and_twice(fixture_db: Path) -> None:
+    hooks: list[object] = []
+
+    class HookedContainer:
+        def __init__(self) -> None:
+            self.ports: dict[str, object] = {}
+
+        def set(self, port_name: str, impl: object) -> None:
+            self.ports[port_name] = impl
+
+        def add_shutdown_hook(self, hook: object) -> None:
+            hooks.append(hook)
+
+    container = HookedContainer()
+    stats_service.provide(container, hub_config(fixture_db.parent, fixture_db))  # type: ignore[arg-type]
+    reader = container.ports["stats_reader"]
+    assert isinstance(reader, StatsReader)
+    assert reader.tables()
+
+    async def shutdown() -> None:
+        for hook in hooks:  # the container calls sync hooks on the loop thread
+            assert callable(hook)
+            hook()
+            hook()  # idempotent
+
+    asyncio.run(shutdown())
