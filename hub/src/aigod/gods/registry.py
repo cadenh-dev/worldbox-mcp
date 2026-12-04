@@ -152,6 +152,14 @@ class GodRegistry:
             found = self._human
         return found
 
+    def human_identity(self) -> GodIdentity | None:
+        """Return the dashboard human, or None when no dashboard token is set.
+
+        `by_token` issues this exact object for the dashboard bearer. Callers
+        compare with `is`, never `==`, to tell it from a copy.
+        """
+        return None if self._dashboard is None else self._human
+
     async def resolve_patrons(self, bridge: BridgePort) -> None:
         """Assign `auto` patrons from `list_kingdoms`.
 

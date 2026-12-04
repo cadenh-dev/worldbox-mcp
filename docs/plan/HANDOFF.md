@@ -22,7 +22,7 @@ Review pipeline, in order: **Kiro Haiku 5.5 (mechanical) → Claude Code Sonnet 
    - Only the dependency's **public interface** may be relied on. If a review later changes that interface, the dependent gets a small fix round.
    - Merge order into the integration branch stays dependency-first: a dependent is merged only after every dependency is accepted and merged, and it is re-checked (`make check`) on top of the accepted version.
    - A dependency that fails its gates twice blocks its dependents again; cancel or pause them.
-   - Cap per harness, not overall: Cursor at most 5 builders, Codex 2, Mistral Vibe 2, Antigravity 2 (about 11 at most). Reviews (Kiro, Sonnet) do not count. A unit on the critical path may exceed its harness cap by one; note it in STATUS.md.
+   - Cap per harness, not overall: Codex 2, Mistral Vibe 4, Antigravity 2 (Cursor: 0, see below). Reviews (Kiro, Sonnet) do not count. A unit on the critical path may exceed its harness cap by one; note it in STATUS.md.
 4. Commit everything the WP needs to the integration branch (§7) first. Worktrees start from the parent's checked-out commit; uncommitted files stay out.
 5. Tier F (low-context) WPs: write the brief under the context budget in §3.1.
 6. Check the machine prerequisites in §1.1 for the WP's language.
@@ -73,6 +73,8 @@ Notes on the live catalog (2026-12-03, DESKTOP-BQN5VN2):
 - **Antigravity:** two instances with the same model, `antigravity` (Caden) and `antigravity_zach`. The reasoning option is `thought_level`, not `thinking_level`. `gemini-3.8-flash` is not offered; Hydrogen replaces it, also for web research (DECISIONS O-08).
 - **Codex runs only `gpt-6.2-astra` and `gpt-6.2-sol`** (user rule, 2026-12-03). The other Codex models in the catalog (`gpt-6.1-sol`, `gpt-6.1-terra`, `gpt-6-astra`, `gpt-6-luna`) are never used, also not as overflow. Every Codex WP pins its model explicitly. The routing policy marks the others off-limits in a note but does not block them, because the toolkit's test fixtures still select `gpt-6.1-sol`.
 - **Cursor runs only Grok and DeepSeek** (user rule, 2026-12-03). GLM 5.3 runs only on Mistral Vibe (`zai-glm-5-3`), never on Cursor (`cursor:glm-5p3`, `cursor:glm-5p3-flash`). Mistral Vibe has no GLM 5.3 Flash, so the GLM slot in tier F uses GLM 5.3 with the low-context brief. The routing policy blocks Cursor's other models with a `role_restrictions` rule.
+
+**User rule (2026-12-04): Cursor is out of quota for weeks and Grok is not used.** Every WP whose target says Cursor (Grok 4.7 or DeepSeek V4.1 Flash) builds on `acpRegistry_mistral_vibe:deepseek-v4-1-flash-1017#thinking=max,mode=auto-approve` (off-peak gate first). Tier A stays on Codex (Sonnet overflow); the other targets are unchanged.
 
 ### 2.1 Overflow and fallback
 

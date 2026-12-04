@@ -71,6 +71,12 @@ def test_right_wrong_and_dashboard_tokens() -> None:
     assert human.config.token_env == DASHBOARD_TOKEN_ENV
     assert human.config.patron_kingdom is None
     assert human.config.mana is None
+    assert registry.human_identity() is human
+
+
+def test_human_identity_is_none_without_a_dashboard_token() -> None:
+    registry = registry_of(god_config("ignis"), environ={"AIGOD_TOKEN_IGNIS": IGNIS})
+    assert registry.human_identity() is None
 
 
 def test_runtime_disable_and_enable() -> None:
