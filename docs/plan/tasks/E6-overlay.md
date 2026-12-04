@@ -39,6 +39,8 @@ Rules for pages:
 
 ---
 
+**From o01 Gate 1 (2026-12-04)**: overlay routes are `WebSocket /ws`, `GET /overlay/components/`, `GET /media/<episode_id>/<path>` and static mounts `/overlay`, `/dashboard`, `/tree`, `/shared` (`/shared` holds modules all pages use, e.g. `ws.js`). Overlay messages are CONTRACTS §11; tokens §9.4.
+
 ## o02-talking-heads — God portraits that talk
 
 | Field | Value |

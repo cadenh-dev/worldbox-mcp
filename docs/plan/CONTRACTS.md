@@ -355,6 +355,7 @@ Every acting tool accepts an optional `intent` string (§4.1). The `human` role 
 [obs]      enabled = false   url = "ws://127.0.0.1:4455"   password_env = "OBS_PASSWORD"
 [tts]      engine = "kokoro"   device = "auto"   live_playback = false     # device: auto | cpu | cuda
 [images]   backend = "local_file"
+[timectl]  turns = false   turn_timeout_s = 60   auto_apply_every_s = 30   # h07; D-11
 ```
 The hub runs on Windows and Linux (DECISIONS D-17). `"auto"` paths resolve per OS; an explicit path always wins, and `~` and `${ENV}` expand:
 - `game.dir = "auto"`: the first folder that contains `worldbox_Data` among the Steam libraries listed in `libraryfolders.vdf` (Steam root on Windows from `HKCU\Software\Valve\Steam\SteamPath`, default `C:/Program Files (x86)/Steam`; on Linux `~/.local/share/Steam`, then `~/.steam/steam`), each plus `steamapps/common/worldbox`. Not found: the hub still starts; commands that need the game folder fail with a clear message.
@@ -409,7 +410,7 @@ powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
 ```
 
 ### 9.4 Environment variables
-`WORLDBOX_MCP_TOKEN` (optional override), `AIGOD_TOKEN_<GODID>` (per god bearer), `OBS_PASSWORD`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TWITCH_TOKEN`, `YOUTUBE_API_KEY`. Code reads them; it never logs them.
+`WORLDBOX_MCP_TOKEN` (optional override), `AIGOD_TOKEN_<GODID>` (per god bearer), `AIGOD_DASHBOARD_TOKEN` (the human, dashboard and overlay pages), `AIGOD_OVERLAY_TOKEN` (overlay pages only, optional), `OBS_PASSWORD`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TWITCH_TOKEN`, `YOUTUBE_API_KEY`. Code reads them; it never logs them.
 
 ## 10. Episode folder
 ```
