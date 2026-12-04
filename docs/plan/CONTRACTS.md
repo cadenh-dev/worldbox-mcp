@@ -6,7 +6,7 @@ This is the single source of truth for shared shapes. f02 implements §3–§6 a
 
 - JSON keys: `snake_case`. Enums: lowercase strings.
 - Optional fields are omitted or `null`; never empty strings as "no value".
-- Lists that can be long take `limit` (default 50, max 500) and `offset` (default 0) and return `has_more`.
+- Lists that can be long take `limit` (default 50, max 500) and `offset` (default 0) and return `has_more`. `aigod.contracts.common` has the shared `PageParams` model (`limit` 1..500 default 50, `offset` >= 0 default 0). Command and tool argument bounds (for example `name` 1..40) are owned by the WP that defines the command or tool, not by f02.
 - Time fields: see DECISIONS D-15. `year` is always present on anything that happens in the game.
 - Ids from the game (actor, kingdom, city, war, alliance, plot, book, meta objects) are `long` in C# and `int` in JSON.
 - Colors: `"#RRGGBB"`.
@@ -130,7 +130,7 @@ Rules: `label` and `bubble` need `text`. A marker needs either `actor_id` (follo
 |---|---|---|
 | `aigod_map_grid` | `cell:int=8 (2..32)`, `layer: terrain\|kingdom\|biome` | `{width, height, cell, rows:[str], legend:{<char>: <id>}}` |
 
-One character per cell. Majority value wins inside a cell. At most 62 legend entries (`0-9a-zA-Z`); rarer values map to `?`.
+Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom ids for `kingdom` (`{"a": "12"}`). One character per cell. Majority value wins inside a cell. At most 62 legend entries (`0-9a-zA-Z`); rarer values map to `?`.
 
 ### 2.13 Kingdom and city edits (g14)
 | Command | Args | Result |
@@ -186,7 +186,7 @@ One character per cell. Majority value wins inside a cell. At most 62 legend ent
 `intent` is a free-text reason (≤300 chars) the god may pass with any acting tool.
 
 ### 4.2 ManaEntry (`mana.jsonl`)
-`{god_id, kind: reserve|commit|refund|regen|grant|bet_stake|bet_payout|answer_prayer, amount, balance_after, ref_seq?, year?, wall_time}`.
+`{god_id, kind: reserve|commit|refund|regen|grant|bet_stake|bet_payout|answer_prayer, amount, balance_after, ref_seq?, year?, wall_time}`. `amount` is a magnitude (>= 0); `kind` gives the direction, and `balance_after` is the authority.
 
 ## 5. Studio shapes
 
@@ -204,6 +204,7 @@ One character per cell. Majority value wins inside a cell. At most 62 legend ent
   "version": 1
 }
 ```
+`portraits` may hold any subset of the four emotions (c01 writes the sheet before c02 makes images); consumers fall back to `neutral`, then to `color_hex`.
 `Emotion = neutral | angry | pleased | shocked`.
 
 ### 5.2 SpeechRequest (input of the `speak` tool)
@@ -270,10 +271,10 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | `BridgePort` | `call(name, args) -> dict`, `health() -> dict` | `aigod.bridge.client` | `fake_bridge` |
 | `Clock` | `now_wall()`, `rec_time() -> float|None` (sync) | `aigod.studio.cues.clock` | `FixedClock` |
 | `EventBus` | `publish(Event)`, `subscribe(filter) -> AsyncIterator[Event]` | `aigod.events.bus` | in-memory |
-| `ManaLedger` | `price(god, tool, args) -> int` (sync; patron checks use a cached ownership grid), `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id)`, `refund(reservation_id)`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None)` | `aigod.mana` | – |
+| `ManaLedger` | `price(god, tool, args) -> int` (sync; patron checks use a cached ownership grid), `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id) -> None`, `refund(reservation_id) -> None`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None) -> None` | `aigod.mana` | – |
 | `ServiceContainer` | `get(port_name)`, `set(port_name, impl)` (sync) | `aigod.core.container` | plain dict |
 | `TtsEngine` | `synthesize(text, voice) -> Path` (wav), `voices() -> list` | `aigod.studio.tts.*` | `NullTts` (writes silence) |
-| `ImageBackend` | `generate(prompt, size, seed) -> bytes` (png) | `aigod.studio.images.*` | `SolidColorImages` |
+| `ImageBackend` | `generate(prompt, width: int, height: int, seed: int\|None = None) -> bytes` (png) | `aigod.studio.images.*` | `SolidColorImages` |
 | `LlmClient` | `chat(messages, tools, model, max_tokens) -> LlmResponse`. `LlmResponse = {content: str\|null, tool_calls: [{id, name, args: dict}], model, tokens_in: int, tokens_out: int, usd: float\|null}` (`usd` from the price table; null when the model has no price) | `aigod.runner.llm` | `ScriptedLlm` |
 | `ObsPort` | `start_record()`, `stop_record() -> Path`, `set_scene(name)`, `record_status()` | `aigod.studio.obs` | `FakeObs` |
 | `OverlaySink` | `send(OverlayMessage)` | `aigod.overlay` | list recorder |
@@ -390,7 +391,7 @@ data/
 ## 11. Overlay websocket messages (`/ws`, JSON, hub → page)
 | `type` | Fields |
 |---|---|
-| `god_state` | `gods:[{god_id, name, color_hex, mana, mana_max, patron_kingdom_id?, portrait_urls:{emotion: url}}]` |
+| `god_state` | `gods:[{god_id, name, color_hex, mana, mana_max, patron_kingdom_id?, portrait_urls:{emotion: url}}]` (any subset of the four emotions; pages fall back to `neutral`, then to a `color_hex` disc) |
 | `speak_start` | `cue_id, god_id, text, emotion, audio_url?, duration_s` |
 | `speak_end` | `cue_id, god_id` |
 | `subtitle` | `text, speaker?, duration_s` |
@@ -403,4 +404,11 @@ data/
 Pages subscribe with `{"type": "hello", "page": "overlay|dashboard|tree", "token": "<dashboard token>"}` as the first message.
 
 ## 12. Dashboard REST (`/api`, bearer = dashboard token from `AIGOD_DASHBOARD_TOKEN`)
-`GET /api/state` (gods, mana, time, episode), `GET /api/events?after=seq`, `GET /api/decisions?after=seq`, `GET /api/costs`, `POST /api/control` (a union on `action`: `{action: "pause"}`, `{action: "resume"}`, `{action: "speed", speed_id}`, `{action: "kill_god", god_id}`, `{action: "revive_god", god_id}`, `{action: "approve", request_id}`, `{action: "reject", request_id}`; `request_id` names a queued `request_time_change`, h07), `POST /api/human/act` (`{tool, args}` as the `human` role).
+| Route | Body |
+|---|---|
+| `GET /api/state` | `{gods:[ApiGod], time: ApiTime, episode: EpisodeRecord?}`. `ApiGod = {god_id, name, role, color_hex, mana, mana_max, patron_kingdom_id?}` (mana fields are 0 for roles without mana). `ApiTime = {year, game_time, wall_time, rec_time?, paused, speed_id?, age_id?}`. `EpisodeRecord` is `episode.json` (§10). |
+| `GET /api/events?after=seq&limit=` | `{events:[Event], has_more}`. `after` >= 0 (default 0), `limit` 1..500 (default 50). |
+| `GET /api/decisions?after=seq&limit=` | `{decisions:[ActionRecord], has_more}`, same query rules. |
+| `GET /api/costs` | `{costs:[{god_id, usd, tokens_in, tokens_out, budget_usd?}]}` |
+| `POST /api/control` | a union on `action`: `{action: "pause"}`, `{action: "resume"}`, `{action: "speed", speed_id}`, `{action: "kill_god", god_id}`, `{action: "revive_god", god_id}`, `{action: "approve", request_id}`, `{action: "reject", request_id}`. `request_id` is a string naming a queued `request_time_change` (h07). |
+| `POST /api/human/act` | `{tool, args}`, run as the `human` role. |
