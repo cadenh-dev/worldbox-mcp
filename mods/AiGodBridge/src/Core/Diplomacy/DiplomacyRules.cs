@@ -50,16 +50,27 @@ namespace AiGodBridge.Core.Diplomacy
         public static string JoinRefused(long kingdomId, long allianceId) =>
             FormattableString.Invariant($"kingdom {kingdomId} could not join alliance {allianceId}");
 
-        public static string? CityRebel(long cityId, bool alive, bool hasLeader, bool hasKingdom,
-            KingdomCheck? kingdom)
+        public static string? CityRebel(long cityId, bool alive, bool hasLeader,
+            KingdomCheck? kingdom, bool leaderIsKing, bool capital, bool oneCity, bool leaderHasPlot)
         {
             if (!alive)
                 return FormattableString.Invariant($"city {cityId} is not alive");
             if (!hasLeader)
                 return FormattableString.Invariant($"city {cityId} has no leader");
-            if (!hasKingdom || kingdom is null)
+            if (kingdom is null)
                 return FormattableString.Invariant($"city {cityId} has no kingdom");
-            return KingdomReady(kingdom.Value);
+            var problem = KingdomReady(kingdom.Value);
+            if (problem != null)
+                return problem;
+            if (leaderIsKing)
+                return FormattableString.Invariant($"city {cityId}'s leader is the king");
+            if (oneCity)
+                return FormattableString.Invariant($"kingdom {kingdom.Value.Id} has only one city");
+            if (capital)
+                return FormattableString.Invariant($"city {cityId} is the capital");
+            if (leaderHasPlot)
+                return FormattableString.Invariant($"city {cityId}'s leader already has a plot");
+            return null;
         }
 
         public static bool AlreadyAtWar(long left, long right, IEnumerable<WarSides> wars)

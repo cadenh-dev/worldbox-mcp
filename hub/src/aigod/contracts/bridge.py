@@ -251,6 +251,7 @@ class AllianceDissolveResult(ContractModel):
 class RebelResult(ContractModel):
     """`aigod_city_rebel` result. `new_kingdom_id` is null when no kingdom formed."""
 
+    plot_id: int
     new_kingdom_id: int | None = None
 
 

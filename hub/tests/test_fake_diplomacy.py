@@ -195,12 +195,78 @@ async def test_alliance_join_rejects_a_member(bridge: Any) -> None:
 async def test_city_rebel_records_the_plot_and_returns_null(
     bridge: Any, fake_world: FakeWorld
 ) -> None:
-    result = RebelResult.model_validate(await _call(bridge, "aigod_city_rebel", {"city_id": 2.0}))
-    assert result.new_kingdom_id is None
+    payload = await _call(bridge, "aigod_city_rebel", {"city_id": 2.0})
+    result = RebelResult.model_validate(payload)
+    assert result.plot_id > 0
+    assert payload["new_kingdom_id"] is None
     leader_id = fake_world.cities[1].leader_actor_id
     recorded = fake_world.ext["diplomacy"]["rebellions"]
-    assert recorded == [{"city_id": 2, "leader_actor_id": leader_id, "kingdom_id": 1}]
+    assert recorded == [
+        {"plot_id": result.plot_id, "city_id": 2, "leader_actor_id": leader_id, "kingdom_id": 1}
+    ]
+    repeat = await _error(bridge, "aigod_city_rebel", {"city_id": 2})
+    assert repeat.detail["bridge_code"] == "GAME_REJECTED"
+    assert repeat.message == "city 2's leader already has a plot"
     assert fake_world.kingdoms_ever_created == 4
+
+
+@pytest.mark.parametrize(
+    ("condition", "message"),
+    [
+        ("dead city", "city 2 is not alive"),
+        ("dead leader", "city 2 has no leader"),
+        ("no kingdom", "city 2 has no kingdom"),
+        ("wild", "kingdom 1 is not civilized"),
+        ("dead kingdom", "kingdom 1 is not alive"),
+        ("king", "city 2's leader is the king"),
+        ("capital", "city 2 is the capital"),
+        ("one city", "kingdom 1 has only one city"),
+        ("plot", "city 2's leader already has a plot"),
+        ("world_law_rebellions", "rebellions are switched off by a world law"),
+        ("world_law_diplomacy", "rebellions are switched off by a world law"),
+        ("clanless", "city 2's leader has no clan"),
+        ("uncivilized leader", "city 2's leader is not a unit of its civilized kingdom"),
+        ("different city", "city 2's leader is not assigned to the city"),
+    ],
+)
+async def test_city_rebel_preconditions(
+    bridge: Any, fake_world: FakeWorld, condition: str, message: str
+) -> None:
+    city = fake_world.cities[1]
+    kingdom = fake_world.kingdoms[0]
+    leader = fake_world.actor(city.leader_actor_id)
+    assert leader is not None
+    match condition:
+        case "dead city":
+            city.alive = False
+        case "dead leader":
+            leader.alive = False
+        case "no kingdom":
+            city.kingdom_id = 999
+        case "wild":
+            kingdom.wild = True
+        case "dead kingdom":
+            kingdom.alive = False
+        case "king":
+            leader.is_king = True
+        case "capital":
+            kingdom.capital_city_id = city.id
+        case "one city":
+            fake_world.cities.remove(fake_world.cities[0])
+        case "plot":
+            fake_world.ext["actors_with_plots"] = {leader.id}
+        case "world_law_rebellions" | "world_law_diplomacy":
+            next(law for law in fake_world.laws if law.id == condition).enabled = False
+        case "clanless":
+            fake_world.ext["clanless_actors"] = {leader.id}
+        case "uncivilized leader":
+            leader.kingdom_id = None
+        case "different city":
+            leader.city_id = 1
+    error = await _error(bridge, "aigod_city_rebel", {"city_id": city.id})
+    assert error.detail["bridge_code"] == "GAME_REJECTED"
+    assert error.message == message
+    assert not fake_world.ext.get("diplomacy", {}).get("rebellions")
 
 
 async def test_city_rebel_requires_a_leader_and_a_city(bridge: Any, fake_world: FakeWorld) -> None:

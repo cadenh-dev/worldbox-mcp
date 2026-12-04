@@ -12,7 +12,8 @@ namespace AiGodBridge.Commands.Diplomacy
     {
         public override string Name => "aigod_city_rebel";
         public override string Description =>
-            "Starts a rebellion for a city's leader. The new kingdom id is set when the game creates it in this call.";
+            "Starts a rebellion plot for a city's leader and returns its plot_id. " +
+            "The new kingdom appears later, so new_kingdom_id is normally null.";
         public override CommandCategory Category => CommandCategory.Action;
         public override JObject Schema => new SchemaBuilder()
             .Long("city_id", 1, long.MaxValue)
@@ -23,25 +24,25 @@ namespace AiGodBridge.Commands.Diplomacy
             var cityId = Args.Long(args, "city_id", 1, long.MaxValue);
             var world = DiplomacyWorld.Require();
             var city = DiplomacyWorld.City(world, cityId);
-            var leader = city.hasLeader() ? city.leader : null;
+            var leader = city.leader;
             var kingdom = city.kingdom;
-            var problem = DiplomacyRules.CityRebel(
+            DiplomacyWorld.Reject(DiplomacyRules.CityRebel(
                 city.id,
                 city.isAlive(),
-                leader != null,
-                kingdom != null,
-                kingdom == null ? null : DiplomacyWorld.Check(world, kingdom));
-            if (problem != null)
-                throw new WorldRejection("GAME_REJECTED", problem);
-            if (leader == null || kingdom == null)
-                throw new WorldRejection("GAME_REJECTED", $"city {city.id} has no leader");
+                leader != null && leader.isAlive(),
+                kingdom == null ? null : DiplomacyWorld.Check(world, kingdom),
+                leaderIsKing: leader?.isKing() == true,
+                capital: kingdom != null && city.isCapitalCity(),
+                oneCity: kingdom?.countCities() == 1,
+                leaderHasPlot: leader?.hasPlot() == true));
 
-            var before = kingdom.id;
-            RebellionStarter.Start(world, city, leader);
+            var before = kingdom!.id;
+            var plotId = RebellionStarter.Start(world, city, leader!);
             var afterCity = city.kingdom?.id;
             var afterLeader = leader.kingdom?.id;
             return new JObject
             {
+                ["plot_id"] = plotId,
                 ["new_kingdom_id"] = DiplomacyJson.Id(
                     DiplomacyRules.NewKingdomId(before, afterCity, afterLeader)),
             };

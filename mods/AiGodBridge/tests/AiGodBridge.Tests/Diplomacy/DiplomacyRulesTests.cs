@@ -105,16 +105,27 @@ namespace AiGodBridge.Tests.Diplomacy
         [Fact]
         public void CityRebelRequiresALivingLeaderAndACivilizedKingdom()
         {
-            Assert.Null(DiplomacyRules.CityRebel(3, alive: true, hasLeader: true, hasKingdom: true, Kingdom(1)));
+            Assert.Null(DiplomacyRules.CityRebel(3, true, true, Kingdom(1), false, false, false, false));
             Assert.Equal("city 3 is not alive",
-                DiplomacyRules.CityRebel(3, alive: false, hasLeader: true, hasKingdom: true, Kingdom(1)));
+                DiplomacyRules.CityRebel(3, false, true, Kingdom(1), false, false, false, false));
             Assert.Equal("city 3 has no leader",
-                DiplomacyRules.CityRebel(3, alive: true, hasLeader: false, hasKingdom: true, Kingdom(1)));
+                DiplomacyRules.CityRebel(3, true, false, Kingdom(1), false, false, false, false));
             Assert.Equal("city 3 has no kingdom",
-                DiplomacyRules.CityRebel(3, alive: true, hasLeader: true, hasKingdom: false, null));
+                DiplomacyRules.CityRebel(3, true, true, null, false, false, false, false));
             Assert.Equal("kingdom 9 is not civilized",
-                DiplomacyRules.CityRebel(3, alive: true, hasLeader: true, hasKingdom: true,
-                    Kingdom(9, wild: true)));
+                DiplomacyRules.CityRebel(3, true, true, Kingdom(9, wild: true), false, false, false, false));
+        }
+
+        [Theory]
+        [InlineData(true, false, false, false, "city 3's leader is the king")]
+        [InlineData(false, true, false, false, "city 3 is the capital")]
+        [InlineData(false, true, true, false, "kingdom 1 has only one city")]
+        [InlineData(false, false, false, true, "city 3's leader already has a plot")]
+        public void CityRebelRejectsIneligiblePlots(
+            bool leaderIsKing, bool capital, bool oneCity, bool leaderHasPlot, string message)
+        {
+            Assert.Equal(message, DiplomacyRules.CityRebel(
+                3, true, true, Kingdom(1), leaderIsKing, capital, oneCity, leaderHasPlot));
         }
 
         [Fact]

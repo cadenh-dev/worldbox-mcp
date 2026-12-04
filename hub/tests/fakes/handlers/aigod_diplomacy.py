@@ -1,7 +1,7 @@
 """Diplomacy commands from CONTRACTS.md section 2.5.
 
 Wars and alliances live on `FakeWorld.wars` and `FakeWorld.alliances`. A rebellion
-records the city in `world.ext["diplomacy"]` and returns `new_kingdom_id: null`,
+records the plot in `world.ext["diplomacy"]` and returns `new_kingdom_id: null`,
 matching WorldBox 0.51.2: `tryStartPlot` starts the rebellion plot and the new
 kingdom appears only when that plot later finishes.
 """
@@ -138,13 +138,18 @@ def aigod_city_rebel(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     if city is None:
         raise FakeBridgeError("BAD_ARGS", f"city {city_id} not found")
     _reject(_rebel_problem(world, city))
-    leader_id = city.leader_actor_id
-    state = _state(world)
-    state["rebellions"].append(
-        {"city_id": city.id, "leader_actor_id": leader_id, "kingdom_id": city.kingdom_id}
+    rebellions = _state(world)["rebellions"]
+    plot_id = max((plot["plot_id"] for plot in rebellions), default=0) + 1
+    rebellions.append(
+        {
+            "plot_id": plot_id,
+            "city_id": city.id,
+            "leader_actor_id": city.leader_actor_id,
+            "kingdom_id": city.kingdom_id,
+        }
     )
     world.touch()
-    return {"new_kingdom_id": None}
+    return {"plot_id": plot_id, "new_kingdom_id": None}
 
 
 def _war_start_problem(attacker: Kingdom, defender: Kingdom, already: bool) -> str | None:
@@ -191,7 +196,32 @@ def _rebel_problem(world: FakeWorld, city: City) -> str | None:
     kingdom = world.kingdom(city.kingdom_id)
     if kingdom is None:
         return f"city {city.id} has no kingdom"
-    return _kingdom_problem(kingdom)
+    if problem := _kingdom_problem(kingdom):
+        return problem
+    if leader.is_king:
+        return f"city {city.id}'s leader is the king"
+    if len(world.kingdom_cities(kingdom.id)) == 1:
+        return f"kingdom {kingdom.id} has only one city"
+    if city.id == kingdom.capital_city_id:
+        return f"city {city.id} is the capital"
+    if leader.id in world.ext.get("actors_with_plots", ()) or any(
+        plot["leader_actor_id"] == leader.id for plot in _state(world)["rebellions"]
+    ):
+        return f"city {city.id}'s leader already has a plot"
+    if any(
+        not law.enabled
+        for law in world.laws
+        if law.id in {"world_law_diplomacy", "world_law_rebellions"}
+    ):
+        return "rebellions are switched off by a world law"
+    # Fixture leaders have clans unless a test marks them clanless.
+    if leader.id in world.ext.get("clanless_actors", ()):
+        return f"city {city.id}'s leader has no clan"
+    if leader.kingdom_id != city.kingdom_id:
+        return f"city {city.id}'s leader is not a unit of its civilized kingdom"
+    if leader.city_id != city.id:
+        return f"city {city.id}'s leader is not assigned to the city"
+    return None
 
 
 def _kingdom_problem(kingdom: Kingdom) -> str | None:
