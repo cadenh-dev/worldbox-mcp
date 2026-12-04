@@ -345,7 +345,27 @@ async def test_god_state_filters_speaking_roles_and_disabled_with_real_registry(
         tmp_path,
     )
     assert isinstance(message.root, GodStateMessage)
-    assert [god.god_id for god in message.root.gods] == ["ignis", "chronos", "herald"]
+    assert [(god.god_id, god.role) for god in message.root.gods] == [
+        ("ignis", "god"),
+        ("chronos", "director"),
+        ("herald", "narrator"),
+    ]
+    from pydantic import ValidationError
+
+    from aigod.contracts.overlay import OverlayGod
+
+    with pytest.raises(ValidationError):
+        OverlayGod.model_validate(
+            {
+                "god_id": "watcher",
+                "role": "observer",
+                "name": "Watcher",
+                "color_hex": "#888888",
+                "mana": 0,
+                "mana_max": 0,
+                "portrait_urls": {},
+            }
+        )
 
 
 async def test_god_state_from_registry_order_and_character_sheet(tmp_path: Path) -> None:

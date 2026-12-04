@@ -61,6 +61,7 @@ def synthesize_god_state(
             gods.append(
                 OverlayGod(
                     god_id=sheet.god_id,
+                    role="god",
                     name=sheet.name,
                     title=sheet.title,
                     color_hex=sheet.color_hex,
@@ -81,6 +82,7 @@ def synthesize_god_state(
             gods.append(
                 OverlayGod(
                     god_id=god_id,
+                    role="god",
                     name=god_id.replace("_", " ").title(),
                     title=None,
                     color_hex=color,

@@ -58,7 +58,10 @@ def test_fake_app_waits_for_page_and_streams_synthesized_god_state_and_replay(
             received = [socket.receive_json() for _ in range(1 + len(schedule))]
 
     assert received[0]["type"] == "god_state"
-    assert [god["god_id"] for god in received[0]["gods"]] == ["ignis", "mira"]
+    assert [(god["god_id"], god["role"]) for god in received[0]["gods"]] == [
+        ("ignis", "god"),
+        ("mira", "god"),
+    ]
     assert [msg["type"] for msg in received[1:]] == [item.message.root.type for item in schedule]
 
 
@@ -124,9 +127,11 @@ def test_synthesize_god_state_prefers_character_sheets_and_portraits(tmp_path: P
     by_id = {god.god_id: god for god in message.root.gods}
     assert set(by_id) == {"ignis", "mira"}
     assert by_id["ignis"].name == "Ignis Prime"
+    assert by_id["ignis"].role == "god"
     assert by_id["ignis"].title == "Architect of Ash"
     assert by_id["ignis"].portrait_urls == {"neutral": "/portraits/ignis/neutral.png"}
     assert by_id["mira"].name == "Mira"
+    assert by_id["mira"].role == "god"
     assert by_id["mira"].title is None
 
 

@@ -42,11 +42,12 @@ async def build_god_state(
         god_id = getattr(identity, "god_id", None)
         if not isinstance(god_id, str):
             continue
-        if not _is_speaking_role(identity):
+        role = _speaking_role(identity)
+        if role is None:
             continue
         if not registry.is_enabled(god_id):  # type: ignore[attr-defined]
             continue
-        god = await _one_god(identity, god_id, ledger, root)
+        god = await _one_god(identity, god_id, role, ledger, root)
         if god is not None:
             gods.append(god)
     return OverlayMessage(GodStateMessage(type="god_state", gods=gods))
@@ -55,6 +56,7 @@ async def build_god_state(
 async def _one_god(
     identity: object,
     god_id: str,
+    role: str,
     ledger: object,
     data_dir: Path | None,
 ) -> OverlayGod | None:
@@ -68,6 +70,7 @@ async def _one_god(
     try:
         return OverlayGod(
             god_id=god_id,
+            role=role,  # type: ignore[arg-type]
             name=name,
             title=title,
             color_hex=color,
@@ -81,10 +84,12 @@ async def _one_god(
         return None
 
 
-def _is_speaking_role(identity: object) -> bool:
+def _speaking_role(identity: object) -> str | None:
     role = getattr(identity, "role", None)
     value = role.value if isinstance(role, Role) else role
-    return value in _SPEAKING_ROLES
+    if isinstance(value, str) and value in _SPEAKING_ROLES:
+        return value
+    return None
 
 
 def _load_assets(

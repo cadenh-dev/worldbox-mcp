@@ -46,6 +46,7 @@ class OverlayGod(ContractModel):
     """
 
     god_id: GodId
+    role: Literal["god", "narrator", "director"] = "god"
     name: str = Field(min_length=1)
     title: str | None = None
     color_hex: ColorHex
