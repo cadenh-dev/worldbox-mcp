@@ -98,11 +98,14 @@ def save_world(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Save the world under a name; the response carries the resolved path."""
     reject_unknown(args, {"folder", "compress"})
     folder = opt_str(args, "folder", max_len=260)
+    compress = opt_bool(args, "compress", default=True)
+    # `SavePathResolver.ResolveFolder` runs before the world checks, so a bad
+    # folder is BAD_ARGS even with no world loaded.
     if folder is None:
         raise FakeBridgeError(
             "BAD_ARGS", "folder is required: an absolute path, or a name under the saves directory."
         )
-    compress = opt_bool(args, "compress", default=True)
+    name = _save_name(folder)
     if not world.world_loaded:
         raise FakeBridgeError(
             "GAME_REJECTED", "No world is currently loaded. Start or load a world first."
@@ -113,7 +116,6 @@ def save_world(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
             "The world is still loading/generating. Poll get_ui_state until "
             "world_loading is false, then retry.",
         )
-    name = _save_name(folder)
     world.save(name)
     world.touch()
     return {
@@ -178,10 +180,20 @@ def dismiss_window(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _save_name(folder: str) -> str:
-    """Turn a save folder or path into the name used in `world.saves`."""
-    if ".." in folder:
+    """Turn a save folder or path into the name used in `world.saves`.
+
+    Follows `SavePathResolver.ResolveFolder`: the input is trimmed first, so a
+    whitespace-only folder is the same as an empty one.
+    """
+    trimmed = folder.strip()
+    if trimmed == "":
+        raise FakeBridgeError(
+            "BAD_ARGS",
+            "folder is required: an absolute path, or a name under the game's saves directory.",
+        )
+    if ".." in trimmed:
         raise FakeBridgeError("BAD_ARGS", "folder must not contain '..'")
-    trimmed = folder.rstrip("/\\")
+    trimmed = trimmed.rstrip("/\\")
     if not trimmed:
         raise FakeBridgeError("BAD_ARGS", "folder must not be empty")
     name = posixpath.basename(trimmed.replace("\\", "/"))

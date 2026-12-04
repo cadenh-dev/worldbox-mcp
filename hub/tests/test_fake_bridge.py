@@ -1110,6 +1110,28 @@ async def test_save_world_needs_a_folder(app: Starlette) -> None:
     assert body["error"]["code"] == "BAD_ARGS"
 
 
+async def test_save_world_validates_the_folder_before_the_world(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """`SavePathResolver` runs first, so a bad folder is BAD_ARGS without a world."""
+    fake_world.world_loaded = False
+    for folder in ("../escape", "", "   "):
+        status, body = await post(app, "save_world", {"folder": folder})
+        assert (status, body["error"]["code"]) == (400, "BAD_ARGS"), folder
+    # A good folder with no world is the world check instead.
+    status, body = await post(app, "save_world", {"folder": "fine"})
+    assert (status, body["error"]["code"]) == (422, "GAME_REJECTED")
+
+
+async def test_save_world_accepts_a_path_and_keeps_the_folder_it_was_given(
+    app: Starlette,
+) -> None:
+    status, body = await post(app, "save_world", {"folder": "/saves/named-slot"})
+    assert status == 200
+    assert body["result"]["folder"] == "/saves/named-slot"
+    assert body["result"]["path"] == "/saves/named-slot"
+
+
 async def test_reads_do_not_advance_the_tick(app: Starlette, fake_world: FakeWorld) -> None:
     """`get_world_state.tick` must stay still unless something changes."""
     before = fake_world.tick
