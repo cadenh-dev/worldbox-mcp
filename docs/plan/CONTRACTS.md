@@ -120,6 +120,8 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 
 Book **text** is not stored in the game. The hub stores it (l01).
 
+- The game picks the book type and title on create; `aigod_book_create` returns them. An author whose city has no free book slot is `GAME_REJECTED` ("city N has no free book slot"). `aigod_book_set` names follow the §2.3 rule (1..40 characters after trimming, no control characters).
+
 ### 2.9 Camera (g10)
 | Command | Args | Result |
 |---|---|---|
