@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -46,21 +47,69 @@ public class EventRingTests
     }
 
     [Fact]
-    public void FourWritersAssignUniqueContiguousSequences()
+    public void ResultIncludesAllOptionalKeysEvenWhenNull()
+    {
+        var result = Entry("test").WithSequence(3).ToResult();
+        Assert.Equal(11, result.Count);
+        Assert.Equal(3L, result["seq"]);
+        Assert.Equal("test", result["asset_id"]);
+        Assert.Equal(60d, result["game_time"]);
+        Assert.Equal(2, result["year"]);
+        foreach (var key in new[] { "special1", "special2", "special3", "unit_id", "kingdom_id", "x", "y" })
+            Assert.Null(result[key]);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void NonpositiveCapacityThrows(int capacity)
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => new EventRing(capacity));
+    }
+
+    [Fact]
+    public void DefaultCapacityRetainsLastFiveThousand()
     {
         var ring = new EventRing();
-        using var gate = new Barrier(4);
+        for (int i = 0; i < 5001; i++)
+            ring.Append(Entry("test"));
+        var page = ring.Since(0, 5001, null);
+        Assert.Equal(5000, page.Events.Count);
+        Assert.Equal(1, page.Dropped);
+        Assert.Equal(2, page.Events[0].Seq);
+    }
+
+    [Fact]
+    public void ReaderPagesThroughFourConcurrentWriters()
+    {
+        var ring = new EventRing();
+        using var gate = new Barrier(5);
         var threads = Enumerable.Range(0, 4).Select(index => new Thread(() =>
         {
+            ring.Append(Entry(index.ToString()));
             gate.SignalAndWait();
-            for (int i = 0; i < 200; i++)
+            for (int i = 1; i < 200; i++)
                 ring.Append(Entry(index.ToString()));
         })).ToList();
         foreach (var thread in threads)
             thread.Start();
+        var first = ring.Since(0, 3, null);
+        gate.SignalAndWait();
+        long cursor = 0;
+        var page = first;
+        do
+        {
+            foreach (var entry in page.Events)
+                Assert.Equal(++cursor, entry.Seq);
+            Assert.Equal(cursor, page.NextCursor);
+            Assert.Equal(0, page.Dropped);
+            page = ring.Since(cursor, 7, null);
+        } while (page.Events.Count > 0 || threads.Any(thread => thread.IsAlive));
+
         foreach (var thread in threads)
             thread.Join();
-        Assert.Equal(Enumerable.Range(1, 800).Select(i => (long)i),
-            ring.Since(0, 1000, null).Events.Select(e => e.Seq));
+        foreach (var entry in ring.Since(cursor, 800, null).Events)
+            Assert.Equal(++cursor, entry.Seq);
+        Assert.Equal(800, cursor);
     }
 }

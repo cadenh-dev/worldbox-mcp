@@ -3,6 +3,20 @@ using System.Collections.Generic;
 
 namespace AiGodBridge.Core.Chronicle;
 
+internal sealed class EventPage
+{
+    public EventPage(IReadOnlyList<RawEventData> events, long nextCursor, long dropped)
+    {
+        Events = events;
+        NextCursor = nextCursor;
+        Dropped = dropped;
+    }
+
+    public IReadOnlyList<RawEventData> Events { get; }
+    public long NextCursor { get; }
+    public long Dropped { get; }
+}
+
 internal sealed class EventRing
 {
     private readonly RawEventData[] _entries;
@@ -26,7 +40,7 @@ internal sealed class EventRing
         }
     }
 
-    public (List<RawEventData> Events, long NextCursor, long Dropped) Since(
+    public EventPage Since(
         long cursor, int limit, ISet<string>? types)
     {
         var events = new List<RawEventData>();
@@ -41,7 +55,7 @@ internal sealed class EventRing
                 if (types == null || types.Contains(entry.AssetId))
                     events.Add(entry);
             }
-            return (events, scanned, Math.Max(0, evicted - cursor));
+            return new EventPage(events, scanned, Math.Max(0, evicted - cursor));
         }
     }
 }

@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using AiGodBridge.Core;
+using AiGodBridge.Core.Chronicle;
 using AiGodBridge.Game;
 using AiGodBridge.Game.Chronicle;
 using Newtonsoft.Json.Linq;
@@ -32,7 +33,7 @@ internal sealed class EventsSinceCommand : AiGodCommandBase
         var cursor = Args.Long(args, "cursor", 0, long.MaxValue, 0);
         var limit = Args.Int(args, "limit", 1, 1000, 200);
         var types = Args.OptionalStrList(args, "types");
-        var page = ChronicleState.Ring.Since(cursor, limit, types == null ? null : new HashSet<string>(types));
+        EventPage page = ChronicleState.Ring.Since(cursor, limit, types == null ? null : new HashSet<string>(types));
         return new Dictionary<string, object?>
         {
             ["events"] = page.Events.Select(entry => entry.ToResult()).ToList(),
