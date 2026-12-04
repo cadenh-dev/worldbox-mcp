@@ -323,8 +323,10 @@ token_env = "AIGOD_TOKEN_IGNIS"
 patron_kingdom = "auto"            # "auto" = largest unclaimed kingdom at start, or a kingdom id
 persona = "chaotic_trickster"      # prompt pack id (h15)
 mana = { start = 100, max = 300, regen_per_year = 10 }
-runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:gpt-…", budget_usd = 2.0, think_every_s = 20 }
+runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:CHOOSE_MODEL", budget_usd = 2.0, think_every_s = 20 }
 ```
+- `patron_kingdom` and `mana` apply only to `role = "god"`. Other roles (`director`, `narrator`, `observer`) omit both. `GodConfig` makes them optional with default `None` (not `"auto"`), and patron resolution (h02) skips entries without `patron_kingdom`. `runner` is optional for every role.
+- `major_model = "openai:CHOOSE_MODEL"` is a placeholder, not a model id. The user picks real models under DECISIONS O-03; the runner (h14) refuses to start while a placeholder remains.
 
 ### 9.3 `config/balance.toml` defaults
 ```toml

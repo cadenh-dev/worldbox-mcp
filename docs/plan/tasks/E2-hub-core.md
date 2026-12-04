@@ -56,7 +56,7 @@ class ToolResult:
 5. `core/container.py`: `ServiceContainer` (CONTRACTS §7) + `add_task`.
 6. `core/app.py`: `build_app(config) -> HubApp` imports `aigod.*.service` modules, calls `provide` by priority, returns the container and a Starlette app with `/healthz` only (h03 mounts `/mcp`, o01 mounts `/ws` and static, via their own services adding routes through `container.get("http_routes")`, a list h01 creates). `run(config)` starts uvicorn on `hub.host:hub.port` and the background tasks.
 7. Provide `bridge_port` (`HubBridgeClient`), `clock`, `episode` (created at serve time unless `--episode` given), `http_routes` in `core/service.py` and `bridge/service.py`.
-8. CLI commands (`core/commands/`): `serve` (`--episode-slug`, `--config-dir`), `episode new|list|show`, `livecheck [--list] [wp...]` (imports `hub/livecheck/checks/*`, runs `run(bridge, ask)`, prints a table, exit code 1 on any failure; `ask` prompts y/n on the terminal), `bridge ping` (calls `health` and `aigod_ping`).
+8. CLI commands (`core/commands/`): `serve` (`--episode-slug`, `--config-dir`), `episode new|list|show`, `livecheck [--list] [wp...]` (loads `hub/livecheck/checks/*.py` by file path with `importlib.util.spec_from_file_location`, because `livecheck` is not part of the installed `aigod` package, runs `run(bridge, ask)`, prints a table, exit code 1 on any failure; `ask` prompts y/n on the terminal), `bridge ping` (calls `health` and `aigod_ping`).
 
 **Acceptance**
 - Tests: config loading with env expansion; token from cfg file fixture; BUSY retry (respx or fake app returning 503 then 200); error mapping table; JSONL append from 50 concurrent tasks gives 50 valid lines; service discovery runs `provide` in priority order (test with a temp package).

@@ -10,7 +10,7 @@ Last update: 2026-12-03. Wave 1 (f01) is running. Targets follow the fleet routi
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| f01-scaffold | 2 | review | Cursor DeepSeek Flash (high) | – | wp/f01-scaffold | – | Wave 1 from 5bd03bf; builder done at 2b78dd8 (make check green per builder). Gate 1 (Kiro) running |
+| f01-scaffold | 2 | review | Cursor DeepSeek Flash (high) | – | wp/f01-scaffold | – | Wave 1 from 5bd03bf; builder done at 2b78dd8 (make check green per builder). Gate 1 (Kiro) PASS on K1-K3. Gate 2 (Sonnet, Claude Zach) running |
 | f02-contracts | 3 | todo | Cursor Grok 4.7 (high) | f01-scaffold | – | – |  |
 | f03-fake-bridge | 3 | todo | Cursor DeepSeek Flash (max) | f02-contracts | – | – |  |
 | f04-bridge-core | 4 | todo | Codex sol (high) | f01-scaffold | – | – | C#: needs live check |
