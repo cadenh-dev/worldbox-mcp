@@ -120,7 +120,7 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 
 Book **text** is not stored in the game. The hub stores it (l01).
 
-- The game picks the book type and title on create; `aigod_book_create` returns them. An author whose city has no free book slot is `GAME_REJECTED` ("city N has no free book slot"). `aigod_book_set` names follow the §2.3 rule (1..40 characters after trimming, no control characters).
+- The game picks the book type and title on create; `aigod_book_create` returns them. `aigod_book_create` is `GAME_REJECTED` with a reason when the author is not civilized ("actor N is not civilized"), has no language or culture, the city has no free book slot ("city N has no free book slot"), or no book type is available for the author (most types need the kingdom's king to have a clan). A new book appears on the author's language and culture shelves at once; the city shelf refreshes later (game behavior). `aigod_book_set` names follow the §2.3 rule (1..40 characters after trimming, no control characters).
 
 ### 2.9 Camera (g10)
 | Command | Args | Result |
