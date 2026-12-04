@@ -253,9 +253,21 @@ def _default_catalog(catalog: list[dict[str, Any]]) -> list[dict[str, Any]]:
 class FakeWorld:
     """Everything the fake bridge commands read and write.
 
-    `saves` maps a save name to a deep copy of the world state (see `save`).
-    `power_log` records one entry per accepted `invoke_power`, `spawn` and
-    `paint_tile` call. `ext` is free space for handler modules.
+    `saves` maps a save name to a deep copy of the world state (see `save`), and
+    `save_bytes` holds the size of each save file. `power_log` records one entry
+    per accepted `invoke_power`, `spawn` and `paint_tile` call. `ext` is free
+    space for handler modules.
+
+    `event_ring` is the Chronicle buffer: `add_event` appends with `next_seq`,
+    which keeps rising across loads, and the ring keeps the newest
+    `EVENT_RING_CAPACITY` lines. `world_replaced` appends the synthetic
+    `aigod_world_loaded` event and runs at the end of every load and generate.
+
+    A handler that keeps state modelling *saved world data* (a marker placed in
+    the world, a law a player switched) adds its `ext` key to `saved_ext_keys`.
+    Saves then carry that entry and a load puts it back. A handler whose state is
+    bridge-side (a cursor, a cache, an append-only log) leaves it out, and it
+    survives a load untouched, the same way `tick` and `power_log` do.
     """
 
     width: int = 96
