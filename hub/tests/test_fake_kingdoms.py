@@ -365,7 +365,19 @@ async def test_livecheck_runs_and_restores(
 async def test_livecheck_finds_the_palette(
     bridge: Any, fake_world: FakeWorld, g14: ModuleType
 ) -> None:
-    steps = await g14.run(bridge, lambda question: True)
+    visited: list[int] = []
+
+    def record_index(command: str, args: dict[str, Any]) -> bool:
+        if command == "aigod_kingdom_set" and "color_index" in args:
+            visited.append(args["color_index"])
+        return False
+
+    fake_world.kingdom(1).color_hex = KINGDOM_COLORS[0].upper()
+    steps = await g14.run(_Flaky(bridge, [(record_index, "")]), lambda question: True)
+
+    assert visited[1 : 1 + len(KINGDOM_COLORS)] == list(range(len(KINGDOM_COLORS)))
+    assert visited[-1] == 0
+    assert "nearest" not in steps[-1][2]
 
     names = [name for name, _passed, _detail in steps]
     assert "find the kingdom color" in names
