@@ -527,15 +527,12 @@ class FakeWorld:
         """Replace this world's state with a snapshot taken earlier."""
         for name in SNAPSHOT_FIELDS:
             setattr(self, name, copy.deepcopy(state[name]))
-        # Saved `ext` keys come back from the snapshot; everything else is
-        # bridge-side and stays as it is.
-        restored = {
-            key: copy.deepcopy(value)
-            for key, value in state.get("ext", {}).items()
-            if key in self.saved_ext_keys
-        }
-        kept = {key: value for key, value in self.ext.items() if key not in self.saved_ext_keys}
-        self.ext = {**restored, **kept}
+        # `ext` keys the snapshot carries come back from it. Everything else is
+        # bridge-side and stays as it is, including a key a handler started using
+        # after the save was taken: the snapshot has no value for it, so there is
+        # nothing to restore and dropping it would lose live state.
+        restored = {key: copy.deepcopy(value) for key, value in state.get("ext", {}).items()}
+        self.ext = {**self.ext, **restored}
 
     def save(self, name: str) -> None:
         """Store a snapshot under a save name, with the byte size of its file."""

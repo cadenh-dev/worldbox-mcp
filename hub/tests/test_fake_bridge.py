@@ -401,7 +401,7 @@ async def test_aigod_results_keep_explicit_nulls(app: Starlette, fake_world: Fak
 def _write_package(base: Path, name: str, modules: dict[str, str]) -> Path:
     """Create a handler package at `base/name` with one file per entry."""
     package = base / name
-    package.mkdir()
+    package.mkdir(parents=True)
     (package / "__init__.py").write_text("", encoding="utf-8")
     for filename, source in modules.items():
         (package / filename).write_text(textwrap.dedent(source), encoding="utf-8")
@@ -458,6 +458,23 @@ def test_import_path_leaves_no_module_behind(tmp_path: Path) -> None:
     discover_handlers(package)
     leftovers = [key for key in sys.modules if key.startswith("aigod_fake_handlers_")]
     assert leftovers == []
+
+
+def test_two_packages_may_use_the_same_module_filename(tmp_path: Path) -> None:
+    """Cleaning up `sys.modules` is what stops the second import hitting the first."""
+    first = _write_package(
+        tmp_path / "one",
+        "pkg",
+        {"same.py": "HANDLERS = {'first_command': lambda w, a: {'from': 'one'}}\n"},
+    )
+    second = _write_package(
+        tmp_path / "two",
+        "pkg",
+        {"same.py": "HANDLERS = {'second_command': lambda w, a: {'from': 'two'}}\n"},
+    )
+    assert list(discover_handlers(first).handlers) == ["first_command"]
+    assert list(discover_handlers(second).handlers) == ["second_command"]
+    assert list(discover_handlers(first).handlers) == ["first_command"]
 
 
 def test_discovery_reads_a_dotted_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1323,6 +1340,16 @@ def test_saved_ext_keys_are_saved_and_restored() -> None:
     assert world.ext["markers"] == {"shrine": (10, 10)}
     # A key outside the set is bridge-side: it survives the load.
     assert world.ext["bridge_only"] == 2
+
+
+def test_an_ext_key_opted_in_after_the_save_is_not_lost() -> None:
+    """A key the snapshot has no value for stays as it is, instead of vanishing."""
+    world = make_world(seed=1)
+    world.save("early")
+    world.saved_ext_keys = {"later"}
+    world.ext["later"] = "live value"
+    world.load("early")
+    assert world.ext["later"] == "live value"
 
 
 def test_ext_is_empty_in_a_snapshot_by_default() -> None:
