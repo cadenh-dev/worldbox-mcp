@@ -255,6 +255,21 @@ def test_log_messages_timestamp_cursor_skips_a_same_second_burst(burst_db: Path)
     assert reader.log_messages(7) == []
 
 
+def test_log_messages_cursor_reset_returns_from_the_start(burst_db: Path) -> None:
+    """After a world load the caller resets the cursor and reads from row one."""
+    reader = StatsReader(burst_db, cache_dir=burst_db.parent / "copies")
+    page = reader.log_messages(0, None, limit=2)
+    last = page[-1]
+    rest = reader.log_messages(last["timestamp"], last["rowid"], limit=10)
+    assert len(rest) == 3
+    # Reset: `after_rowid=None` with the old timestamp skips the burst...
+    assert reader.log_messages(last["timestamp"], None, limit=10) == []
+    # ...and a full reset (timestamp 0, no rowid) returns everything again.
+    again = reader.log_messages(0, None, limit=10)
+    assert [message["rowid"] for message in again][:2] == [m["rowid"] for m in page]
+    assert len(again) == 5
+
+
 def test_log_messages_rejects_bad_cursor_arguments(reader: StatsReader) -> None:
     with pytest.raises(HubError) as info:
         reader.log_messages(0, after_rowid="one")  # type: ignore[arg-type]
@@ -312,3 +327,55 @@ def test_close_sweeps_the_snapshot_copies(fixture_db: Path) -> None:
 
 def test_auto_max_points_constant() -> None:
     assert AUTO_MAX_POINTS == 200
+
+
+class _GapCopier(SnapshotCopier):
+    """Runs a hook right after `snapshot_copy` returns, before the reader opens."""
+
+    def __init__(self, cache_dir: Path, clock: _FakeClock) -> None:
+        super().__init__(clock=clock, sleep=lambda _seconds: None, cache_dir=cache_dir)
+        self.clock = clock
+        self.after_copy: list = []
+
+    def snapshot_copy(self, path):  # type: ignore[override]
+        result = super().snapshot_copy(path)
+        if self.after_copy:
+            self.after_copy.pop(0)(result)
+        return result
+
+
+def test_a_recopy_between_snapshot_copy_and_connect_still_succeeds(fixture_db: Path) -> None:
+    clock = _FakeClock()
+    copier = _GapCopier(fixture_db.parent / "copies", clock)
+    reader = StatsReader(fixture_db, copier=copier)
+    assert reader.tables()  # a first copy exists
+    clock.now += 5.0  # the next call re-copies and retires the old copy
+
+    def other_thread_recopies(_first_path: Path) -> None:
+        clock.now += 5.0  # another thread re-copies inside the gap
+        SnapshotCopier.snapshot_copy(copier, fixture_db)
+
+    copier.after_copy.append(other_thread_recopies)
+    assert reader.latest("Kingdom", 1)["year"] == 30  # no raw OperationalError
+    reader.close()
+
+
+def test_connect_retries_once_when_the_copy_vanished(fixture_db: Path) -> None:
+    clock = _FakeClock()
+    copier = _GapCopier(fixture_db.parent / "copies", clock)
+    reader = StatsReader(fixture_db, copier=copier)
+    copier.after_copy.append(lambda path: path.unlink())  # gone before the open
+    assert reader.latest("Kingdom", 1)["year"] == 30  # the retry copies afresh
+    reader.close()
+
+
+def test_connect_failing_twice_is_an_internal_hub_error(fixture_db: Path) -> None:
+    clock = _FakeClock()
+    copier = _GapCopier(fixture_db.parent / "copies", clock)
+    reader = StatsReader(fixture_db, copier=copier)
+    copier.after_copy.extend([lambda path: path.unlink(), lambda path: path.unlink()])
+    with pytest.raises(HubError) as info:
+        reader.tables()
+    assert info.value.code == HubErrorCode.INTERNAL
+    assert "after 2 tries" in info.value.message
+    assert str(fixture_db) in info.value.message

@@ -177,9 +177,14 @@ class StatsReader:
         `timestamp` and `rowid`, which yields every message exactly once even
         inside a same-second burst. With `after_rowid=None` only
         `timestamp > after_timestamp` applies, which can skip same-second
-        rows left by an earlier page. A caller that keeps a cursor must reset
-        it when a world load replaces the database. `x` and `y` are None for
-        messages without a place; `limit` caps the page (1..500).
+        rows left by an earlier page. `x` and `y` are None for messages
+        without a place; `limit` caps the page (1..500).
+
+        The `rowid` cursor assumes the game never runs `VACUUM` on the
+        database: `WorldLogMessage` has implicit rowids, and `VACUUM` may
+        renumber them. A caller that keeps a cursor must reset it (call with
+        `after_timestamp=0, after_rowid=None`) when a world load replaces the
+        database, because the new database's rowids start over.
         """
         if not _is_int(after_timestamp):
             raise HubError(HubErrorCode.BAD_ARGS, "after_timestamp must be an integer")
@@ -222,9 +227,29 @@ class StatsReader:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        """Open a read-only connection to a fresh-enough snapshot copy."""
-        snapshot = self._copier.snapshot_copy(self._db_path)
-        connection = sqlite3.connect(read_only_uri(snapshot), uri=True)
+        """Open a read-only connection to a fresh-enough snapshot copy.
+
+        The copier keeps a retired copy for a grace period, but the copy can
+        still vanish between `snapshot_copy` returning and the open (a sweep
+        after the grace, or a manual cleanup). The open is retried once with a
+        fresh `snapshot_copy`; a second failure is a `HubError(INTERNAL)`.
+        """
+        connection: sqlite3.Connection | None = None
+        failure: Exception | None = None
+        for _attempt in range(2):
+            snapshot = self._copier.snapshot_copy(self._db_path)
+            try:
+                connection = sqlite3.connect(read_only_uri(snapshot), uri=True)
+                break
+            except (sqlite3.OperationalError, FileNotFoundError) as exc:
+                failure = exc
+        if connection is None:
+            raise HubError(
+                HubErrorCode.INTERNAL,
+                f"could not open a snapshot copy of stats database {self._db_path}"
+                f" after 2 tries: {failure}",
+                detail={"path": str(self._db_path), "reason": str(failure)},
+            ) from failure
         try:
             yield connection
         finally:
