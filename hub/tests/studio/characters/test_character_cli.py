@@ -129,3 +129,38 @@ def test_cli_character_uses_config_dir_when_data_dir_not_passed(
     exit_code = cli.main(["character", "show", "ignis", "--config-dir", str(config_dir)])
     assert exit_code == 0
     assert CharacterSheet.model_validate_json(capsys.readouterr().out) == expected
+
+
+def test_cli_character_show_escapes_non_ascii_for_cp1252_stdout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data_dir = tmp_path / "data"
+    store = CharacterStore(data_dir)
+    expected = store.save(make_sheet("ignis", name="Σοφία 🔥"))
+
+    raw = io.BytesIO()
+    cp1252_stdout = io.TextIOWrapper(raw, encoding="cp1252", errors="strict")
+    monkeypatch.setattr("sys.stdout", cp1252_stdout)
+
+    exit_code = cli.main(["character", "show", "ignis", "--data-dir", str(data_dir)])
+    cp1252_stdout.flush()
+    assert exit_code == 0
+    printed = raw.getvalue().decode("cp1252")
+    assert CharacterSheet.model_validate_json(printed) == expected
+
+
+def test_cli_character_reset_permission_error_returns_1_with_hint(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    data_dir = tmp_path / "data"
+    store = CharacterStore(data_dir)
+    store.save(make_sheet("ignis"))
+
+    def _deny_rename(self: Path, target: Path) -> Path:
+        raise PermissionError("folder in use")
+
+    monkeypatch.setattr(Path, "rename", _deny_rename)
+
+    exit_code = cli.main(["character", "reset", "ignis", "--yes", "--data-dir", str(data_dir)])
+    assert exit_code == 1
+    assert "close programs using the folder" in capsys.readouterr().err
