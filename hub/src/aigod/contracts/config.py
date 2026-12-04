@@ -232,11 +232,13 @@ class ImportanceConfig(ContractModel):
     """`config/importance.toml`.
 
     Scores are strict ints from 0 to 100. A type missing from the file scores
-    `DEFAULT_IMPORTANCE`.
+    `DEFAULT_IMPORTANCE`. `power_categories` maps a power id glob to an
+    attribution category (CONTRACTS.md section 3.3). First match wins.
     """
 
     importance: dict[str, StrictScore]
     attribution: dict[str, list[str]]
+    power_categories: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("importance")
     @classmethod
@@ -254,6 +256,14 @@ class ImportanceConfig(ContractModel):
         for key, patterns in value.items():
             if key == "" or any(pattern == "" for pattern in patterns):
                 raise ValueError("attribution keys and patterns must not be empty")
+        return value
+
+    @field_validator("power_categories")
+    @classmethod
+    def power_categories_are_named(cls, value: dict[str, str]) -> dict[str, str]:
+        for key, category in value.items():
+            if key == "" or category == "":
+                raise ValueError("power category globs and names must not be empty")
         return value
 
 

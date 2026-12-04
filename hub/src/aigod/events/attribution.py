@@ -1,10 +1,23 @@
 """Label which god a game event came from. DECISIONS D-16.
 
-Heuristic: the god acted within 20 tiles and 2 in-game years, and the power
-category can cause that event type (CONTRACTS.md section 3.3).
+`god_action` events are kept in publish order, oldest first, at most 200.
+Matching walks that memory from newest to oldest, so the latest action inside
+the window wins. The window uses the god_action's own `year`, `game_time`,
+`x`, and `y` (CONTRACTS.md section 3.2), not values buried in `params`. The
+game event must be at or after the action in `game_time`, at most 2 in-game
+years later, and within 20 tiles.
+
+The category is `params["category"]` when that is set. Otherwise a `cast*`
+tool takes it from `params["args"]["power_id"]` and the `[power_categories]`
+glob table (first match wins), and the aigod diplomacy and spawn tools map to
+their own category.
+
+Heuristic: that category can cause the event type (CONTRACTS.md section 3.3).
 
 Direct: a disaster whose name matches the power the god cast, within 60
-game-seconds. Direct wins over heuristic.
+game-seconds. Direct wins over heuristic. The bus remembers a god_action
+before it fans that event out, so a subscriber in the same turn already sees
+the action in this window.
 """
 
 from __future__ import annotations
@@ -28,15 +41,19 @@ _DIPLOMACY_TOOLS = frozenset(
         "incite_rebellion",
     }
 )
-_CAST_TOOLS = frozenset({"cast", "cast_path", "cast_area"})
 _DISASTER_PREFIX = "worldlog_disaster_"
 
 
 class Attributor:
     """Remembers the last 200 god_action events and labels new game events."""
 
-    def __init__(self, table: dict[str, list[str]]) -> None:
+    def __init__(
+        self,
+        table: dict[str, list[str]],
+        power_categories: dict[str, str] | None = None,
+    ) -> None:
         self._table = table
+        self._power_categories = dict(power_categories or {})
         self._actions: deque[Event] = deque(maxlen=MEMORY)
 
     def remember(self, event: Event) -> None:
@@ -69,7 +86,7 @@ class Attributor:
             if direct:
                 hit = _direct_hit(action, event)
             else:
-                hit = _heuristic_hit(action, event, self._table)
+                hit = _heuristic_hit(action, event, self._table, self._power_categories)
             if hit:
                 return god
         return None
@@ -83,10 +100,15 @@ def _direct_hit(action: Event, event: Event) -> bool:
     return 0 <= delta <= DIRECT_SECONDS
 
 
-def _heuristic_hit(action: Event, event: Event, table: dict[str, list[str]]) -> bool:
+def _heuristic_hit(
+    action: Event,
+    event: Event,
+    table: dict[str, list[str]],
+    power_categories: dict[str, str],
+) -> bool:
     if not _in_window(action, event):
         return False
-    category = _category(action)
+    category = _category(action, power_categories)
     if category is None:
         return False
     return _matches_any(event.type, table.get(category, []))
@@ -105,21 +127,31 @@ def _in_window(action: Event, event: Event) -> bool:
     return dx * dx + dy * dy <= TILE_RADIUS * TILE_RADIUS
 
 
-def _category(action: Event) -> str | None:
+def _category(action: Event, power_categories: dict[str, str]) -> str | None:
     raw = action.params.get("category")
     if isinstance(raw, str) and raw != "":
         return raw
     tool = action.params.get("tool")
+    if isinstance(tool, str) and fnmatch.fnmatchcase(tool, "cast*"):
+        power = _power_id(action)
+        if power is None:
+            return None
+        return _power_category(power, power_categories)
     if tool in _DIPLOMACY_TOOLS:
         return "diplomacy"
     if tool == "spawn":
         return "spawn_monster"
-    power = _power_id(action)
-    if tool in _CAST_TOOLS and power is not None:
-        if fnmatch.fnmatchcase(power, "bless*"):
-            return "blessing"
-        if fnmatch.fnmatchcase(power, "curse*"):
-            return "curse"
+    return None
+
+
+def _power_category(power_id: str, table: dict[str, str]) -> str | None:
+    """First matching glob wins. Keys without a glob character are exact."""
+    for pattern, category in table.items():
+        if _is_glob(pattern):
+            if fnmatch.fnmatchcase(power_id, pattern):
+                return category
+        elif pattern == power_id:
+            return category
     return None
 
 

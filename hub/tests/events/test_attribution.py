@@ -1,4 +1,4 @@
-"""D-16 windows, and a disaster that matches the cast power."""
+"""D-16 windows, a disaster that matches the cast power, and power categories."""
 
 from __future__ import annotations
 
@@ -52,8 +52,8 @@ def _game(event_type: str, **overrides: object) -> Event:
 
 
 def _attributor(config_dir) -> Attributor:
-    table = load_importance(config_dir / "importance.toml").attribution
-    return Attributor(table)
+    loaded = load_importance(config_dir / "importance.toml")
+    return Attributor(loaded.attribution, loaded.power_categories)
 
 
 def test_in_range_is_heuristic_and_out_of_range_is_none(config_dir) -> None:
@@ -95,6 +95,44 @@ def test_bless_power_is_inferred_as_blessing(config_dir) -> None:
     attr = _attributor(config_dir)
     attr.remember(_action(params={"tool": "cast", "args": {"power_id": "bless"}}, caused_by="mira"))
     assert attr.attribute(_game("king_new")) == ("mira", Attribution.heuristic)
+
+
+def test_cast_meteorite_attributes_city_destroyed(config_dir) -> None:
+    """A cast with no category takes one from the [power_categories] table.
+
+    The window is the god_action's year, game_time, x, and y.
+    """
+    attr = _attributor(config_dir)
+    attr.remember(
+        _action(
+            x=10,
+            y=20,
+            year=10,
+            game_time=1000.0,
+            params={"tool": "cast", "args": {"power_id": "meteorite"}, "cost": 120},
+        )
+    )
+    hit = attr.attribute(_game("city_destroyed", x=12, y=22, year=11, game_time=1100.0))
+    assert hit == ("ignis", Attribution.heuristic)
+
+
+def test_an_unlisted_power_has_no_category(config_dir) -> None:
+    attr = _attributor(config_dir)
+    attr.remember(
+        _action(params={"tool": "cast", "args": {"power_id": "finger"}, "cost": 1}),
+    )
+    assert attr.attribute(_game("city_destroyed")) == (None, Attribution.none)
+
+
+def test_first_power_category_match_wins() -> None:
+    attr = Attributor(
+        {"disaster": ["city_destroyed"], "blessing": ["king_new"]},
+        {"meteorite*": "disaster", "meteorite_rain": "blessing"},
+    )
+    attr.remember(
+        _action(params={"tool": "cast", "args": {"power_id": "meteorite_rain"}, "cost": 5})
+    )
+    assert attr.attribute(_game("city_destroyed")) == ("ignis", Attribution.heuristic)
 
 
 def test_only_the_last_200_actions_are_kept(config_dir) -> None:
