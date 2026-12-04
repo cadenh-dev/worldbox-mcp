@@ -6,13 +6,18 @@ namespace AiGodBridge.Core;
 
 public static class Suggest
 {
-    public static IReadOnlyList<string> Top(string input, IEnumerable<string> candidates, int n = 5) =>
-        candidates.Select(candidate => new { Candidate = candidate, Distance = Distance(input, candidate) })
+    public static IReadOnlyList<string> Top(string? input, IEnumerable<string> candidates, int n = 5)
+    {
+        if (string.IsNullOrEmpty(input) || n <= 0)
+            return Array.Empty<string>();
+
+        return candidates.Select(candidate => new { Candidate = candidate, Distance = Distance(input!, candidate) })
             .OrderBy(match => match.Distance)
             .ThenBy(match => match.Candidate, StringComparer.Ordinal)
             .Take(n)
             .Select(match => match.Candidate)
             .ToArray();
+    }
 
     private static int Distance(string input, string candidate)
     {

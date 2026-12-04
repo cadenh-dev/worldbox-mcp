@@ -27,9 +27,11 @@ public sealed class AiGodBridgePlugin : BaseUnityPlugin
 
             var root = new GameObject(Name) { hideFlags = HideFlags.HideAndDontSave };
             DontDestroyOnLoad(root);
-            root.AddComponent<RootProbe>().Log = Logger;
             var context = new AiGodStartupContext(new Harmony(Guid), Logger, root);
             CommandLoader.Load(hook, context);
+            root.AddComponent<RootProbe>().Log = Logger;
+            foreach (var component in root.GetComponents<Component>())
+                component.hideFlags = HideFlags.HideAndDontSave;
         }
         catch (Exception error)
         {
