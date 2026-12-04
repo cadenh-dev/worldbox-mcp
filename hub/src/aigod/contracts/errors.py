@@ -45,4 +45,7 @@ class HubError(Exception):
         else:
             raise TypeError("detail must be a dict")
         self.message = message
-        super().__init__(f"{self.code}: {message}")
+        super().__init__(self.code, self.message, self.detail)
+
+    def __str__(self) -> str:
+        return f"{self.code}: {self.message}"

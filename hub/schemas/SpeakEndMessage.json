@@ -8,6 +8,7 @@
       "type": "string"
     },
     "god_id": {
+      "pattern": "^[a-z][a-z0-9_]{1,31}$",
       "title": "God Id",
       "type": "string"
     },

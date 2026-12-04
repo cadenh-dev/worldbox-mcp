@@ -5,6 +5,7 @@
       "description": "Extra mana math applied on top of the tier cost.",
       "properties": {
         "patron_discount": {
+          "maximum": 1,
           "minimum": 0,
           "title": "Patron Discount",
           "type": "number"
@@ -36,23 +37,39 @@
     },
     "Cooldowns": {
       "additionalProperties": false,
-      "description": "Real seconds a god must wait before using a tier again.",
+      "description": "Real seconds a god must wait before using a tier again.\n\nEvery tier is optional and defaults to 0, so balance.toml may set any tier.",
       "properties": {
         "cataclysm": {
+          "default": 0,
           "minimum": 0,
           "title": "Cataclysm",
           "type": "integer"
         },
+        "free": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Free",
+          "type": "integer"
+        },
         "major": {
+          "default": 0,
           "minimum": 0,
           "title": "Major",
           "type": "integer"
+        },
+        "minor": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Minor",
+          "type": "integer"
+        },
+        "moderate": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Moderate",
+          "type": "integer"
         }
       },
-      "required": [
-        "cataclysm",
-        "major"
-      ],
       "title": "Cooldowns",
       "type": "object"
     },

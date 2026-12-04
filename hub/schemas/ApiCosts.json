@@ -4,7 +4,21 @@
       "additionalProperties": false,
       "description": "Spend recorded for one god. Fields match the money columns of `ActionRecord`.",
       "properties": {
+        "budget_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Budget Usd"
+        },
         "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
           "title": "God Id",
           "type": "string"
         },

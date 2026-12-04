@@ -40,7 +40,10 @@ class OverlayPage(StrEnum):
 
 
 class OverlayGod(ContractModel):
-    """One god on the overlay."""
+    """One god on the overlay.
+
+    `portrait_urls` may hold any subset of the four emotions.
+    """
 
     god_id: GodId
     name: str = Field(min_length=1)

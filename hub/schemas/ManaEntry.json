@@ -17,7 +17,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "One line of `mana.jsonl`. `amount` is a magnitude; `kind` says which way it moved.",
+  "description": "One line of `mana.jsonl`.\n\n`amount` is a magnitude (>= 0). `kind` gives the direction, and\n`balance_after` is the authority.",
   "properties": {
     "amount": {
       "minimum": 0,
@@ -30,6 +30,7 @@
       "type": "integer"
     },
     "god_id": {
+      "pattern": "^[a-z][a-z0-9_]{1,31}$",
       "title": "God Id",
       "type": "string"
     },

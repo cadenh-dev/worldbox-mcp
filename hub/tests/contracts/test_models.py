@@ -8,7 +8,28 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, ValidationError
 
+from aigod.contracts.api import (
+    AfterQuery,
+    ApiCost,
+    ApiEvents,
+    ApiState,
+    ApiTime,
+    ControlRequest,
+    EpisodeRecord,
+)
+from aigod.contracts.bridge import MapGrid, WorldTimeResult
+from aigod.contracts.common import (
+    COLOR_HEX_RE,
+    EPISODE_ID_RE,
+    GOD_ID_RE,
+    PageParams,
+)
+from aigod.contracts.config import GodConfig
+from aigod.contracts.events import Event
 from aigod.contracts.export_schemas import export_schemas, iter_models
+from aigod.contracts.logs import ManaEntry
+from aigod.contracts.overlay import OverlayGod
+from aigod.contracts.studio import CharacterSheet
 
 HUB = Path(__file__).resolve().parents[2]
 VALID = HUB / "tests" / "fixtures" / "contracts" / "valid"
@@ -34,6 +55,30 @@ def test_valid_fixture_round_trips(name: str) -> None:
     assert again == original
 
 
+# One pinned failure per invalid fixture: JSON path location, then pydantic error type.
+EXPECTED_INVALID: dict[str, tuple[tuple[str | int, ...], str]] = {
+    "BalanceConfig__bad_tier.json": (("power_tiers", "meteorite*"), "enum"),
+    "CharacterSheet__bad_color.json": (("color_hex",), "value_error"),
+    "ControlRequest__extra_field.json": (("pause", "speed_id"), "extra_forbidden"),
+    "ControlRequest__missing_id.json": (("kill_god", "god_id"), "missing"),
+    "Cue__empty_text.json": ((), "value_error"),
+    "Event__extra_field.json": (("nope",), "extra_forbidden"),
+    "Event__importance.json": (("importance",), "less_than_equal"),
+    "Event__unknown_source.json": (("source",), "enum"),
+    "EventMatch__empty.json": ((), "value_error"),
+    "EventMatch__misspelled.json": ((), "value_error"),
+    "EventMatch__wrong_type.json": ((), "value_error"),
+    "GodConfig__bad_god_id.json": (("id",), "value_error"),
+    "ManaPool__negative.json": (("start",), "greater_than_equal"),
+    "OverlayMessage__unknown_type.json": ((), "union_tag_invalid"),
+    "Prayer__bad_severity.json": (("severity",), "greater_than_equal"),
+    "Predicate__unknown_leaf.json": ((), "union_tag_invalid"),
+    "Snapshot__bad_save_name.json": (("save_name",), "value_error"),
+    "SpeechRequest__text_too_long.json": (("text",), "string_too_long"),
+    "SpeechRequest__unknown_emotion.json": (("emotion",), "enum"),
+}
+
+
 @pytest.mark.parametrize(
     "path",
     sorted(INVALID.glob("*.json")),
@@ -42,12 +87,16 @@ def test_valid_fixture_round_trips(name: str) -> None:
 def test_invalid_fixture_fails(path: Path) -> None:
     model_name = path.name.split("__", 1)[0]
     model = _models()[model_name]
-    with pytest.raises(ValidationError):
+    loc, kind = EXPECTED_INVALID[path.name]
+    with pytest.raises(ValidationError) as caught:
         model.model_validate_json(path.read_text(encoding="utf-8"))
+    assert any(tuple(err["loc"]) == loc and err["type"] == kind for err in caught.value.errors())
 
 
 def test_at_least_ten_invalid_fixtures() -> None:
-    assert len(list(INVALID.glob("*.json"))) >= 10
+    names = {path.name for path in INVALID.glob("*.json")}
+    assert names == set(EXPECTED_INVALID)
+    assert len(names) >= 10
 
 
 def test_schema_export_is_stable(tmp_path: Path) -> None:
@@ -70,6 +119,172 @@ def test_committed_schemas_match_export(tmp_path: Path) -> None:
         assert (SCHEMAS / name).read_text(encoding="utf-8") == (exported / name).read_text(
             encoding="utf-8"
         )
+
+
+CONTRACT_EVENT = {
+    "seq": 1532,
+    "type": "king_killed",
+    "source": "game",
+    "year": 142,
+    "game_time": 51234.5,
+    "wall_time": "2026-12-03T19:40:00Z",
+    "rec_time": 812.4,
+    "x": 120,
+    "y": 80,
+    "kingdom_ids": [12],
+    "actor_ids": [5531, 6120],
+    "text": "King Bob of Aletalda was killed by Grug",
+    "params": {"special1": "Aletalda", "special2": "Bob", "special3": "Grug"},
+    "caused_by": "ignis",
+    "attribution": "heuristic",
+    "importance": 70,
+}
+
+CONTRACT_SHEET = {
+    "god_id": "ignis",
+    "name": "Ignis",
+    "title": "Architect of Ash",
+    "domain": "fire and renewal",
+    "personality": "proud, impatient, secretly kind",
+    "appearance_prompt": "bust portrait of a deity made of embers ...",
+    "color_hex": "#E8572A",
+    "voice": {"engine": "kokoro", "voice_id": "am_adam", "speed": 1.0, "pitch": 0.0},
+    "catchphrases": ["From ash, order."],
+    "portraits": {
+        "neutral": "portraits/neutral.png",
+        "angry": "portraits/angry.png",
+        "pleased": "portraits/pleased.png",
+        "shocked": "portraits/shocked.png",
+    },
+    "created_with": {"image_backend": "openai_images", "model": "…", "seed": 1234},
+    "version": 1,
+}
+
+
+def test_contract_event_and_character_sheet_examples() -> None:
+    event = Event.model_validate(CONTRACT_EVENT)
+    assert event.model_validate(json.loads(event.model_dump_json())) == event
+    assert event.importance == 70
+    assert event.kingdom_ids == [12]
+    sheet = CharacterSheet.model_validate(CONTRACT_SHEET)
+    assert sheet.model_validate(json.loads(sheet.model_dump_json())) == sheet
+    assert sheet.voice.voice_id == "am_adam"
+    assert set(sheet.portraits) == {"neutral", "angry", "pleased", "shocked"}
+
+
+def test_partial_portrait_maps() -> None:
+    sheet = CharacterSheet.model_validate(
+        {**CONTRACT_SHEET, "portraits": {"neutral": "portraits/neutral.png"}}
+    )
+    assert list(sheet.portraits) == ["neutral"]
+    god = OverlayGod.model_validate(
+        {
+            "god_id": "ignis",
+            "name": "Ignis",
+            "color_hex": "#E8572A",
+            "mana": 10,
+            "mana_max": 30,
+            "portrait_urls": {"angry": "/portraits/angry.png", "shocked": "/portraits/shocked.png"},
+        }
+    )
+    assert set(god.portrait_urls) == {"angry", "shocked"}
+    with pytest.raises(ValidationError):
+        OverlayGod.model_validate(
+            {
+                "god_id": "ignis",
+                "name": "Ignis",
+                "color_hex": "#E8572A",
+                "mana": 0,
+                "mana_max": 0,
+                "portrait_urls": {"furious": "/x.png"},
+            }
+        )
+
+
+def test_map_legend_and_mana_amount() -> None:
+    assert MapGrid.model_fields["legend"].annotation == dict[str, str]
+    grid = MapGrid.model_validate(
+        {"width": 1, "height": 1, "cell": 8, "rows": ["a"], "legend": {"a": "12"}}
+    )
+    assert grid.legend["a"] == "12"
+    with pytest.raises(ValidationError):
+        MapGrid.model_validate(
+            {"width": 1, "height": 1, "cell": 8, "rows": ["a"], "legend": {"a": 12}}
+        )
+    entry = ManaEntry.model_validate(
+        {
+            "god_id": "ignis",
+            "kind": "grant",
+            "amount": 0,
+            "balance_after": 0,
+            "wall_time": "2026-12-03T19:40:00Z",
+        }
+    )
+    assert entry.amount == 0
+    with pytest.raises(ValidationError):
+        ManaEntry.model_validate(
+            {
+                "god_id": "ignis",
+                "kind": "grant",
+                "amount": -1,
+                "balance_after": 0,
+                "wall_time": "2026-12-03T19:40:00Z",
+            }
+        )
+
+
+def test_speed_id_null_and_missing() -> None:
+    clock = {"year": 4, "game_time": 1.5, "age_id": "age_hope", "paused": False}
+    assert WorldTimeResult.model_validate({**clock, "speed_id": None}).speed_id is None
+    assert WorldTimeResult.model_validate(clock).speed_id is None
+    api_clock = {
+        "year": 4,
+        "game_time": 1.5,
+        "wall_time": "2026-12-03T19:40:00Z",
+        "paused": False,
+    }
+    assert ApiTime.model_validate({**api_clock, "speed_id": None}).speed_id is None
+    assert ApiTime.model_validate(api_clock).speed_id is None
+    with pytest.raises(ValidationError):
+        ControlRequest.model_validate({"action": "speed", "speed_id": None})
+    with pytest.raises(ValidationError):
+        ControlRequest.model_validate({"action": "speed"})
+    speed = ControlRequest.model_validate({"action": "speed", "speed_id": "x5"})
+    assert speed.root.speed_id == "x5"
+
+
+def test_page_and_api_query_bounds() -> None:
+    page = PageParams()
+    assert (page.limit, page.offset) == (50, 0)
+    PageParams(limit=500, offset=0)
+    with pytest.raises(ValidationError):
+        PageParams(limit=0)
+    with pytest.raises(ValidationError):
+        PageParams(limit=501)
+    with pytest.raises(ValidationError):
+        PageParams(offset=-1)
+    query = AfterQuery()
+    assert (query.after, query.limit) == (0, 50)
+    with pytest.raises(ValidationError):
+        AfterQuery(after=-1)
+    with pytest.raises(ValidationError):
+        AfterQuery(limit=501)
+    assert "mana" not in ApiState.model_fields
+    assert set(ApiEvents.model_fields) == {"events", "has_more"}
+    assert "budget_usd" in ApiCost.model_fields
+
+
+def test_id_patterns_are_in_the_schema() -> None:
+    god = GodConfig.model_json_schema()
+    assert god["properties"]["id"]["pattern"] == GOD_ID_RE.pattern
+    patron = god["properties"]["patron_kingdom"]["anyOf"]
+    assert {"const": "auto", "type": "string"} in patron
+    assert {"type": "integer"} in patron
+    assert {"type": "null"} in patron
+    sheet = CharacterSheet.model_json_schema()
+    assert sheet["properties"]["color_hex"]["pattern"] == COLOR_HEX_RE.pattern
+    episode = EpisodeRecord.model_json_schema()
+    assert episode["properties"]["episode_id"]["pattern"] == EPISODE_ID_RE.pattern
 
 
 def test_schema_keys_are_sorted() -> None:

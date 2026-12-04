@@ -1,15 +1,14 @@
 """Dashboard REST bodies. CONTRACTS.md section 12.
 
-`POST /api/control` names `action` and says further fields depend on the action.
-Those fields are not listed, so this model accepts `action` only.
+`POST /api/control` is a discriminated union on `action`.
 """
 
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, RootModel
 
 from aigod.contracts.common import (
     ColorHex,
@@ -18,7 +17,6 @@ from aigod.contracts.common import (
     GodId,
     Role,
     WallTime,
-    check_god_id,
 )
 from aigod.contracts.events import Event
 from aigod.contracts.logs import ActionRecord
@@ -80,39 +78,32 @@ class ApiTime(ContractModel):
 
 
 class ApiState(ContractModel):
-    """`GET /api/state` body."""
+    """`GET /api/state` body. Mana is on each god, not a side map."""
 
     gods: list[ApiGod]
-    mana: dict[str, int]
     time: ApiTime
     episode: EpisodeRecord | None = None
 
-    @field_validator("mana")
-    @classmethod
-    def mana_is_non_negative(cls, value: dict[str, int]) -> dict[str, int]:
-        for god_id, amount in value.items():
-            check_god_id(god_id)
-            if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
-                raise ValueError("mana cannot be negative")
-        return value
-
 
 class AfterQuery(ContractModel):
-    """`after` query on `GET /api/events` and `GET /api/decisions`."""
+    """`after` and `limit` query on `GET /api/events` and `GET /api/decisions`."""
 
     after: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=500)
 
 
 class ApiEvents(ContractModel):
     """`GET /api/events` body."""
 
     events: list[Event]
+    has_more: bool
 
 
 class ApiDecisions(ContractModel):
     """`GET /api/decisions` body."""
 
     decisions: list[ActionRecord]
+    has_more: bool
 
 
 class ApiCost(ContractModel):
@@ -122,6 +113,7 @@ class ApiCost(ContractModel):
     usd: float = Field(ge=0)
     tokens_in: int = Field(ge=0)
     tokens_out: int = Field(ge=0)
+    budget_usd: float | None = Field(default=None, ge=0)
 
 
 class ApiCosts(ContractModel):
@@ -130,10 +122,67 @@ class ApiCosts(ContractModel):
     costs: list[ApiCost]
 
 
-class ControlRequest(ContractModel):
-    """`POST /api/control` body."""
+class _PauseControl(ContractModel):
+    """Pause. No other field."""
 
-    action: ControlAction
+    action: Literal[ControlAction.pause]
+
+
+class _ResumeControl(ContractModel):
+    """Resume. No other field."""
+
+    action: Literal[ControlAction.resume]
+
+
+class _SpeedControl(ContractModel):
+    """Set the game speed."""
+
+    action: Literal[ControlAction.speed]
+    speed_id: str
+
+
+class _KillGodControl(ContractModel):
+    """Stop one god."""
+
+    action: Literal[ControlAction.kill_god]
+    god_id: GodId
+
+
+class _ReviveGodControl(ContractModel):
+    """Start one god again."""
+
+    action: Literal[ControlAction.revive_god]
+    god_id: GodId
+
+
+class _ApproveControl(ContractModel):
+    """Approve a queued time-change request."""
+
+    action: Literal[ControlAction.approve]
+    request_id: str
+
+
+class _RejectControl(ContractModel):
+    """Reject a queued time-change request."""
+
+    action: Literal[ControlAction.reject]
+    request_id: str
+
+
+ControlUnion = Annotated[
+    _PauseControl
+    | _ResumeControl
+    | _SpeedControl
+    | _KillGodControl
+    | _ReviveGodControl
+    | _ApproveControl
+    | _RejectControl,
+    Field(discriminator="action"),
+]
+
+
+class ControlRequest(RootModel[ControlUnion]):
+    """`POST /api/control` body. `action` picks the variant; extra fields are rejected."""
 
 
 class HumanActRequest(ContractModel):

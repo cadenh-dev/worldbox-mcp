@@ -28,6 +28,7 @@
     },
     "gods": {
       "items": {
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
         "type": "string"
       },
       "title": "Gods",

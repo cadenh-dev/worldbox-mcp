@@ -184,15 +184,21 @@ class BalanceModifiers(ContractModel):
 
     radius_cost_per_unit: int = Field(ge=0)
     pulses_cost_per_10: int = Field(ge=0)
-    patron_discount: float = Field(ge=0)
+    patron_discount: float = Field(ge=0, le=1)
     rival_patron_multiplier: float = Field(ge=0)
 
 
 class Cooldowns(ContractModel):
-    """Real seconds a god must wait before using a tier again."""
+    """Real seconds a god must wait before using a tier again.
 
-    cataclysm: int = Field(ge=0)
-    major: int = Field(ge=0)
+    Every tier is optional and defaults to 0, so balance.toml may set any tier.
+    """
+
+    free: int = Field(default=0, ge=0)
+    minor: int = Field(default=0, ge=0)
+    moderate: int = Field(default=0, ge=0)
+    major: int = Field(default=0, ge=0)
+    cataclysm: int = Field(default=0, ge=0)
 
 
 class DestructivePowers(ContractModel):
@@ -212,10 +218,19 @@ class BalanceConfig(ContractModel):
     destructive: DestructivePowers
 
 
-class ImportanceConfig(ContractModel):
-    """`config/importance.toml`."""
+DEFAULT_IMPORTANCE = 30
 
-    importance: dict[str, int]
+StrictScore = Annotated[int, Field(strict=True, ge=0, le=100)]
+
+
+class ImportanceConfig(ContractModel):
+    """`config/importance.toml`.
+
+    Scores are strict ints from 0 to 100. A type missing from the file scores
+    `DEFAULT_IMPORTANCE`.
+    """
+
+    importance: dict[str, StrictScore]
     attribution: dict[str, list[str]]
 
     @field_validator("importance")

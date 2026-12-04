@@ -15,9 +15,10 @@ from pathlib import Path
 
 from pydantic import BaseModel
 
-from aigod.contracts import api, bridge, config, events, logs, overlay, rules, studio
+from aigod.contracts import api, bridge, common, config, events, logs, overlay, ports, rules, studio
 
-_MODULES = (bridge, events, logs, studio, rules, config, overlay, api)
+_MODULES = (bridge, events, logs, studio, rules, config, overlay, api, common, ports)
+_SKIP_MODELS = frozenset({"ContractModel"})
 
 
 def schema_dir() -> Path:
@@ -36,6 +37,8 @@ def iter_models() -> list[type[BaseModel]]:
             if not isinstance(obj, type) or not issubclass(obj, BaseModel):
                 continue
             if obj.__module__ != module.__name__ or obj.__name__ != name or obj in seen:
+                continue
+            if name in _SKIP_MODELS:
                 continue
             seen.add(obj)
             found.append(obj)

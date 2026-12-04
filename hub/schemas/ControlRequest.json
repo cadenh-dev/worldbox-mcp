@@ -1,30 +1,180 @@
 {
   "$defs": {
-    "ControlAction": {
-      "description": "`POST /api/control` action.",
-      "enum": [
-        "pause",
-        "resume",
-        "speed",
-        "kill_god",
-        "revive_god",
-        "approve",
-        "reject"
+    "_ApproveControl": {
+      "additionalProperties": false,
+      "description": "Approve a queued time-change request.",
+      "properties": {
+        "action": {
+          "const": "approve",
+          "title": "Action",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "request_id"
       ],
-      "title": "ControlAction",
-      "type": "string"
+      "title": "_ApproveControl",
+      "type": "object"
+    },
+    "_KillGodControl": {
+      "additionalProperties": false,
+      "description": "Stop one god.",
+      "properties": {
+        "action": {
+          "const": "kill_god",
+          "title": "Action",
+          "type": "string"
+        },
+        "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "title": "God Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "god_id"
+      ],
+      "title": "_KillGodControl",
+      "type": "object"
+    },
+    "_PauseControl": {
+      "additionalProperties": false,
+      "description": "Pause. No other field.",
+      "properties": {
+        "action": {
+          "const": "pause",
+          "title": "Action",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "_PauseControl",
+      "type": "object"
+    },
+    "_RejectControl": {
+      "additionalProperties": false,
+      "description": "Reject a queued time-change request.",
+      "properties": {
+        "action": {
+          "const": "reject",
+          "title": "Action",
+          "type": "string"
+        },
+        "request_id": {
+          "title": "Request Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "request_id"
+      ],
+      "title": "_RejectControl",
+      "type": "object"
+    },
+    "_ResumeControl": {
+      "additionalProperties": false,
+      "description": "Resume. No other field.",
+      "properties": {
+        "action": {
+          "const": "resume",
+          "title": "Action",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action"
+      ],
+      "title": "_ResumeControl",
+      "type": "object"
+    },
+    "_ReviveGodControl": {
+      "additionalProperties": false,
+      "description": "Start one god again.",
+      "properties": {
+        "action": {
+          "const": "revive_god",
+          "title": "Action",
+          "type": "string"
+        },
+        "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "title": "God Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "god_id"
+      ],
+      "title": "_ReviveGodControl",
+      "type": "object"
+    },
+    "_SpeedControl": {
+      "additionalProperties": false,
+      "description": "Set the game speed.",
+      "properties": {
+        "action": {
+          "const": "speed",
+          "title": "Action",
+          "type": "string"
+        },
+        "speed_id": {
+          "title": "Speed Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "speed_id"
+      ],
+      "title": "_SpeedControl",
+      "type": "object"
     }
   },
-  "additionalProperties": false,
-  "description": "`POST /api/control` body.",
-  "properties": {
-    "action": {
-      "$ref": "#/$defs/ControlAction"
-    }
+  "description": "`POST /api/control` body. `action` picks the variant; extra fields are rejected.",
+  "discriminator": {
+    "mapping": {
+      "approve": "#/$defs/_ApproveControl",
+      "kill_god": "#/$defs/_KillGodControl",
+      "pause": "#/$defs/_PauseControl",
+      "reject": "#/$defs/_RejectControl",
+      "resume": "#/$defs/_ResumeControl",
+      "revive_god": "#/$defs/_ReviveGodControl",
+      "speed": "#/$defs/_SpeedControl"
+    },
+    "propertyName": "action"
   },
-  "required": [
-    "action"
+  "oneOf": [
+    {
+      "$ref": "#/$defs/_PauseControl"
+    },
+    {
+      "$ref": "#/$defs/_ResumeControl"
+    },
+    {
+      "$ref": "#/$defs/_SpeedControl"
+    },
+    {
+      "$ref": "#/$defs/_KillGodControl"
+    },
+    {
+      "$ref": "#/$defs/_ReviveGodControl"
+    },
+    {
+      "$ref": "#/$defs/_ApproveControl"
+    },
+    {
+      "$ref": "#/$defs/_RejectControl"
+    }
   ],
-  "title": "ControlRequest",
-  "type": "object"
+  "title": "ControlRequest"
 }

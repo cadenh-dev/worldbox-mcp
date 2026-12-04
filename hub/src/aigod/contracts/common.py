@@ -8,9 +8,17 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, PlainSerializer, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    StringConstraints,
+    model_validator,
+)
 
 GOD_ID_RE = re.compile(r"^[a-z][a-z0-9_]{1,31}$")
 EPISODE_ID_RE = re.compile(
@@ -120,7 +128,7 @@ def _wall_time(value: object) -> datetime:
     raise ValueError("wall_time must be an ISO 8601 UTC string")
 
 
-def _patron_kingdom(value: object) -> str | int | None:
+def _patron_kingdom(value: object) -> Literal["auto"] | int | None:
     """`None`, the string `auto`, or a kingdom id. The default is null, not `auto`."""
     if value is None:
         return None
@@ -161,12 +169,34 @@ class ContractModel(BaseModel):
         return _reject_empty_strings(data)
 
 
-GodId = Annotated[str, BeforeValidator(check_god_id)]
-EpisodeId = Annotated[str, BeforeValidator(parse_episode_id)]
-ColorHex = Annotated[str, BeforeValidator(check_color_hex)]
+GodId = Annotated[
+    str,
+    StringConstraints(pattern=GOD_ID_RE.pattern),
+    BeforeValidator(check_god_id),
+]
+EpisodeId = Annotated[
+    str,
+    StringConstraints(pattern=EPISODE_ID_RE.pattern),
+    BeforeValidator(parse_episode_id),
+]
+ColorHex = Annotated[
+    str,
+    StringConstraints(pattern=COLOR_HEX_RE.pattern),
+    BeforeValidator(check_color_hex),
+]
 WallTime = Annotated[
     datetime,
     BeforeValidator(_wall_time),
     PlainSerializer(format_wall_time, when_used="json"),
 ]
-PatronKingdom = Annotated[str | int | None, BeforeValidator(_patron_kingdom)]
+PatronKingdom = Annotated[Literal["auto"] | int | None, BeforeValidator(_patron_kingdom)]
+
+
+class PageParams(ContractModel):
+    """Shared list window from CONTRACTS.md section 1.
+
+    `limit` is 1..500 and defaults to 50. `offset` is >= 0 and defaults to 0.
+    """
+
+    limit: int = Field(default=50, ge=1, le=500)
+    offset: int = Field(default=0, ge=0)

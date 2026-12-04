@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "description": "Shared list window from CONTRACTS.md section 1.\n\n`limit` is 1..500 and defaults to 50. `offset` is >= 0 and defaults to 0.",
+  "properties": {
+    "limit": {
+      "default": 50,
+      "maximum": 500,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "offset": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Offset",
+      "type": "integer"
+    }
+  },
+  "title": "PageParams",
+  "type": "object"
+}

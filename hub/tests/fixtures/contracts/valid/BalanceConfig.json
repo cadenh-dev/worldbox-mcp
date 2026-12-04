@@ -19,8 +19,11 @@
     "rival_patron_multiplier": 1.0
   },
   "cooldowns_s": {
-    "cataclysm": 0,
-    "major": 0
+    "free": 0,
+    "minor": 0,
+    "moderate": 0,
+    "major": 0,
+    "cataclysm": 0
   },
   "destructive": {
     "powers": [

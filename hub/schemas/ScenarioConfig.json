@@ -67,8 +67,11 @@
     },
     "EventMatch": {
       "additionalProperties": true,
-      "description": "Keys are `Event` fields or `params.<name>`. Values are the match.",
+      "description": "Keys are `Event` fields or `params.<name>`.\n\n`kingdom_id` and `actor_id` match membership in `kingdom_ids` and `actor_ids`.\nEvery other key is an exact match.",
       "properties": {},
+      "propertyNames": {
+        "pattern": "^(?:actor_id|actor_ids|attribution|caused_by|game_time|importance|kingdom_id|kingdom_ids|rec_time|seq|source|text|type|wall_time|x|y|year|params\\..+)$"
+      },
       "title": "EventMatch",
       "type": "object"
     },
@@ -371,6 +374,7 @@
     "director": {
       "anyOf": [
         {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
           "type": "string"
         },
         {
@@ -382,6 +386,7 @@
     },
     "gods": {
       "items": {
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
         "type": "string"
       },
       "minItems": 1,

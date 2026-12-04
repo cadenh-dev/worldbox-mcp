@@ -7,17 +7,81 @@ one key: a leaf (`event`, `stat`, `year`, `exists`) or a combinator
 
 from __future__ import annotations
 
+import re
 from enum import StrEnum
 from typing import Annotated, Any
 
-from pydantic import ConfigDict, Discriminator, Field, RootModel, Tag, model_validator
+from pydantic import (
+    ConfigDict,
+    Discriminator,
+    Field,
+    RootModel,
+    Tag,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 
-from aigod.contracts.common import ContractModel, GodId, MetaType
+from aigod.contracts.common import ContractModel, GodId, MetaType, check_god_id
 from aigod.contracts.events import Event
 
-# `kingdom_id` is the key in the section 6.1 example. The normalized event stores
-# `kingdom_ids`. Both match.
-_EVENT_FIELDS = set(Event.model_fields) | {"kingdom_id"}
+# Singular keys are not Event fields. They match membership in the plural lists.
+_SINGULAR_IDS = frozenset({"kingdom_id", "actor_id"})
+_MATCH_FIELDS = sorted((set(Event.model_fields) - {"params"}) | _SINGULAR_IDS)
+_MATCH_KEY_PATTERN = "^(?:" + "|".join(_MATCH_FIELDS) + r"|params\..+)$"
+_MATCH_KEY_RE = re.compile(_MATCH_KEY_PATTERN)
+
+
+def _field_adapters() -> dict[str, TypeAdapter[Any]]:
+    """One adapter per Event field, including that field's constraints."""
+    adapters: dict[str, TypeAdapter[Any]] = {}
+    for name, field in Event.model_fields.items():
+        if name == "params":
+            continue
+        meta = [item for item in field.metadata if type(item).__name__ != "PlainSerializer"]
+        annotation = field.annotation
+        if meta:
+            adapters[name] = TypeAdapter(Annotated[annotation, *meta])
+        else:
+            adapters[name] = TypeAdapter(annotation)
+    return adapters
+
+
+_FIELD_ADAPTERS = _field_adapters()
+
+
+def _json_value(value: Any) -> bool:
+    """True when `value` is JSON: null, bool, number, string, list, or object."""
+    if value is None or isinstance(value, str | bool | int | float):
+        return True
+    if isinstance(value, list):
+        return all(_json_value(item) for item in value)
+    if isinstance(value, dict):
+        return all(isinstance(key, str) and _json_value(item) for key, item in value.items())
+    return False
+
+
+def _coerce_match(key: str, value: Any) -> Any:
+    """Return `value` checked against the Event field `key` names."""
+    if _MATCH_KEY_RE.fullmatch(key) is None:
+        raise ValueError(f"unknown event field: {key}")
+    if key.startswith("params."):
+        if not _json_value(value):
+            raise ValueError(f"{key} must be a JSON value")
+        return value
+    if key in _SINGULAR_IDS:
+        if type(value) is not int:
+            raise ValueError(f"{key} must be an int")
+        return value
+    try:
+        coerced = _FIELD_ADAPTERS[key].validate_python(value)
+    except ValidationError as exc:
+        raise ValueError(f"{key} does not match the event field") from exc
+    if key == "caused_by":
+        if coerced is None or coerced == "nature":
+            return coerced
+        return check_god_id(coerced)
+    return coerced
 
 
 class CompareOp(StrEnum):
@@ -85,20 +149,55 @@ class BetState(StrEnum):
 
 
 class EventMatch(ContractModel):
-    """Keys are `Event` fields or `params.<name>`. Values are the match."""
+    """Keys are `Event` fields or `params.<name>`.
 
-    model_config = ConfigDict(extra="allow", populate_by_name=True, serialize_by_alias=True)
+    `kingdom_id` and `actor_id` match membership in `kingdom_ids` and `actor_ids`.
+    Every other key is an exact match.
+    """
+
+    model_config = ConfigDict(
+        extra="allow",
+        populate_by_name=True,
+        serialize_by_alias=True,
+        json_schema_extra={"propertyNames": {"pattern": _MATCH_KEY_PATTERN}},
+    )
 
     @model_validator(mode="before")
     @classmethod
-    def only_event_fields(cls, data: Any) -> Any:
+    def reject_empty_strings(cls, data: Any) -> Any:
         if not isinstance(data, dict):
             return data
-        for key in data:
-            if key in _EVENT_FIELDS or (key.startswith("params.") and key != "params."):
-                continue
-            raise ValueError(f"unknown event field: {key}")
-        return data
+        if not data:
+            raise ValueError("event match must not be empty")
+        cleaned: dict[str, Any] = {}
+        for key, value in data.items():
+            if not isinstance(key, str):
+                raise ValueError("event match keys must be strings")
+            coerced = _coerce_match(key, value)
+            if not key.startswith("params.") and (
+                coerced == "" or (isinstance(coerced, list) and any(item == "" for item in coerced))
+            ):
+                raise ValueError(f"{key} must not be an empty string")
+            cleaned[key] = coerced
+        return cleaned
+
+    def matches(self, event: Event) -> bool:
+        """True when every key matches `event`."""
+        found = self.model_extra or {}
+        for key, expected in found.items():
+            if key == "kingdom_id":
+                if expected not in event.kingdom_ids:
+                    return False
+            elif key == "actor_id":
+                if expected not in event.actor_ids:
+                    return False
+            elif key.startswith("params."):
+                name = key.removeprefix("params.")
+                if name not in event.params or event.params[name] != expected:
+                    return False
+            elif getattr(event, key) != expected:
+                return False
+        return True
 
 
 class StatCheck(ContractModel):

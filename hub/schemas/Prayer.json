@@ -30,6 +30,7 @@
     "answered_by": {
       "anyOf": [
         {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
           "type": "string"
         },
         {
@@ -69,6 +70,7 @@
     "patron_god_id": {
       "anyOf": [
         {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
           "type": "string"
         },
         {

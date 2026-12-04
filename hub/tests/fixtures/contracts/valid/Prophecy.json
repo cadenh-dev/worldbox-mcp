@@ -3,7 +3,10 @@
   "god_id": "ignis",
   "text": "value",
   "condition": {
-    "event": {}
+    "event": {
+      "type": "city_destroyed",
+      "kingdom_id": 12
+    }
   },
   "deadline_year": 1,
   "stake": 0,

@@ -5,6 +5,7 @@
       "description": "One `[[god]]` entry.\n\n`patron_kingdom` and `mana` are optional and default to null, including for\n`role = \"god\"`. Other roles omit both. `runner` is optional for every role.",
       "properties": {
         "id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
           "title": "Id",
           "type": "string"
         },
@@ -22,6 +23,7 @@
         "patron_kingdom": {
           "anyOf": [
             {
+              "const": "auto",
               "type": "string"
             },
             {

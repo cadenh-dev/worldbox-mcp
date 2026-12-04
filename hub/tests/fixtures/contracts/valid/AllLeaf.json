@@ -1,7 +1,10 @@
 {
   "all": [
     {
-      "event": {}
+      "event": {
+        "type": "city_destroyed",
+        "kingdom_id": 12
+      }
     }
   ]
 }

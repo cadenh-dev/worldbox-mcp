@@ -51,11 +51,13 @@
       "title": "Ended Wall"
     },
     "episode_id": {
+      "pattern": "^(\\d{4})(\\d{2})(\\d{2})-(\\d{2})(\\d{2})(\\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)$",
       "title": "Episode Id",
       "type": "string"
     },
     "gods": {
       "items": {
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
         "type": "string"
       },
       "title": "Gods",

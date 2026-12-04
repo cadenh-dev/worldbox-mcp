@@ -5,10 +5,12 @@
       "description": "One god in `GET /api/state`.",
       "properties": {
         "color_hex": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
           "title": "Color Hex",
           "type": "string"
         },
         "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
           "title": "God Id",
           "type": "string"
         },
@@ -140,11 +142,13 @@
           "title": "Ended Wall"
         },
         "episode_id": {
+          "pattern": "^(\\d{4})(\\d{2})(\\d{2})-(\\d{2})(\\d{2})(\\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)$",
           "title": "Episode Id",
           "type": "string"
         },
         "gods": {
           "items": {
+            "pattern": "^[a-z][a-z0-9_]{1,31}$",
             "type": "string"
           },
           "title": "Gods",
@@ -233,7 +237,7 @@
     }
   },
   "additionalProperties": false,
-  "description": "`GET /api/state` body.",
+  "description": "`GET /api/state` body. Mana is on each god, not a side map.",
   "properties": {
     "episode": {
       "anyOf": [
@@ -253,20 +257,12 @@
       "title": "Gods",
       "type": "array"
     },
-    "mana": {
-      "additionalProperties": {
-        "type": "integer"
-      },
-      "title": "Mana",
-      "type": "object"
-    },
     "time": {
       "$ref": "#/$defs/ApiTime"
     }
   },
   "required": [
     "gods",
-    "mana",
     "time"
   ],
   "title": "ApiState",

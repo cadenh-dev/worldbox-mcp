@@ -5,6 +5,7 @@
       "description": "One line on a chart. Each point is `[year, value]`.",
       "properties": {
         "color_hex": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
           "title": "Color Hex",
           "type": "string"
         },

@@ -3,6 +3,7 @@
   "description": "Extra mana math applied on top of the tier cost.",
   "properties": {
     "patron_discount": {
+      "maximum": 1,
       "minimum": 0,
       "title": "Patron Discount",
       "type": "number"

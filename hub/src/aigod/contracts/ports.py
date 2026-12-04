@@ -8,25 +8,45 @@ and `ServiceContainer`.
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from pydantic import Field, model_validator
+
+from aigod.contracts.common import ContractModel, _reject_empty_strings
 from aigod.contracts.events import Event
 from aigod.contracts.overlay import OverlayMessage
 
 
-@dataclass
-class LlmResponse:
+class LlmToolCall(ContractModel):
+    """One tool call on an assistant reply."""
+
+    id: str
+    name: str
+    args: dict[str, Any]
+
+
+class LlmResponse(ContractModel):
     """Assistant reply from `LlmClient.chat`.
 
-    CONTRACTS.md names this type and does not list fields. `content` is the
-    text. `tool_calls` is the tool-call list, empty when the model only talked.
+    `content` is the text, or null when the model only called tools.
+    An empty string is stored as null.
     """
 
-    content: str
-    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    content: str | None
+    tool_calls: list[LlmToolCall] = Field(default_factory=list)
+    model: str
+    tokens_in: int = Field(ge=0)
+    tokens_out: int = Field(ge=0)
+    usd: float | None = Field(default=None, ge=0)
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_empty_strings(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("content") == "":
+            data = {**data, "content": None}
+        return _reject_empty_strings(data)
 
 
 @runtime_checkable
@@ -57,30 +77,36 @@ class EventBus(Protocol):
 
     async def publish(self, event: Event) -> None: ...
 
-    def subscribe(self, filter: Callable[[Event], bool] | None = None) -> AsyncIterator[Event]: ...
+    def subscribe(self, filter: Callable[[Event], bool] | None = None) -> AsyncIterator[Event]:
+        """Follow published events.
+
+        Implementations are async generators.
+        """
+        ...
 
 
 @runtime_checkable
 class ManaLedger(Protocol):
     """Mana prices and the reserve / commit / refund cycle.
 
-    `price` is synchronous. The other methods are async and return the balance
-    after the change. `reserve`, `commit`, and `refund` are named in the
-    contract without a parameter list; they take the god, and reserve also
-    takes the amount. `ref_seq` ties the line to an action.
+    `price` is synchronous. `reserve` returns a reservation id after checking
+    the balance and the tool's tier cooldown. `commit` and `refund` take that
+    id. `grant` adds mana.
     """
 
     def price(self, god: str, tool: str, args: dict[str, Any]) -> int: ...
 
-    async def reserve(self, god: str, amount: int, ref_seq: int | None = None) -> int: ...
+    async def reserve(
+        self, god: str, amount: int, tool: str, ref_seq: int | None = None
+    ) -> str: ...
 
-    async def commit(self, god: str, ref_seq: int) -> int: ...
+    async def commit(self, reservation_id: str) -> None: ...
 
-    async def refund(self, god: str, ref_seq: int) -> int: ...
+    async def refund(self, reservation_id: str) -> None: ...
 
     async def balance(self, god: str) -> int: ...
 
-    async def grant(self, god: str, amount: int, kind: str, ref_seq: int | None = None) -> int: ...
+    async def grant(self, god: str, amount: int, kind: str, ref_seq: int | None = None) -> None: ...
 
 
 @runtime_checkable
@@ -103,9 +129,11 @@ class TtsEngine(Protocol):
 
 @runtime_checkable
 class ImageBackend(Protocol):
-    """Portrait and image generation. `size` is `(width, height)` in pixels."""
+    """Portrait and image generation. `width` and `height` are pixels."""
 
-    async def generate(self, prompt: str, size: tuple[int, int], seed: int | None = None) -> bytes:
+    async def generate(
+        self, prompt: str, width: int, height: int, seed: int | None = None
+    ) -> bytes:
         """Return PNG bytes."""
         ...
 

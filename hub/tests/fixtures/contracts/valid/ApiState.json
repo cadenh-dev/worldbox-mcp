@@ -10,9 +10,6 @@
       "patron_kingdom_id": null
     }
   ],
-  "mana": {
-    "value": 1
-  },
   "time": {
     "year": 1,
     "game_time": 1.0,

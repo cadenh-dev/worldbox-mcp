@@ -61,6 +61,8 @@ def _build(model: type[BaseModel]) -> BaseModel:
 
 
 def _payload(model: type[BaseModel], depth: int) -> dict[str, Any]:
+    if model.__name__ == "EventMatch":
+        return {"type": "city_destroyed", "kingdom_id": 12}
     data: dict[str, Any] = {}
     for name, field in model.model_fields.items():
         key = field.alias or name

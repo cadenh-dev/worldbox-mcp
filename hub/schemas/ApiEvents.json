@@ -160,10 +160,15 @@
       },
       "title": "Events",
       "type": "array"
+    },
+    "has_more": {
+      "title": "Has More",
+      "type": "boolean"
     }
   },
   "required": [
-    "events"
+    "events",
+    "has_more"
   ],
   "title": "ApiEvents",
   "type": "object"

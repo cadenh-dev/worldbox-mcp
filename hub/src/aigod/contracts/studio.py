@@ -67,7 +67,10 @@ class CreatedWith(ContractModel):
 
 
 class CharacterSheet(ContractModel):
-    """`data/gods/<god_id>/character.json`."""
+    """`data/gods/<god_id>/character.json`.
+
+    `portraits` may hold any subset of the four emotions.
+    """
 
     god_id: GodId
     name: str = Field(min_length=1)

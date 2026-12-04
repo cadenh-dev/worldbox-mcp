@@ -56,7 +56,11 @@ class ActionRecord(ContractModel):
 
 
 class ManaEntry(ContractModel):
-    """One line of `mana.jsonl`. `amount` is a magnitude; `kind` says which way it moved."""
+    """One line of `mana.jsonl`.
+
+    `amount` is a magnitude (>= 0). `kind` gives the direction, and
+    `balance_after` is the authority.
+    """
 
     god_id: GodId
     kind: ManaKind

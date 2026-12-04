@@ -27,6 +27,7 @@
           "title": "Error Code"
         },
         "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
           "title": "God Id",
           "type": "string"
         },
@@ -203,10 +204,15 @@
       },
       "title": "Decisions",
       "type": "array"
+    },
+    "has_more": {
+      "title": "Has More",
+      "type": "boolean"
     }
   },
   "required": [
-    "decisions"
+    "decisions",
+    "has_more"
   ],
   "title": "ApiDecisions",
   "type": "object"
