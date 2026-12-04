@@ -204,7 +204,7 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
 | `importance` | int 0..100 | From `config/importance.toml`; default 30 |
 
 ### 3.2 Hub event types
-`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired` (params: rule_id, god_id, tool, ok, fires, max_fires, state, error_code?, event_seq?; source `rules`, caused_by the owner; r01), `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet).
+`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired` (params: rule_id, god_id, tool, ok, fires, max_fires, state, error_code?, event_seq?; source `rules`, caused_by the owner; r01), `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet)), `runner_stopped` (params: god_id, reason: `god_budget|episode_budget|auth|config|accounting`, detail?; source `hub`, caused_by the god; h14 publishes it when a god's runner loop stops for good; transient provider errors do not stop a loop).
 
 Attribution category: `params.category` when the tool sets it; otherwise h08 derives it for `cast*` tools from `power_id` with the `[power_categories]` glob table in `config/importance.toml` (power id glob → §3.3 category).
 
@@ -428,6 +428,9 @@ powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
 ### 9.4 Environment variables
 `WORLDBOX_MCP_TOKEN` (optional override), `AIGOD_TOKEN_<GODID>` (per god bearer), `AIGOD_DASHBOARD_TOKEN` (the human, dashboard and overlay pages), `AIGOD_OVERLAY_TOKEN` (overlay pages only, optional), `OBS_PASSWORD`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TWITCH_TOKEN`, `YOUTUBE_API_KEY`. Code reads them; it never logs them.
 
+### 9.5 `config/models.toml` (example: `hub/src/aigod/runner/models.example.toml`; h14)
+One table per model id used in gods.toml `runner` blocks: `[models."<provider>:<model>"]` with `adapter = "openai"|"anthropic"` (default `openai`, the OpenAI-compatible API), `api_key_env` (one of the §9.4 key names), `base_url?`, `output_token_parameter?`, `disable_thinking?`, `max_input_tokens` (int > 0), `input_usd_per_million`, `output_usd_per_million` (finite, >= 0). The runner refuses to start a god whose model has no table.
+
 ## 10. Episode folder
 ```
 episodes/<episode_id>/
@@ -439,6 +442,7 @@ episodes/<episode_id>/
   audio/<cue_id>.wav  speech audio (c04); a speech cue's audio is found by this path, Cue.audio_path may be null
   snapshots.json      [Snapshot]
   rules.json          triggers, prophecies, bets, prayers (current state)
+  runner_usage.jsonl  h14 spend log: {god_id, model, usd_delta} per line (usd_delta a decimal string; a reservation is positive, a settlement correction may be negative); replayed at start to restore budgets
   audio/<cue_id>.wav
   images/             timelapse frames, thumbnails
   exports/            highlights.json, subtitles.srt, timeline.otio, timeline.fcpxml, shorts/*.mp4, wiki/
