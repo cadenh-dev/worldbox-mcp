@@ -28,6 +28,12 @@ enabled = false
 url = "ws://127.0.0.1:4455"
 password_env = "OBS_PASSWORD"
 
+# Preset name -> OBS scene name (p02).
+[obs.scenes]
+main = "Main"
+map = "Map"
+credits = "Credits"
+
 [tts]
 engine = "kokoro"
 device = "auto"
