@@ -15,6 +15,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from aigod.contracts.common import Role
 from aigod.contracts.config import HubConfig
 from aigod.core.config import load_balance, resolve_config_dir
 from aigod.core.container import ServiceContainer
@@ -62,6 +63,7 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
         human_uses_mana=HUMAN_USES_MANA,
     )
     container.set("mana_ledger", ledger)
+    _warn_missing_pools(container.get("god_registry"))
     if grid is None:
         logger.warning("patron pricing is neutral: no bridge client")
         return
@@ -69,6 +71,15 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
     container.add_task(
         lambda: regen_forever(ledger, container.get("bridge_port"), interval_s=REGEN_POLL_S)
     )
+
+
+def _warn_missing_pools(registry: Any) -> None:
+    """A role `god` with no `mana` pool acts for free; say so once at startup."""
+    for identity in registry.identities():
+        if identity.role is Role.god and identity.config.mana is None:
+            logger.warning(
+                "god %s has no mana pool in gods.toml: it acts for free", identity.god_id
+            )
 
 
 def _optional(container: ServiceContainer, port: str) -> Any:

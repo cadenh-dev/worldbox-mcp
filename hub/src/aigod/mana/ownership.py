@@ -57,11 +57,11 @@ class OwnershipGrid:
 
     def load(self, result: dict[str, Any]) -> None:
         """Replace the grid from one `aigod_map_grid` result. Keeps the old grid when unreadable."""
-        rows = _parse(result)
-        if rows is None:
+        grid = _parse(result, self._cell)
+        if grid is None:
             logger.warning("ignoring an unreadable kingdom grid from the bridge")
             return
-        self._width, self._height, self._rows = rows
+        self._width, self._height, self._rows, self._cell = grid
 
     def owner_at(self, x: int, y: int) -> int | None:
         """Kingdom id that owns the tile, or None."""
@@ -108,23 +108,33 @@ class OwnershipGrid:
             logger.warning("kingdom grid not refreshed (%s); keeping the last one", failure)
 
 
-def _parse(result: dict[str, Any]) -> tuple[int, int, list[list[int | None]]] | None:
-    """Width, height, and one kingdom id or None per grid cell."""
+def _parse(
+    result: dict[str, Any], fallback_cell: int
+) -> tuple[int, int, list[list[int | None]], int] | None:
+    """Width, height, one kingdom id or None per cell, and the cell size used."""
     width, height = result.get("width"), result.get("height")
     rows, legend = result.get("rows"), result.get("legend")
     if not isinstance(width, int) or not isinstance(height, int):
         return None
     if not isinstance(rows, list) or not isinstance(legend, dict):
         return None
+    cell = _cell_of(result.get("cell"), fallback_cell)
     ids: dict[str, int | None] = {
         glyph: _kingdom_id(value) for glyph, value in legend.items() if isinstance(glyph, str)
     }
-    grid: list[list[int | None]] = []
+    cells: list[list[int | None]] = []
     for line in rows:
         if not isinstance(line, str):
             return None
-        grid.append([_cell_owner(glyph, ids) for glyph in line])
-    return width, height, grid
+        cells.append([_cell_owner(glyph, ids) for glyph in line])
+    return width, height, cells, cell
+
+
+def _cell_of(value: Any, fallback: int) -> int:
+    """The cell size the bridge says it used, or the one we asked for."""
+    if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+        return fallback
+    return value
 
 
 def _cell_owner(glyph: str, ids: dict[str, int | None]) -> int | None:

@@ -153,3 +153,27 @@ async def test_the_loop_asks_for_the_kingdom_layer() -> None:
         await task
     name, args = bridge.calls[0]
     assert (name, args) == ("aigod_map_grid", {"layer": "kingdom", "cell": CELL})
+
+
+def test_the_cell_from_the_result_wins() -> None:
+    """A bridge that answers with another cell size is read with that size."""
+    grid = OwnershipGrid(StubBridge(), cell=CELL)
+    grid.load(
+        {
+            "width": 16,
+            "height": 16,
+            "cell": 8,
+            "rows": ["ab", "cd"],
+            "legend": {"a": "1", "b": "2", "c": "3", "d": "4"},
+        }
+    )
+    assert grid.owner_at(0, 8) == 1  # row 0 starts at y = 8 with cell 8
+    assert grid.owner_at(0, 7) == 3
+    assert grid.owner_at(15, 0) == 4
+    assert grid.owner_at(8, 15) == 2
+
+
+def test_a_result_without_a_cell_keeps_the_one_we_asked_for() -> None:
+    grid = OwnershipGrid(StubBridge(), cell=CELL)
+    grid.load(HANDMADE)
+    assert grid.owner_at(0, 7) == 1

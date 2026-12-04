@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 
 import pytest
@@ -176,3 +177,13 @@ async def test_the_app_discovers_the_service(
         assert (spec.group, spec.acting, spec.price_key) == ("mana", False, None)
     finally:
         await app.container.get("bridge_port").aclose()
+
+
+def test_a_god_without_a_pool_is_reported(
+    container: ServiceContainer, tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    service.provide(container, hub_config(tmp_path))
+    assert "ash has no mana pool in gods.toml" in caplog.text
+    assert "ignis has no mana pool" not in caplog.text
+    assert "watcher has no mana pool" not in caplog.text

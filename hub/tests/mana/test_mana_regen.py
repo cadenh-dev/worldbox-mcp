@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 
 import pytest
@@ -128,3 +129,48 @@ async def test_the_task_polls_until_it_is_cancelled(
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+async def test_a_missing_world_restarts_the_baseline(
+    ledger: ManaLedger, bridge: FakeBridgeClient, fake_world: FakeWorld
+) -> None:
+    await regen_once(ledger, bridge)
+    assert ledger.year() == fake_world.year
+
+    fake_world.age_id = ""  # no playable world: the bridge answers GAME_REJECTED
+    fake_world.advance(5)
+    assert await regen_once(ledger, bridge) == 0
+    assert ledger.year() is None
+
+    fake_world.age_id = "age_hope"  # the world loads again, five years later
+    assert await regen_once(ledger, bridge) == 0
+    assert await ledger.balance("ignis") == 100  # no payment for the gap
+    fake_world.advance(1)
+    assert await regen_once(ledger, bridge) == 1
+    assert await ledger.balance("ignis") == 110
+
+
+async def test_the_task_survives_a_failed_poll(
+    ledger: ManaLedger, fake_world: FakeWorld, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    calls = {"n": 0}
+
+    class FlakyBridge:
+        async def call(self, _name: str, _args: dict[str, object]) -> dict[str, object]:
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise RuntimeError("the bridge hiccuped")
+            return {"year": fake_world.year, "game_time": 0.0}
+
+        async def health(self) -> dict[str, object]:
+            return {}
+
+    task = asyncio.create_task(regen_forever(ledger, FlakyBridge(), interval_s=0.01))
+    try:
+        await wait_until(lambda: ledger.year() is not None)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert "regen poll failed (RuntimeError)" in caplog.text

@@ -13,7 +13,7 @@ import asyncio
 import logging
 from typing import Any
 
-from aigod.contracts.errors import HubError
+from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.ports import BridgePort
 from aigod.mana.ledger import ManaLedger
 
@@ -29,6 +29,10 @@ async def regen_once(ledger: ManaLedger, bridge: BridgePort) -> int:
     except HubError as exc:
         # A world that is loading, or a game that is closed, is not an error.
         logger.debug("regen poll skipped: %s", exc.code)
+        if exc.code is HubErrorCode.GAME_REJECTED:
+            # No playable world. The next one can be years ahead, so start a new
+            # baseline instead of paying for the whole gap.
+            ledger.forget_year()
         return 0
     year = _year(result)
     if year is None:
@@ -39,9 +43,14 @@ async def regen_once(ledger: ManaLedger, bridge: BridgePort) -> int:
 async def regen_forever(
     ledger: ManaLedger, bridge: BridgePort, *, interval_s: float = REGEN_POLL_S
 ) -> None:
-    """Poll until cancelled. Cancellation ends the task without cleanup."""
+    """Poll until cancelled. One failed poll is reported and the task goes on."""
     while True:
-        await regen_once(ledger, bridge)
+        try:
+            await regen_once(ledger, bridge)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - regen must survive one bad poll
+            logger.warning("regen poll failed (%s); retrying", type(exc).__name__)
         await asyncio.sleep(interval_s)
 
 
