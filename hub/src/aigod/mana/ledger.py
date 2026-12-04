@@ -4,12 +4,20 @@ The hub has one ledger. `price` is synchronous and reads the cached kingdom
 grid; the async methods take a lock, so two gods calling at once cannot spend
 the same mana twice.
 
-- `reserve` checks the tier cooldown, checks the balance, takes the mana, and
-  records a `reserve` line.
-- `commit` finalizes an open reservation. It changes no balance: the mana was
-  taken at reserve time, so a commit is all-or-nothing.
-- `refund` returns an open reservation's mana. Committing or refunding the
-  same reservation twice raises, because a call is settled once.
+- `price` remembers the tier it priced, keyed by the god, the tool, and the
+  amount, so the `reserve` that follows takes the tier of that exact cost even
+  when calls interleave. `quote` answers the same price without remembering
+  anything; `mana_status` uses it so a status read cannot disturb a call.
+- `reserve` checks the tier cooldown, checks the balance, takes the mana,
+  stores the reservation, and records a `reserve` line.
+- `commit` finalizes an open reservation. It changes no balance, because the
+  mana was taken at reserve time, so it appends no `ManaEntry` and a commit is
+  all-or-nothing.
+- `refund` returns an open reservation's mana, gives back the tier cooldown the
+  reservation took, and records the mana actually credited. Committing or
+  refunding the same reservation twice raises, because a call is settled once;
+  settled reservations are dropped and only their id and state stay in a
+  bounded memory.
 - Roles that do not spend mana (director, narrator, observer, and the human
   unless `human_uses_mana` is on) price at 0 and get a no-op reservation.
 """
@@ -19,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from collections import OrderedDict, deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -42,7 +51,12 @@ MANA_LOG_NAME = "mana.jsonl"
 MANA_EVENT_IMPORTANCE = 10
 TIERS = (TierName.free, TierName.minor, TierName.moderate, TierName.major, TierName.cataclysm)
 
-_OPEN = "open"
+# Tiers that `price` remembered for a later `reserve`, per (god, tool, amount).
+PENDING_QUOTES = 8
+PENDING_KEYS = 256
+# Settled reservation ids kept so a second commit or refund still raises BAD_ARGS.
+SETTLED_MEMORY = 1024
+
 _COMMITTED = "committed"
 _REFUNDED = "refunded"
 
@@ -77,7 +91,8 @@ class Reservation:
     tool: str
     tier: TierName | None
     ref_seq: int | None
-    state: str = _OPEN
+    started_at: float | None = None
+    previous_cooldown: float | None = None
 
     @property
     def free(self) -> bool:
@@ -119,8 +134,9 @@ class ManaLedger:
         self._pools: dict[str, ManaPool] = {}
         self._balances: dict[str, int] = {}
         self._reservations: dict[str, Reservation] = {}
+        self._settled: OrderedDict[str, tuple[str, str]] = OrderedDict()
         self._cooldowns: dict[tuple[str, TierName], float] = {}
-        self._tiers: dict[tuple[str, str], TierName] = {}
+        self._quotes: dict[tuple[str, str, int], deque[TierName]] = {}
         self._next_id = 1
         self._year: int | None = None
         for identity in registry.identities():
@@ -138,9 +154,26 @@ class ManaLedger:
         """The stored balance. No registry lookup: for internal bookkeeping."""
         return self._balances.get(god_id, 0)
 
+    def open_reservations(self) -> int:
+        """How many reservations are still waiting for `commit` or `refund`."""
+        return len(self._reservations)
+
+    def settled_ids(self) -> int:
+        """How many settled reservation ids are still remembered."""
+        return len(self._settled)
+
     def year(self) -> int | None:
         """Last in-game year seen by the regen task, for `mana.jsonl` lines."""
         return self._year
+
+    def forget_year(self) -> None:
+        """Drop the regen baseline, so the next poll starts a new one.
+
+        The regen task calls this when the game reports no world: after a load
+        the year can be later than the last one seen, and the god must not be
+        paid for the whole gap.
+        """
+        self._year = None
 
     def price(
         self,
@@ -151,23 +184,20 @@ class ManaLedger:
         price_key: str | None = None,
         units: int = 1,
     ) -> int:
-        """Cost of one call. 0 for a caller without a mana pool."""
-        identity = self._costed_god(god)
-        if identity is None:
-            return 0
-        tier = pricing.tier_of(tool, price_key, args, self._balance)
-        self._tiers[(god, tool)] = tier
-        return pricing.price(
-            tool,
-            price_key,
-            args,
-            self._balance,
-            self._owner_at,
-            identity,
-            units=units,
-            human_uses_mana=self._human_uses_mana,
-            rival_kingdoms=self._rival_kingdoms(identity),
-        )
+        """Cost of one call, remembered for the `reserve` that follows it."""
+        return self._quote(god, tool, args, price_key=price_key, units=units, remember=True)
+
+    def quote(
+        self,
+        god: str,
+        tool: str,
+        args: dict[str, Any],
+        *,
+        price_key: str | None = None,
+        units: int = 1,
+    ) -> int:
+        """Cost of one call, remembered for nothing: for examples and previews."""
+        return self._quote(god, tool, args, price_key=price_key, units=units, remember=False)
 
     async def balance(self, god: str) -> int:
         """Current mana. Answers for gods, observers, and `human`."""
@@ -203,7 +233,7 @@ class ManaLedger:
         async with self._lock:
             self._costed_god(god)
             pool = self._pool_for(god)
-            tier = self._tier_for(god, tool)
+            tier = self._claim_tier(god, tool, amount)
             if pool is None:
                 return self._remember(god, 0, tool, tier, ref_seq)
             self._check_cooldown(god, tier)
@@ -215,27 +245,38 @@ class ManaLedger:
                     {"needed": amount, "balance": available},
                 )
             self._balances[god] = available - amount
-            self._cooldowns[(god, tier)] = self._monotonic()
+            started_at = self._monotonic()
+            previous = self._cooldowns.get((god, tier))
+            self._cooldowns[(god, tier)] = started_at
+            # Stored before the log line: a failed write must not lose the mana.
+            reservation_id = self._remember(
+                god, amount, tool, tier, ref_seq, started_at=started_at, previous=previous
+            )
             if amount > 0:
                 await self._record(god, ManaKind.reserve, amount, ref_seq)
-            return self._remember(god, amount, tool, tier, ref_seq)
+            return reservation_id
 
     async def commit(self, reservation_id: str) -> None:
-        """Settle a reservation. The mana was taken at reserve time."""
+        """Settle a reservation. It changes no balance, so nothing is logged."""
         async with self._lock:
             reservation = self._open(reservation_id)
-            reservation.state = _COMMITTED
+            self._settle(reservation_id, reservation, _COMMITTED)
 
     async def refund(self, reservation_id: str) -> None:
-        """Give back an open reservation. A settled one raises."""
+        """Give back an open reservation's mana and cooldown. A settled one raises."""
         async with self._lock:
             reservation = self._open(reservation_id)
-            if not reservation.free and self._pool_for(reservation.god_id) is not None:
-                pool = self._pools[reservation.god_id]
+            pool = self._pool_for(reservation.god_id)
+            if not reservation.free and pool is not None:
                 before = self._balances.get(reservation.god_id, 0)
-                self._balances[reservation.god_id] = min(pool.max, before + reservation.amount)
-                await self._record(reservation.god_id, ManaKind.refund, reservation.amount, None)
-            reservation.state = _REFUNDED
+                after = min(pool.max, before + reservation.amount)
+                self._balances[reservation.god_id] = after
+                if after > before:
+                    await self._record(
+                        reservation.god_id, ManaKind.refund, after - before, reservation.ref_seq
+                    )
+            self._release_cooldown(reservation)
+            self._settle(reservation_id, reservation, _REFUNDED)
 
     async def grant(self, god: str, amount: int, kind: str, ref_seq: int | None = None) -> None:
         """Add mana, up to the god's maximum."""
@@ -289,6 +330,57 @@ class ManaLedger:
 
     # Internals.
 
+    def _quote(
+        self,
+        god: str,
+        tool: str,
+        args: dict[str, Any],
+        *,
+        price_key: str | None,
+        units: int,
+        remember: bool,
+    ) -> int:
+        identity = self._costed_god(god)
+        if identity is None:
+            return 0
+        tier = pricing.tier_of(tool, price_key, args, self._balance)
+        cost = pricing.price(
+            tool,
+            price_key,
+            args,
+            self._balance,
+            self._owner_at,
+            identity,
+            units=units,
+            human_uses_mana=self._human_uses_mana,
+            rival_kingdoms=self._rival_kingdoms(identity),
+        )
+        if remember:
+            self._keep_tier(god, tool, cost, tier)
+        return cost
+
+    def _keep_tier(self, god_id: str, tool: str, amount: int, tier: TierName) -> None:
+        """Queue the tier for the `reserve` that matches this god, tool and amount."""
+        key = (god_id, tool, amount)
+        pending = self._quotes.get(key)
+        if pending is None:
+            if len(self._quotes) >= PENDING_KEYS:
+                self._quotes.pop(next(iter(self._quotes)), None)
+            pending = deque(maxlen=PENDING_QUOTES)
+            self._quotes[key] = pending
+        pending.append(tier)
+
+    def _claim_tier(self, god_id: str, tool: str, amount: int) -> TierName:
+        """The tier priced for this exact cost, else the tool's own row."""
+        key = (god_id, tool, amount)
+        pending = self._quotes.get(key)
+        if pending:
+            tier = pending.popleft()
+            if not pending:
+                self._quotes.pop(key, None)
+            return tier
+        return self._balance.tool_tiers.get(tool, TierName.free)
+
     def _costed_god(self, god_id: str) -> pricing.CostedGod | None:
         """Costing identity, or None for a caller that does not spend mana.
 
@@ -313,13 +405,6 @@ class ManaLedger:
             if identity.patron_kingdom_id is not None and identity.patron_kingdom_id != patron
         }
 
-    def _tier_for(self, god_id: str, tool: str) -> TierName:
-        """Tier of this tool for this god: the one `price` just computed."""
-        remembered = self._tiers.get((god_id, tool))
-        if remembered is not None:
-            return remembered
-        return self._balance.tool_tiers.get(tool, TierName.free)
-
     def _check_cooldown(self, god_id: str, tier: TierName) -> None:
         configured = getattr(self._balance.cooldowns_s, tier.value)
         since = self._cooldowns.get((god_id, tier))
@@ -334,26 +419,61 @@ class ManaLedger:
             )
 
     def _remember(
-        self, god_id: str, amount: int, tool: str, tier: TierName, ref_seq: int | None
+        self,
+        god_id: str,
+        amount: int,
+        tool: str,
+        tier: TierName,
+        ref_seq: int | None,
+        *,
+        started_at: float | None = None,
+        previous: float | None = None,
     ) -> str:
         reservation_id = f"mana-{self._next_id}"
         self._next_id += 1
         self._reservations[reservation_id] = Reservation(
-            god_id=god_id, amount=amount, tool=tool, tier=tier, ref_seq=ref_seq
+            god_id=god_id,
+            amount=amount,
+            tool=tool,
+            tier=tier,
+            ref_seq=ref_seq,
+            started_at=started_at,
+            previous_cooldown=previous,
         )
         return reservation_id
 
     def _open(self, reservation_id: str) -> Reservation:
         reservation = self._reservations.get(reservation_id)
-        if reservation is None:
-            raise HubError(HubErrorCode.NOT_FOUND, f"unknown reservation: {reservation_id}")
-        if reservation.state != _OPEN:
+        if reservation is not None:
+            return reservation
+        settled = self._settled.get(reservation_id)
+        if settled is not None:
+            state, tool = settled
             raise HubError(
                 HubErrorCode.BAD_ARGS,
-                f"reservation {reservation_id} is already {reservation.state}",
-                {"state": reservation.state, "tool": reservation.tool},
+                f"reservation {reservation_id} is already {state}",
+                {"state": state, "tool": tool},
             )
-        return reservation
+        raise HubError(HubErrorCode.NOT_FOUND, f"unknown reservation: {reservation_id}")
+
+    def _settle(self, reservation_id: str, reservation: Reservation, state: str) -> None:
+        """Drop the reservation and remember its id and state, up to a bound."""
+        self._reservations.pop(reservation_id, None)
+        self._settled[reservation_id] = (state, reservation.tool)
+        while len(self._settled) > SETTLED_MEMORY:
+            self._settled.popitem(last=False)
+
+    def _release_cooldown(self, reservation: Reservation) -> None:
+        """Give back the stamp this reservation set, unless a later call replaced it."""
+        if reservation.tier is None or reservation.started_at is None:
+            return
+        key = (reservation.god_id, reservation.tier)
+        if self._cooldowns.get(key) != reservation.started_at:
+            return
+        if reservation.previous_cooldown is None:
+            self._cooldowns.pop(key, None)
+        else:
+            self._cooldowns[key] = reservation.previous_cooldown
 
     def _enabled(self, god_id: str) -> bool:
         if god_id == HUMAN_GOD_ID:
@@ -361,20 +481,27 @@ class ManaLedger:
         return self._registry.is_enabled(god_id)
 
     async def _record(self, god_id: str, kind: ManaKind, amount: int, ref_seq: int | None) -> None:
-        """Append one `ManaEntry` and publish `mana_changed`."""
+        """Append one `ManaEntry` and publish `mana_changed`. Never raises.
+
+        The balance has already changed, so a failed write loses a log line,
+        not mana: it is reported and the call continues.
+        """
         balance_after = self._balances.get(god_id, 0)
         if self._writer is not None:
-            await self._writer.append(
-                ManaEntry(
-                    god_id=god_id,
-                    kind=kind,
-                    amount=amount,
-                    balance_after=balance_after,
-                    ref_seq=ref_seq,
-                    year=self._year,
-                    wall_time=self._now(),
+            try:
+                await self._writer.append(
+                    ManaEntry(
+                        god_id=god_id,
+                        kind=kind,
+                        amount=amount,
+                        balance_after=balance_after,
+                        ref_seq=ref_seq,
+                        year=self._year,
+                        wall_time=self._now(),
+                    )
                 )
-            )
+            except Exception as exc:  # noqa: BLE001 - a log write must not lose mana
+                logger.warning("mana.jsonl line dropped: %s", type(exc).__name__)
         await self._publish(god_id, kind, amount, balance_after)
 
     async def _publish(self, god_id: str, kind: ManaKind, amount: int, balance_after: int) -> None:
@@ -392,6 +519,7 @@ class ManaLedger:
                     rec_time=self._clock.rec_time() if self._clock is not None else None,
                     text=f"{god_id} {kind.value} {amount} mana ({balance_after} left)",
                     params={
+                        "god_id": god_id,
                         "kind": kind.value,
                         "amount": amount,
                         "balance_after": balance_after,

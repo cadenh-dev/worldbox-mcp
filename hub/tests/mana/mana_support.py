@@ -140,6 +140,20 @@ class FailingBus:
         return None
 
 
+class FailingWriter:
+    """`JsonlWriter` stand-in whose `append` always fails."""
+
+    async def append(self, _model: Any) -> None:
+        raise OSError("disk is full")
+
+
+class BrokenModelWriter:
+    """`JsonlWriter` stand-in that fails the way a bad model would."""
+
+    async def append(self, _model: Any) -> None:
+        raise ValueError("invalid mana entry")
+
+
 class StubBridge:
     """`BridgePort` with one handler per command and a call counter."""
 

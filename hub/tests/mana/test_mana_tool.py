@@ -103,3 +103,14 @@ def test_the_description_says_it_is_free() -> None:
     registry = ToolRegistry()
     register(registry)
     assert "Free" in registry.get("mana_status").description
+
+
+async def test_mana_status_does_not_pollute_the_tier_memory(
+    box: ServiceContainer, ledger: ManaLedger
+) -> None:
+    """The examples are quotes: a running call keeps the tier that was priced."""
+    assert ledger.price("ignis", "cast", {"power_id": "dragon"}, price_key="power") == 50
+    result = await mana_status(make_context(box, "ignis"), None)
+    assert set(result.data["price_examples"].values()) == {5, 50, 120, 20}
+    await ledger.reserve("ignis", 50, "cast")
+    assert ledger.cooldowns_left("ignis") == {"major": 30, "cataclysm": 0}

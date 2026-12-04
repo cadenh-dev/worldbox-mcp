@@ -1,7 +1,9 @@
 """`mana_status` for every role. CONTRACTS.md section 8.2, group `mana`.
 
 The tool reads the `mana_ledger` port. Without it (a hub with no
-`balance.toml`) it answers with zeros, so a role can always ask.
+`balance.toml`) it answers with zeros, so a role can always ask. Example
+prices use `quote`, not `price`, so reading your mana cannot disturb the tier
+a running call remembered.
 """
 
 from __future__ import annotations
@@ -32,9 +34,11 @@ async def mana_status(ctx: ToolContext, _args: BaseModel) -> ToolResult:
     if ledger is None:
         return ToolResult(_empty())
     status = await ledger.status(ctx.god.god_id)
+    quote = getattr(ledger, "quote", None)
+    price = quote if callable(quote) else ledger.price
     data = dict(status)
     data["price_examples"] = {
-        name: ledger.price(ctx.god.god_id, tool, args, price_key=key)
+        name: price(ctx.god.god_id, tool, args, price_key=key)
         for name, tool, args, key in EXAMPLES
     }
     return ToolResult(data)

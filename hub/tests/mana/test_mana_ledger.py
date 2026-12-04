@@ -3,17 +3,25 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-from mana_support import CollectingBus, FailingBus, FakeMonotonic, mana_lines
+from mana_support import (
+    BrokenModelWriter,
+    CollectingBus,
+    FailingBus,
+    FailingWriter,
+    FakeMonotonic,
+    mana_lines,
+)
 
 from aigod.contracts.config import ManaPool
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.logs import ManaEntry
 from aigod.core.episode import JsonlReader
-from aigod.mana.ledger import ManaLedger
+from aigod.mana.ledger import SETTLED_MEMORY, ManaLedger
 
 
 async def test_price_uses_the_tool_price_key(ledger: ManaLedger) -> None:
@@ -98,6 +106,9 @@ async def test_cooldown_blocks_the_same_tier(ledger: ManaLedger, monotonic: Fake
     first = await ledger.reserve("ignis", 120, "cast")
     await ledger.commit(first)
 
+    # Every retry prices first, as the pipeline does.
+    price = {"power_id": "meteorite"}
+    ledger.price("ignis", "cast", price, price_key="power")
     with pytest.raises(HubError) as raised:
         await ledger.reserve("ignis", 120, "cast")
     assert raised.value.code is HubErrorCode.COOLDOWN
@@ -105,11 +116,13 @@ async def test_cooldown_blocks_the_same_tier(ledger: ManaLedger, monotonic: Fake
     assert await ledger.balance("ignis") == 180
 
     monotonic.advance(60)
+    ledger.price("ignis", "cast", price, price_key="power")
     with pytest.raises(HubError) as waiting:
         await ledger.reserve("ignis", 120, "cast")
     assert waiting.value.detail["retry_after_s"] == 60
 
     monotonic.advance(60)
+    ledger.price("ignis", "cast", price, price_key="power")
     again = await ledger.reserve("ignis", 120, "cast")
     await ledger.commit(again)
     assert await ledger.balance("ignis") == 60
@@ -118,12 +131,15 @@ async def test_cooldown_blocks_the_same_tier(ledger: ManaLedger, monotonic: Fake
 async def test_the_major_cooldown_is_thirty_seconds(
     ledger: ManaLedger, monotonic: FakeMonotonic
 ) -> None:
-    assert ledger.price("ignis", "cast", {"power_id": "dragon"}, price_key="power") == 50
+    price = {"power_id": "dragon"}
+    assert ledger.price("ignis", "cast", price, price_key="power") == 50
     await ledger.reserve("ignis", 50, "cast")
+    ledger.price("ignis", "cast", price, price_key="power")
     with pytest.raises(HubError) as raised:
         await ledger.reserve("ignis", 50, "cast")
     assert raised.value.detail == {"retry_after_s": 30, "tier": "major"}
     monotonic.advance(30)
+    ledger.price("ignis", "cast", price, price_key="power")
     await ledger.reserve("ignis", 50, "cast")
 
 
@@ -138,6 +154,7 @@ async def test_a_free_tier_never_cools_down(ledger: ManaLedger) -> None:
 async def test_a_cooldown_belongs_to_one_god(ledger: ManaLedger) -> None:
     ledger.price("ignis", "cast", {"power_id": "dragon"}, price_key="power")
     await ledger.reserve("ignis", 50, "cast")
+    ledger.price("ignis", "cast", {"power_id": "dragon"}, price_key="power")
     with pytest.raises(HubError) as raised:
         await ledger.reserve("ignis", 50, "cast")
     assert raised.value.code is HubErrorCode.COOLDOWN
@@ -238,7 +255,12 @@ async def test_every_change_publishes_mana_changed(
     first = bus.events[0]
     assert first.source.value == "hub"
     assert first.caused_by == "ignis"
-    assert first.params == {"kind": "reserve", "amount": 20, "balance_after": 80}
+    assert first.params == {
+        "god_id": "ignis",
+        "kind": "reserve",
+        "amount": 20,
+        "balance_after": 80,
+    }
     assert "20" in first.text
 
 
@@ -292,3 +314,125 @@ async def test_status_reports_the_pool(ledger: ManaLedger) -> None:
         "regen_per_year": 10,
         "cooldowns": {"major": 0, "cataclysm": 0},
     }
+
+
+async def test_a_tier_follows_its_amount_not_the_last_price(
+    ledger: ManaLedger, monotonic: FakeMonotonic
+) -> None:
+    """Two calls for one god and tool interleave: each reserve takes its own tier."""
+    await ledger.grant("ignis", 200, "grant")  # 100 -> 300
+    assert ledger.price("ignis", "cast", {"power_id": "dragon"}, price_key="power") == 50
+    assert ledger.price("ignis", "cast", {"power_id": "meteorite"}, price_key="power") == 120
+
+    # Reserved in the reverse order of the prices.
+    cataclysm = await ledger.reserve("ignis", 120, "cast")
+    await ledger.commit(cataclysm)
+    assert ledger.cooldowns_left("ignis") == {"major": 0, "cataclysm": 120}
+
+    major = await ledger.reserve("ignis", 50, "cast")
+    await ledger.commit(major)
+    assert ledger.cooldowns_left("ignis") == {"major": 30, "cataclysm": 120}
+    assert await ledger.balance("ignis") == 130
+    assert monotonic.now == 0.0
+
+
+async def test_quote_leaves_the_remembered_tier_alone(
+    ledger: ManaLedger, monotonic: FakeMonotonic
+) -> None:
+    assert ledger.price("ignis", "cast", {"power_id": "dragon"}, price_key="power") == 50
+    # A quote is what mana_status uses: same price, no memory.
+    assert ledger.quote("ignis", "cast", {"power_id": "meteorite"}, price_key="power") == 120
+    await ledger.reserve("ignis", 50, "cast")
+    assert ledger.cooldowns_left("ignis") == {"major": 30, "cataclysm": 0}
+
+
+async def test_a_failed_log_write_does_not_lose_mana(
+    make_ledger: Callable[..., ManaLedger], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    ledger = make_ledger(writer=FailingWriter())
+    reservation = await ledger.reserve("ignis", 20, "cast")
+    assert await ledger.balance("ignis") == 80
+    await ledger.refund(reservation)  # the reservation exists, so the mana comes back
+    assert await ledger.balance("ignis") == 100
+    assert "mana.jsonl line dropped" in caplog.text
+
+
+async def test_a_refund_gives_the_cooldown_back(
+    ledger: ManaLedger, monotonic: FakeMonotonic
+) -> None:
+    await ledger.grant("ignis", 200, "grant")
+    price = {"power_id": "meteorite"}
+    ledger.price("ignis", "cast", price, price_key="power")
+    reservation = await ledger.reserve("ignis", 120, "cast")
+    assert ledger.cooldowns_left("ignis")["cataclysm"] == 120
+    await ledger.refund(reservation)
+    assert ledger.cooldowns_left("ignis")["cataclysm"] == 0
+    # The failed call costs nothing, so the god may cast again at once.
+    ledger.price("ignis", "cast", price, price_key="power")
+    again = await ledger.reserve("ignis", 120, "cast")
+    await ledger.commit(again)
+
+
+async def test_a_refund_leaves_another_tier_cooling(ledger: ManaLedger) -> None:
+    ledger.price("ignis", "cast", {"power_id": "dragon"}, price_key="power")
+    await ledger.reserve("ignis", 50, "cast")  # major: 30 s, stays
+    ledger.price("ignis", "cast", {"power_id": "meteorite"}, price_key="power")
+    later = await ledger.reserve("ignis", 40, "cast")
+    await ledger.refund(later)
+    assert ledger.cooldowns_left("ignis") == {"major": 30, "cataclysm": 0}
+
+
+async def test_a_refund_logs_the_mana_actually_credited(ledger: ManaLedger, mana_log: Path) -> None:
+    reservation = await ledger.reserve("ignis", 20, "cast", ref_seq=9)
+    await ledger.grant("ignis", 215, "grant")  # 80 -> 295, five short of the maximum
+    await ledger.refund(reservation)  # capped at 300: only 5 come back
+    line = mana_lines(mana_log)[-1]
+    assert (line["kind"], line["amount"], line["ref_seq"]) == ("refund", 5, 9)
+    assert await ledger.balance("ignis") == 300
+
+
+async def test_commit_writes_no_mana_entry(ledger: ManaLedger, mana_log: Path) -> None:
+    reservation = await ledger.reserve("ignis", 20, "cast")
+    assert len(mana_lines(mana_log)) == 1
+    await ledger.commit(reservation)
+    assert [line["kind"] for line in mana_lines(mana_log)] == ["reserve"]
+
+
+async def test_settled_reservations_are_dropped(ledger: ManaLedger) -> None:
+    reservation = await ledger.reserve("ignis", 0, "cast")
+    await ledger.commit(reservation)
+    assert ledger.open_reservations() == 0
+    assert ledger.settled_ids() == 1
+    with pytest.raises(HubError) as raised:
+        await ledger.commit(reservation)
+    assert raised.value.code is HubErrorCode.BAD_ARGS
+    assert raised.value.detail == {"state": "committed", "tool": "cast"}
+
+
+async def test_the_settled_memory_is_bounded(ledger: ManaLedger) -> None:
+    settled = ledger.settled_ids()
+    assert settled == 0
+    ids = []
+    for _ in range(SETTLED_MEMORY + 5):
+        reservation = await ledger.reserve("ignis", 0, "cast")
+        ids.append(reservation)
+        await ledger.commit(reservation)
+    assert ledger.settled_ids() == SETTLED_MEMORY
+    assert ledger.open_reservations() == 0
+    with pytest.raises(HubError) as forgotten:
+        await ledger.commit(ids[0])
+    assert forgotten.value.code is HubErrorCode.NOT_FOUND
+    with pytest.raises(HubError) as recent:
+        await ledger.commit(ids[-1])
+    assert recent.value.code is HubErrorCode.BAD_ARGS
+
+
+async def test_an_unreadable_line_does_not_lose_mana(
+    make_ledger: Callable[..., ManaLedger], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.WARNING)
+    ledger = make_ledger(writer=BrokenModelWriter())
+    await ledger.grant("ignis", 10, "grant")
+    assert await ledger.balance("ignis") == 110
+    assert "mana.jsonl line dropped" in caplog.text
