@@ -206,7 +206,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 2 |
-| Target | OpenCode · DeepSeek V4.1 Flash Free (variant=high) · low-context tier |
+| Target | Mistral Vibe · DeepSeek V4.1 Flash (thinking=high) · low-context tier |
 | Depends on | h03-mcp-server |
 | Read | DECISIONS D-11; CONTRACTS.md §8.2 (time row) |
 
@@ -317,7 +317,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 3 |
-| Target | Cursor · GLM 5.3 (reasoning=max) |
+| Target | Mistral Vibe · GLM 5.3 (thinking=max) |
 | Depends on | h01-hub-skeleton |
 | Read | GAME_API.md §4; DECISIONS D-05; CONTRACTS.md §8.2 (history row) |
 
@@ -388,7 +388,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 2 |
-| Target | Antigravity · Gemini 4 Hydrogen (thinking_level=medium) |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=medium) |
 | Depends on | h04-tools-observe, h05-tools-act |
 | Read | CONTRACTS.md §8, §9.2; DECISIONS O-06 |
 

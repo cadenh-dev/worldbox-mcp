@@ -39,7 +39,7 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ## r02-prophecies — Prophecies (needs-refine)
 
-| Phase 4 · implementation · 3 · Cursor GLM 5.3 (max) · depends on r01 · contracts §6.3 |
+| Phase 4 · implementation · 3 · Mistral Vibe Mistral Large 4 (high) · depends on r01 · contracts §6.3 |
 |---|
 
 **Objective.** A god declares a public prophecy with a machine-checkable condition and deadline; the hub resolves it and pays or takes mana.
@@ -65,7 +65,7 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ## r04-bets — Bets between gods (needs-refine)
 
-| Phase 4 · implementation · 2 · Cursor GLM 5.3 (high) · depends on r01 · contracts §6.5 |
+| Phase 4 · implementation · 2 · Mistral Vibe GLM 5.3 (high) · depends on r01 · contracts §6.5 |
 |---|
 
 **Objective.** Gods bet mana on outcomes; the hub holds stakes and settles automatically.
@@ -100,7 +100,7 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ## r07-human-god — Human god panel backend (needs-refine)
 
-| Phase 5 · implementation · 2 · Cursor GLM 5.3 (high) · depends on o06 |
+| Phase 5 · implementation · 2 · Mistral Vibe GLM 5.3 (high) · depends on o06 |
 |---|
 
 **Objective.** Let the user play as a god from the dashboard with the same tools and rules.

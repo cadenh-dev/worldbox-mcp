@@ -59,7 +59,7 @@ Many agents work in parallel. Do not edit shared registration files. Add new fil
   dotnet build mods/AiGodBridge -c Release
   dotnet test  mods/AiGodBridge/tests/AiGodBridge.Tests
   ```
-  The game folder is `$HOME/.local/share/Steam/steamapps/common/worldbox`. The build copies the DLL to `BepInEx/plugins/` only when that folder exists.
+  The game folder is `C:\Program Files (x86)\Steam\steamapps\common\worldbox` (in Git Bash: `/c/Program Files (x86)/Steam/steamapps/common/worldbox`). The build copies the DLL to `BepInEx/plugins/` only when that folder exists.
 - Python: 3.12, uv, pydantic v2, mcp SDK 2.x, httpx, starlette/uvicorn, pytest + pytest-asyncio, ruff.
   ```
   cd hub && uv sync          # core + dev group only

@@ -14,7 +14,7 @@ Decisions: D-07 (characters once per god, one image backend), D-08 (pluggable TT
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | Antigravity · Gemini 4 Hydrogen (thinking_level=high) |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=high) |
 | Depends on | h02-god-registry |
 | Read | CONTRACTS.md §5.1, §9.2; DECISIONS D-07 |
 
@@ -39,7 +39,7 @@ Decisions: D-07 (characters once per god, one image backend), D-08 (pluggable TT
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | Antigravity · Gemini 4 Hydrogen (thinking_level=high) |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=high) |
 | Depends on | c01-character-sheets |
 | Read | CONTRACTS.md §5.1, §7 (ImageBackend), §9.1 `[images]`; DECISIONS D-07, O-01, O-02 |
 | Extras | `images` (only for the OpenAI backend; tests must not need it) |
@@ -64,7 +64,7 @@ Decisions: D-07 (characters once per god, one image backend), D-08 (pluggable TT
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | Antigravity · Gemini 4 Hydrogen (thinking_level=high) |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=high) |
 | Depends on | f02-contracts |
 | Read | CONTRACTS.md §5.1 (`voice`), §7 (TtsEngine), §9.1 `[tts]`; DECISIONS D-08, O-04 |
 | Extras | `tts` (Kokoro, Piper; tests must not need it) |
@@ -90,7 +90,7 @@ Decisions: D-07 (characters once per god, one image backend), D-08 (pluggable TT
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | Antigravity · Gemini 4 Hydrogen (thinking_level=high) |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=high) |
 | Depends on | c03-tts-engine, p01-cue-clock, o01-overlay-server |
 | Read | CONTRACTS.md §3.2 (`god_spoke`), §5.2, §5.3, §11; DECISIONS D-06, D-08 |
 
@@ -122,7 +122,7 @@ Decisions: D-07 (characters once per god, one image backend), D-08 (pluggable TT
 
 ## c06-world-bible — Shared lore bible (needs-refine)
 
-| Phase 4 · implementation · 2 · Cursor GLM 5.3 (high) · depends on h03 |
+| Phase 4 · implementation · 2 · Mistral Vibe Mistral Large 4 (high) · depends on h03 |
 |---|
 
 **Objective.** One shared lore document so gods and narrator stay consistent across episodes.

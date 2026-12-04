@@ -306,7 +306,7 @@ Every acting tool accepts an optional `intent` string (§4.1).
 ```toml
 [hub]      host = "127.0.0.1"   port = 8730   episodes_dir = "episodes"   data_dir = "data"
 [bridge]   url = "http://127.0.0.1:8723"   token_env = "WORLDBOX_MCP_TOKEN"   # empty env → read WorldBoxBridge.cfg
-[game]     dir = "~/.local/share/Steam/steamapps/common/worldbox"   stats_db = "~/.config/unity3d/mkarpenko/WorldBox/stats.s3db"
+[game]     dir = "C:/Program Files (x86)/Steam/steamapps/common/worldbox"   stats_db = "~/AppData/LocalLow/mkarpenko/WorldBox/stats.s3db"
 [events]   poll_interval_s = 1.0
 [snapshots] every_years = 25   keep = 12   pre_destructive = true
 [obs]      enabled = false   url = "ws://127.0.0.1:4455"   password_env = "OBS_PASSWORD"

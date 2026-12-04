@@ -16,7 +16,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | Cursor · GLM 5.3 (reasoning=max) |
+| Target | Mistral Vibe · GLM 5.3 (thinking=max) |
 | Depends on | h01-hub-skeleton |
 | Read | CONTRACTS.md §5.3, §7 (Clock), §10; DECISIONS D-04, D-15 |
 
@@ -86,7 +86,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ## p03-subtitles — SRT/VTT export (needs-refine)
 
-| Phase 3 · implementation · 2 · Cursor GLM 5.3 (high) · depends on p01 |
+| Phase 3 · implementation · 2 · Mistral Vibe Mistral Large 4 (high) · depends on p01 |
 |---|
 
 **Objective.** Export speech cues as `.srt` and `.vtt`, with speaker names, split at 42 chars × 2 lines, min 1 s per subtitle. Write scope `studio/subtitles/**`. CLI `aigod export <episode> --subtitles`.
@@ -102,7 +102,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 **Scope sketch**: `studio/timeline/**`. Build an OpenTimelineIO timeline, export `.otio` and `.fcpxml` (OTIO adapter) and `.edl` fallback. `resolve_import.py`: a Resolve scripting script (run by the user inside Resolve or via the DaVinci MCP server) that creates a project, imports media and the FCPXML, and adds markers. Option `--rough-cut`: keep only highlight ranges (+ padding) and speech.
 
-**Refine questions**: frame rate source (read from the recording with ffprobe); Resolve Studio scripting module path on Linux.
+**Refine questions**: frame rate source (read from the recording with ffprobe); Resolve Studio scripting module path on Windows.
 
 ---
 
@@ -135,7 +135,7 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ## p08-music-sfx — Mood music and stingers (needs-refine)
 
-| Phase 3 · implementation · 3 · Cursor GLM 5.3 (max) · depends on p01, h08 |
+| Phase 3 · implementation · 3 · Mistral Vibe Mistral Large 4 (high) · depends on p01, h08 |
 |---|
 
 **Objective.** A mood state machine (peace, tension, war, disaster, wonder, ending) driven by events; logs `music` cues (track id per mood from a user-supplied library in `data/music/<mood>/*.ogg`) and `sfx` cues for stingers (war horn on war start, bass drop on cataclysm). Optional live playback. No music is generated or downloaded by the hub.

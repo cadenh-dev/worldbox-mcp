@@ -45,7 +45,7 @@ Rules for pages:
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 3 |
-| Target | Antigravity · Gemini 4 Hydrogen (thinking_level=high) |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=high) |
 | Depends on | o01-overlay-server, c02-image-engine |
 | Read | CONTRACTS.md §5.1, §11 (`god_state`, `speak_start`, `speak_end`) |
 
@@ -69,7 +69,7 @@ Rules for pages:
 |---|---|
 | Phase | 2 |
 | Role · depth | implementation · 2 |
-| Target | Antigravity · Gemini 4 Hydrogen (thinking_level=medium) |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=medium) |
 | Depends on | o01-overlay-server |
 | Read | CONTRACTS.md §11 (`subtitle`, `title_card`, `speak_start`) |
 

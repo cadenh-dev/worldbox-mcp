@@ -59,6 +59,7 @@ A handler raises `FakeBridgeError(code, message)` for errors.
    - `TargetFramework net472`, `LangVersion 10`, `Nullable enable`, `AssemblyName AiGodBridge`, `RootNamespace AiGodBridge`.
    - `PackageReference BepInEx.AssemblyPublicizer.MSBuild` (latest 0.4.x) with `PrivateAssets=all`; `Assembly-CSharp` reference with `Publicize="true"`.
    - References (all `Private=false`): `Assembly-CSharp`, `UnityEngine`, `UnityEngine.CoreModule`, `UnityEngine.UI`, `UnityEngine.UIModule`, `UnityEngine.TextRenderingModule`, `UnityEngine.ImageConversionModule`, `UnityEngine.IMGUIModule` (from `worldbox_Data/Managed`), `Newtonsoft.Json` (from `worldbox_Data/Managed`), `BepInEx`, `0Harmony` (from `BepInEx/core`), `WorldBoxBridge` (from `BepInEx/plugins/WorldBoxBridge.dll`).
+   - `WorldBoxDir` defaults to `C:\Program Files (x86)\Steam\steamapps\common\worldbox` (UnlockEverything's default is the old Linux path; do not copy it). Keep the `-p:WorldBoxDir=` override.
    - Compile items: `src/**/*.cs`. The same deploy target as UnlockEverything.
 5. Test project: `net8.0`, xunit + FluentAssertions; compiles `../../src/Core/**/*.cs` as linked files; no game or Unity references. `SmokeTests.cs` has one passing test.
 6. `Makefile` (bash; sets `DOTNET_ROOT=$(HOME)/.dotnet` and adds it to `PATH`):

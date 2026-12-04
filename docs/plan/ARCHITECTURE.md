@@ -33,7 +33,7 @@ Principle: **thin bridge, smart hub.** The game side only exposes game primitive
    │ │ camera, markers ... │ │      │
    │ └─────────────────────┘ │      │
    │ UnlockEverything (ours) │      │
-   │ stats.s3db  ────────────┼──────┘  (~/.config/unity3d/mkarpenko/WorldBox/stats.s3db)
+   │ stats.s3db  ────────────┼──────┘  (~/AppData/LocalLow/mkarpenko/WorldBox/stats.s3db)
    └─────────────────────────┘
 ```
 
@@ -49,7 +49,7 @@ Principle: **thin bridge, smart hub.** The game side only exposes game primitive
 
 | Process | Port | Started by |
 |---|---|---|
-| WorldBox + plugins | 8723 (bridge, loopback only) | human, via `run_bepinex.sh` |
+| WorldBox + plugins | 8723 (bridge, loopback only) | human, from Steam (BepInEx loads through `winhttp.dll`) |
 | Hub (`uv run aigod serve`) | 8730: `/mcp` (Streamable HTTP MCP), `/ws` (overlay + dashboard websocket), `/overlay/*`, `/dashboard/*`, `/api/*` (dashboard REST) | human or script |
 | OBS | 4455 (obs-websocket v5) | human |
 | DaVinci Resolve | scripting API (local) | human; hub only exports files + runs an import script |

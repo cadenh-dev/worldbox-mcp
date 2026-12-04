@@ -4,7 +4,7 @@ Agents cannot run these. A human runs them and pastes results into STATUS.md.
 
 ## Setup (every session)
 
-1. Steam launch option for WorldBox: `"/home/cadenh/.local/share/Steam/steamapps/common/worldbox/run_bepinex.sh" %command%`.
+1. BepInEx 5 (x64) is unpacked into `C:\Program Files (x86)\Steam\steamapps\common\worldbox` and WorldBoxBridge 0.6.0 is in `BepInEx/plugins/`. On Windows no Steam launch option is needed.
 2. Start WorldBox. Load or generate a world. Close the welcome window.
 3. Check `BepInEx/LogOutput.log` contains:
    - `[Info: WorldBoxBridge] listening on http://127.0.0.1:8723`
@@ -15,7 +15,7 @@ Agents cannot run these. A human runs them and pastes results into STATUS.md.
 ## f05 — baseline (before any of our code)
 
 Run from a Claude Code session in this repo (the `worldbox` MCP server is registered there):
-- [ ] `worldbox_health` → note `worldbox_version` (expected 0.50.0 on this machine; upstream tested 0.51.2).
+- [ ] `worldbox_health` → note `worldbox_version` (expected 0.51.2 on this machine, experimental mode on; upstream tested 0.51.2).
 - [ ] `worldbox_capabilities` → 29 commands.
 - [ ] `worldbox_list_powers` → count. `worldbox_list_actors` → count.
 - [ ] `worldbox_get_world_state`, `worldbox_list_kingdoms` return data.

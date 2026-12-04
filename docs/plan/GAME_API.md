@@ -1,12 +1,12 @@
 # WorldBox game API notes (for AiGodBridge)
 
-Researched on the installed build: WorldBox native Linux, Unity 2022.3.60f1 (Mono), `Assembly-CSharp.dll` decompiled with ILSpy 8.2 on 2026-12-03. Upstream WorldBoxBridge is 0.6.0. Names below are exact. Line numbers are approximate and help you find code in a decompile.
+Researched on the installed build: WorldBox native Linux, Unity 2022.3.60f1 (Mono), `Assembly-CSharp.dll` decompiled with ILSpy 8.2 on 2026-12-03. Upstream WorldBoxBridge is 0.6.0. Names below are exact. That build was 0.50.0. The build machine (DESKTOP-BQN5VN2, Windows) now runs WorldBox 0.51.2 with experimental mode on, so recheck any name your WP relies on in a fresh decompile. Line numbers are approximate and help you find code in a decompile.
 
 **How to look up more:** decompile once, then grep.
 ```
 export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_ROLL_FORWARD=Major
-M=$HOME/.local/share/Steam/steamapps/common/worldbox/worldbox_Data/Managed
-~/.dotnet/tools/ilspycmd -p -o /tmp/wb-decomp -r $M $M/Assembly-CSharp.dll
+M="/c/Program Files (x86)/Steam/steamapps/common/worldbox/worldbox_Data/Managed"
+~/.dotnet/tools/ilspycmd -p -o /tmp/wb-decomp -r "$M" "$M/Assembly-CSharp.dll"
 grep -rn "void startWar" /tmp/wb-decomp
 ```
 Put the decompile outside the repo. Never commit decompiled game code.
@@ -52,7 +52,7 @@ Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/W
 
 ## 4. Stats database (h12, read by Python)
 
-- File: `~/.config/unity3d/mkarpenko/WorldBox/stats.s3db` (SQLite). `DBManager` deletes and replaces it when a world loads (`loadDBFrom`), so always open a **copy**.
+- File: `~/AppData/LocalLow/mkarpenko/WorldBox/stats.s3db` (SQLite; on Linux `~/.config/unity3d/mkarpenko/WorldBox/stats.s3db`). `DBManager` deletes and replaces it when a world loads (`loadDBFrom`), so always open a **copy**.
 - Tables: `<Meta>Yearly<N>` for Meta in `World Kingdom City Clan Culture Family Language Religion Subspecies War Army Alliance` and N in `1 5 10 50 100 500 1000 5000 10000` (rows every N years). Plus `WorldLogMessage` and `KingdomData`.
 - Common columns: `id` (meta id), `timestamp` (game time; convert with the `Date.getYear` formula), then counters. Examples: KingdomYearly has `population adults children boats army sick hungry starving happy kills deaths births joined left moved migrated territory buildings homeless housed food families males females cities renown …`; WarYearly has `population_attackers population_defenders army_attackers army_defenders deaths_attackers deaths_defenders …`.
 - Year formula (from `Date.cs`, exact): `year0 = int(t / 60.0)`, `year = year0 + 1`; `month = int((t - year0 * 60) / 5) + 1` (12 months of 5 game-seconds; 60 game-seconds per year). Port it exactly in h12 and test it.
