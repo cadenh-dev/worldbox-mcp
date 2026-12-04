@@ -42,6 +42,10 @@ def _age_problem(age: Any, fields: tuple[str, ...]) -> str | None:
     invalid = [name for name in fields if name not in age]
     if invalid:
         return f"Missing fields: {', '.join(invalid)}"
+    if "current_id" in fields and not isinstance(age.get("current_id"), str):
+        return "current_id must be a string"
+    if "next_id" in fields and not isinstance(age.get("next_id"), str):
+        return "next_id must be a string"
     seconds = age.get("seconds_to_next")
     if "seconds_to_next" in fields and not isinstance(seconds, (int, float)):
         return "seconds_to_next must be a number"
