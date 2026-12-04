@@ -595,6 +595,22 @@ async def test_one_god_action_per_call_with_decision_log(hub_app):
     assert [record.seq for record in log.query()] == [1, 2]
 
 
+async def test_concurrent_acting_calls_get_distinct_seqs(hub_app):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    container.get("tool_registry").add(
+        ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, None, _noop_handler)
+    )
+    pipeline = container.get("tool_pipeline")
+    await asyncio.gather(
+        pipeline.call(identity, "test_action", {"x": 5}, via="runner"),
+        pipeline.call(identity, "test_action", {"x": 6}, via="runner"),
+    )
+    seqs = [record.seq for record in container.get("decision_log").query()]
+    assert len(seqs) == 2
+    assert len(set(seqs)) == 2
+
+
 async def test_unissued_human_identity_is_rejected_without_dashboard_token(hub_app, monkeypatch):
     container = hub_app.container
     registry = container.get("god_registry")

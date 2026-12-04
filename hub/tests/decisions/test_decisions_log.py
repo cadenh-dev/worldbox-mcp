@@ -120,9 +120,9 @@ async def test_costs_sums_per_god(tmp_path: Path) -> None:
     }
 
 
-def test_next_seq_starts_at_one(tmp_path: Path) -> None:
+def test_next_seq_reserves_distinct_values(tmp_path: Path) -> None:
     log = DecisionLog(FakeEpisode(tmp_path))
-    assert log.next_seq() == 1
+    assert [log.next_seq(), log.next_seq()] == [1, 2]
 
 
 async def test_gaps_are_not_renumbered(tmp_path: Path) -> None:
