@@ -9,11 +9,17 @@ namespace AiGodBridge.Game.Actors;
 internal static class ActorLookup
 {
     /// <summary>
-    /// The actor with this id. A missing actor is <c>BAD_ARGS</c> with the contract message
-    /// <c>"actor &lt;id&gt; not found"</c>, as CONTRACTS.md section 1 asks.
+    /// The living actor with this id. A missing actor, or a dead one the game has not
+    /// disposed yet (<c>SystemManager.get</c> still returns it), is <c>BAD_ARGS</c> with the
+    /// contract message <c>"actor &lt;id&gt; not found"</c>, as CONTRACTS.md sections 1 and 2.3 ask.
     /// </summary>
-    public static global::Actor Require(global::MapBox world, long actorId) =>
-        world.units.get(actorId) ?? throw ArgError.NotFound("actor", actorId);
+    public static global::Actor Require(global::MapBox world, long actorId)
+    {
+        var actor = world.units.get(actorId);
+        if (actor == null || !actor.isAlive())
+            throw ArgError.NotFound("actor", actorId);
+        return actor;
+    }
 
     /// <summary>
     /// Rename the actor the way the unit window's name field does: mark the name as custom,
