@@ -9,6 +9,7 @@ import pytest
 from timectl_support import FULL_GODS, GODS_ONLY, WALL, container_with_clock
 
 from aigod.contracts.config import TimectlConfig
+from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core.config import load_gods
 from aigod.core.testing import FixedClock
 from aigod.gods.registry import GodRegistry
@@ -46,42 +47,60 @@ def test_director_detection(tmp_path):
     assert arbiter2.director_id() is None
 
 
-def test_request_queue(tmp_path):
+async def test_request_queue(tmp_path):
     arbiter, _ = _arbiter(tmp_path)
     first = arbiter.new_request(god_id="ignis", action="pause", speed_id=None, reason=None)
     second = arbiter.new_request(god_id="mira", action="set_speed", speed_id="x5", reason="faster")
-    assert (first.request_id, second.request_id) == ("req-1", "req-2")
+    assert first.request_id != second.request_id
     assert arbiter.pending() == []
-    arbiter.enqueue(first)
-    arbiter.enqueue(second)
-    assert [r.request_id for r in arbiter.pending()] == ["req-1", "req-2"]
+    await arbiter.enqueue(first)
+    await arbiter.enqueue(second)
+    assert arbiter.pending() == [first, second]
     assert first.wall_time == datetime(2026, 12, 4, 12, 0, tzinfo=UTC)
 
 
-def test_auto_apply_rate_limit_with_fixed_clock(tmp_path):
-    arbiter, clock = _arbiter(tmp_path, auto_apply_every_s=30.0)
-    assert arbiter.auto_apply_due() is True
-    assert arbiter.retry_after_s() == 0.0
+def test_request_ids_differ_across_hub_restarts(tmp_path):
+    first, _ = _arbiter(tmp_path)
+    restarted, _ = _arbiter(tmp_path)
 
-    arbiter.mark_auto_applied()
-    assert arbiter.auto_apply_due() is False
-    assert arbiter.retry_after_s() == pytest.approx(30.0)
-
-    clock.advance(29.9)
-    assert arbiter.auto_apply_due() is False
-    assert arbiter.retry_after_s() == pytest.approx(0.1)
-
-    clock.advance(0.2)  # 30.1 s elapsed
-    assert arbiter.auto_apply_due() is True
-    assert arbiter.retry_after_s() == 0.0
-    assert arbiter.auto_apply_every_s == 30.0
+    assert _pause_request(first).request_id != _pause_request(restarted).request_id
 
 
-def test_rate_limit_window_restarts_on_each_apply(tmp_path):
-    arbiter, clock = _arbiter(tmp_path, auto_apply_every_s=10.0)
-    arbiter.mark_auto_applied()
-    clock.advance(10)
-    assert arbiter.auto_apply_due() is True
-    arbiter.mark_auto_applied()
-    clock.advance(5)
-    assert arbiter.auto_apply_due() is False
+def _pause_request(arbiter, god_id="ignis"):
+    return arbiter.new_request(god_id=god_id, action="pause", speed_id=None, reason=None)
+
+
+async def test_request_expires_at_five_minutes(tmp_path):
+    arbiter, clock = _arbiter(tmp_path)
+    request = _pause_request(arbiter)
+    await arbiter.enqueue(request)
+    clock.advance(299)
+    assert arbiter.pending() == [request]
+
+    clock.advance(1)
+    with pytest.raises(HubError) as exc:
+        await arbiter.resolve(request.request_id, approve=True, by="boss")
+    assert exc.value.code == HubErrorCode.NOT_FOUND
+    assert arbiter.pending() == []
+
+
+async def test_full_queue_allows_replacements_and_prunes_before_admission(tmp_path):
+    arbiter, clock = _arbiter(tmp_path)
+    requests = [_pause_request(arbiter, f"god-{i}") for i in range(20)]
+    for request in requests:
+        await arbiter.enqueue(request)
+    clock.advance(1)
+
+    extra = _pause_request(arbiter, "new-god")
+    with pytest.raises(HubError) as exc:
+        await arbiter.enqueue(extra)
+    assert exc.value.code == HubErrorCode.RATE_LIMITED
+    assert arbiter.pending() == requests
+
+    replacement = _pause_request(arbiter, "god-0")
+    await arbiter.enqueue(replacement)
+    assert arbiter.pending() == [*requests[1:], replacement]
+
+    clock.advance(299)
+    await arbiter.enqueue(extra)
+    assert arbiter.pending() == [replacement, extra]

@@ -11,9 +11,7 @@ from __future__ import annotations
 from pydantic import Field, model_validator
 
 from aigod.contracts.common import ContractModel, Role
-from aigod.contracts.errors import HubError, HubErrorCode
-from aigod.timectl.arbiter import TimeAction, apply_time_change
-from aigod.timectl.events import publish_time_changed
+from aigod.timectl.arbiter import TimeAction, TimeArbiter
 from aigod.tools._registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
 
 DIRECT_ROLES = frozenset({Role.director, Role.human})
@@ -57,69 +55,27 @@ class TimeChangeArgs(ContractModel):
         return self
 
 
-def _request_text(god_id: str, action: str, speed_id: str | None, reason: str | None) -> str:
-    text = f"{god_id} requests time change: {action}"
-    if speed_id is not None:
-        text += f" to {speed_id}"
-    if reason is not None:
-        text += f" ({reason})"
-    return text
-
-
-def _applied_text(action: str, speed_id: str | None) -> str:
-    text = f"Time change applied: {action}"
-    if speed_id is not None:
-        text += f" to {speed_id}"
-    return text
-
-
-async def _apply_and_publish(
-    ctx: ToolContext, action: TimeAction, speed_id: str | None, *, request_id: str | None
-) -> dict:
-    """Run the game command and publish the applied `time_changed` event."""
-    result = await apply_time_change(ctx.bridge, action, speed_id)
-    await publish_time_changed(
-        ctx,
-        params={
-            "state": "applied",
-            "action": action,
-            "speed_id": speed_id,
-            "request_id": request_id,
-            "applied_by": ctx.god.god_id,
-        },
-        text=_applied_text(action, speed_id),
-        caused_by=ctx.god.god_id,
-    )
-    return result
-
-
 async def pause(ctx: ToolContext, _args: NoArgs) -> ToolResult:
-    result = await _apply_and_publish(ctx, "pause", None, request_id=None)
+    arbiter: TimeArbiter = ctx.container.get("timectl")
+    result = await arbiter.apply_direct("pause", None, by=ctx.god.god_id)
     return ToolResult({"ok": True, "action": "pause", **result})
 
 
 async def resume(ctx: ToolContext, _args: NoArgs) -> ToolResult:
-    result = await _apply_and_publish(ctx, "resume", None, request_id=None)
+    arbiter: TimeArbiter = ctx.container.get("timectl")
+    result = await arbiter.apply_direct("resume", None, by=ctx.god.god_id)
     return ToolResult({"ok": True, "action": "resume", **result})
 
 
 async def set_speed(ctx: ToolContext, args: SpeedArgs) -> ToolResult:
-    result = await _apply_and_publish(ctx, "set_speed", args.speed_id, request_id=None)
+    arbiter: TimeArbiter = ctx.container.get("timectl")
+    result = await arbiter.apply_direct("set_speed", args.speed_id, by=ctx.god.god_id)
     return ToolResult({"ok": True, "action": "set_speed", **result})
 
 
 async def request_time_change(ctx: ToolContext, args: TimeChangeArgs) -> ToolResult:
-    arbiter = ctx.container.get("timectl")
+    arbiter: TimeArbiter = ctx.container.get("timectl")
     director = arbiter.director_id()
-    if director is None and not arbiter.auto_apply_due():
-        raise HubError(
-            HubErrorCode.RATE_LIMITED,
-            "without a director the hub applies time changes at most once per interval",
-            {
-                "retry_after_s": arbiter.retry_after_s(),
-                "auto_apply_every_s": arbiter.auto_apply_every_s,
-            },
-        )
     request = arbiter.new_request(
         god_id=ctx.god.god_id,
         action=args.action,
@@ -127,20 +83,7 @@ async def request_time_change(ctx: ToolContext, args: TimeChangeArgs) -> ToolRes
         reason=args.reason,
     )
     if director is not None:
-        arbiter.enqueue(request)
-        await publish_time_changed(
-            ctx,
-            params={
-                "state": "requested",
-                "request_id": request.request_id,
-                "action": request.action,
-                "speed_id": request.speed_id,
-                "reason": request.reason,
-                "requested_by": request.god_id,
-            },
-            text=_request_text(request.god_id, request.action, request.speed_id, request.reason),
-            caused_by=request.god_id,
-        )
+        await arbiter.enqueue(request)
         return ToolResult(
             {
                 "ok": True,
@@ -150,10 +93,7 @@ async def request_time_change(ctx: ToolContext, args: TimeChangeArgs) -> ToolRes
                 "action": request.action,
             }
         )
-    result = await _apply_and_publish(
-        ctx, request.action, request.speed_id, request_id=request.request_id
-    )
-    arbiter.mark_auto_applied()
+    result = await arbiter.auto_apply(request)
     return ToolResult(
         {
             "ok": True,

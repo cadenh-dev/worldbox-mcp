@@ -12,18 +12,19 @@ from typing import Any
 from aigod.contracts.config import DEFAULT_IMPORTANCE
 from aigod.contracts.errors import HubError
 from aigod.contracts.events import Attribution, Event, EventSource, HubEventType
-from aigod.contracts.ports import BridgePort
-from aigod.tools._registry import ToolContext
+from aigod.contracts.ports import BridgePort, Clock
+from aigod.core.container import ServiceContainer
 
 
 async def publish_time_changed(
-    ctx: ToolContext, *, params: dict[str, Any], text: str, caused_by: str
+    container: ServiceContainer, *, params: dict[str, Any], text: str, caused_by: str
 ) -> None:
     """Publish one `time_changed` event when an `event_bus` port exists."""
-    if not ctx.container.contains("event_bus"):
+    if not container.contains("event_bus"):
         return
-    bus = ctx.container.get("event_bus")
-    year, game_time = await world_time(ctx.bridge)
+    bus = container.get("event_bus")
+    clock: Clock = container.get("clock")
+    year, game_time = await world_time(container.get("bridge_port"))
     await bus.publish(
         Event(
             seq=1,  # The bus assigns the episode-wide sequence.
@@ -31,8 +32,8 @@ async def publish_time_changed(
             source=EventSource.hub,
             year=year,
             game_time=game_time,
-            wall_time=ctx.clock.now_wall(),
-            rec_time=ctx.clock.rec_time(),
+            wall_time=clock.now_wall(),
+            rec_time=clock.rec_time(),
             text=text,
             params=params,
             caused_by=caused_by,
