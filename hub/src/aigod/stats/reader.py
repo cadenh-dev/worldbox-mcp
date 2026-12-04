@@ -1,0 +1,285 @@
+"""Queries over a snapshot of `stats.s3db` (GAME_API.md section 4, DECISIONS D-05).
+
+The database has one `<Meta>Yearly<N>` table per meta type (Kingdom, World,
+War, ...) and interval N (1, 5, 10, ... years per row), plus `WorldLogMessage`.
+All access goes through a validated copy from `SnapshotCopier`, so a world
+load never pulls the file from under a query.
+"""
+
+from __future__ import annotations
+
+import re
+import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+from aigod.contracts.errors import HubError, HubErrorCode
+from aigod.stats.snapshot import SnapshotCopier
+from aigod.stats.years import game_year, year_end_time, year_start_time
+
+AUTO_INTERVAL = "auto"
+AUTO_MAX_POINTS = 200
+LOG_TABLE = "WorldLogMessage"
+MAX_ROWS = 500
+
+_YEARLY_RE = re.compile(r"^(?P<meta>[A-Za-z]+)Yearly(?P<interval>[0-9]+)$")
+
+
+class StatsReader:
+    """Read-only view of the game's stats database through a temp copy.
+
+    Building the reader does no I/O; every query copies (or reuses) the
+    database first, so a missing file fails on use, never at startup.
+    """
+
+    def __init__(
+        self,
+        db_path: str | Path,
+        *,
+        copier: SnapshotCopier | None = None,
+    ) -> None:
+        self._db_path = Path(db_path)
+        self._copier = copier if copier is not None else SnapshotCopier()
+
+    def tables(self) -> list[str]:
+        """Names of all tables in the stats database."""
+        with self._connect() as connection:
+            return sorted(self._table_names(connection))
+
+    def series(
+        self,
+        meta: str,
+        id: int,
+        field: str,
+        interval: int | str = AUTO_INTERVAL,
+        from_year: int | None = None,
+        to_year: int | None = None,
+    ) -> list[tuple[int, int | float]]:
+        """Yearly `(year, value)` rows of one meta object's counter.
+
+        `interval` picks the `<Meta>Yearly<N>` table; `"auto"` uses the
+        smallest interval whose row count for the span is at most 200.
+        The year span is inclusive on both ends.
+        """
+        if not _is_int(id):
+            raise HubError(HubErrorCode.BAD_ARGS, "id must be an integer")
+        start_ts, end_ts = _year_span(from_year, to_year)
+        with self._connect() as connection:
+            meta_name, intervals = self._resolve_meta(connection, meta)
+            chosen = self._choose_interval(
+                connection, meta_name, intervals, interval, id, start_ts, end_ts
+            )
+            table = _table_name(meta_name, chosen)
+            columns = self._columns(connection, table)
+            _require_field(table, columns, field)
+            sql = f'SELECT timestamp, "{_quote(field)}" FROM "{_quote(table)}" WHERE id = ?'
+            params: list[int] = [id]
+            if start_ts is not None:
+                sql += " AND timestamp >= ?"
+                params.append(start_ts)
+            if end_ts is not None:
+                sql += " AND timestamp < ?"
+                params.append(end_ts)
+            sql += " ORDER BY timestamp"
+            rows = connection.execute(sql, params).fetchall()
+        return [(game_year(timestamp), value) for timestamp, value in rows]
+
+    def latest(self, meta: str, id: int) -> dict[str, Any]:
+        """Full latest yearly row of one meta object, plus its `year`.
+
+        Uses the finest interval table. Returns an empty dict when the
+        object has no rows.
+        """
+        if not _is_int(id):
+            raise HubError(HubErrorCode.BAD_ARGS, "id must be an integer")
+        with self._connect() as connection:
+            meta_name, intervals = self._resolve_meta(connection, meta)
+            table = _table_name(meta_name, intervals[0])
+            columns = self._columns(connection, table)
+            row = connection.execute(
+                f'SELECT * FROM "{_quote(table)}" WHERE id = ? ORDER BY timestamp DESC LIMIT 1',
+                (id,),
+            ).fetchone()
+        if row is None:
+            return {}
+        result = dict(zip(columns, row, strict=True))
+        result["year"] = game_year(row[columns.index("timestamp")])
+        return result
+
+    def top(self, meta: str, field: str, n: int = 10) -> list[dict[str, Any]]:
+        """The `n` meta objects with the highest latest `field` value."""
+        if not _is_int(n) or not 1 <= n <= MAX_ROWS:
+            raise HubError(HubErrorCode.BAD_ARGS, f"n must be 1..{MAX_ROWS}")
+        with self._connect() as connection:
+            meta_name, intervals = self._resolve_meta(connection, meta)
+            table = _table_name(meta_name, intervals[0])
+            columns = self._columns(connection, table)
+            _require_field(table, columns, field)
+            quoted_table = _quote(table)
+            quoted_field = _quote(field)
+            rows = connection.execute(
+                f'SELECT t.id, t.timestamp, t."{quoted_field}" AS value '
+                f'FROM "{quoted_table}" t JOIN ('
+                f'SELECT id, MAX(timestamp) AS ts FROM "{quoted_table}" GROUP BY id'
+                ") m ON m.id = t.id AND m.ts = t.timestamp "
+                "ORDER BY value DESC, t.id ASC LIMIT ?",
+                (n,),
+            ).fetchall()
+        return [
+            {"id": row_id, "year": game_year(timestamp), field: value}
+            for row_id, timestamp, value in rows
+        ]
+
+    def log_messages(self, after_timestamp: int, limit: int = 50) -> list[dict[str, Any]]:
+        """`WorldLogMessage` rows with `timestamp > after_timestamp`, oldest first.
+
+        `x` and `y` are None for messages without a place. The result is
+        capped by `limit` (1..500); callers paginate on the last timestamp.
+        """
+        if not _is_int(after_timestamp):
+            raise HubError(HubErrorCode.BAD_ARGS, "after_timestamp must be an integer")
+        if not _is_int(limit) or not 1 <= limit <= MAX_ROWS:
+            raise HubError(HubErrorCode.BAD_ARGS, f"limit must be 1..{MAX_ROWS}")
+        with self._connect() as connection:
+            if LOG_TABLE not in self._table_names(connection):
+                raise HubError(
+                    HubErrorCode.INTERNAL,
+                    f"table {LOG_TABLE} missing from stats database",
+                )
+            columns = self._columns(connection, LOG_TABLE)
+            rows = connection.execute(
+                f'SELECT * FROM "{_quote(LOG_TABLE)}" WHERE timestamp > ? '
+                "ORDER BY timestamp, rowid LIMIT ?",
+                (after_timestamp, limit),
+            ).fetchall()
+        results: list[dict[str, Any]] = []
+        for row in rows:
+            record = dict(zip(columns, row, strict=True))
+            record["year"] = game_year(record["timestamp"])
+            results.append(record)
+        return results
+
+    @contextmanager
+    def _connect(self) -> Iterator[sqlite3.Connection]:
+        """Open a read-only connection to a fresh-enough snapshot copy."""
+        snapshot = self._copier.snapshot_copy(self._db_path)
+        connection = sqlite3.connect(f"file:{snapshot.as_posix()}?mode=ro", uri=True)
+        try:
+            yield connection
+        finally:
+            connection.close()
+
+    def _resolve_meta(self, connection: sqlite3.Connection, meta: str) -> tuple[str, list[int]]:
+        """Return the table meta name and its intervals, sorted ascending."""
+        if not isinstance(meta, str) or not meta:
+            raise HubError(HubErrorCode.BAD_ARGS, "meta must be a non-empty string")
+        yearly: dict[str, list[int]] = {}
+        lowered: dict[str, str] = {}
+        for table in self._table_names(connection):
+            match = _YEARLY_RE.match(table)
+            if match is None:
+                continue
+            table_meta = match.group("meta")
+            yearly.setdefault(table_meta, []).append(int(match.group("interval")))
+            lowered[table_meta.lower()] = table_meta
+        if meta in yearly:
+            name = meta
+        elif meta.lower() in lowered:
+            name = lowered[meta.lower()]
+        else:
+            raise HubError(HubErrorCode.BAD_ARGS, f"unknown meta {meta}")
+        return name, sorted(yearly[name])
+
+    def _choose_interval(
+        self,
+        connection: sqlite3.Connection,
+        meta: str,
+        intervals: list[int],
+        interval: int | str,
+        id: int,
+        start_ts: int | None,
+        end_ts: int | None,
+    ) -> int:
+        """Pick the interval table for `series`."""
+        if interval == AUTO_INTERVAL:
+            for candidate in intervals:
+                count = self._count_rows(
+                    connection, _table_name(meta, candidate), id, start_ts, end_ts
+                )
+                if count <= AUTO_MAX_POINTS:
+                    return candidate
+            return intervals[-1]
+        if not _is_int(interval):
+            raise HubError(HubErrorCode.BAD_ARGS, 'interval must be an integer or "auto"')
+        if interval not in intervals:
+            available = ", ".join(str(value) for value in intervals)
+            raise HubError(
+                HubErrorCode.BAD_ARGS,
+                f"unknown interval {interval} for meta {meta} (available: {available})",
+            )
+        return interval
+
+    @staticmethod
+    def _count_rows(
+        connection: sqlite3.Connection,
+        table: str,
+        id: int,
+        start_ts: int | None,
+        end_ts: int | None,
+    ) -> int:
+        sql = f'SELECT COUNT(*) FROM "{_quote(table)}" WHERE id = ?'
+        params: list[int] = [id]
+        if start_ts is not None:
+            sql += " AND timestamp >= ?"
+            params.append(start_ts)
+        if end_ts is not None:
+            sql += " AND timestamp < ?"
+            params.append(end_ts)
+        return int(connection.execute(sql, params).fetchone()[0])
+
+    @staticmethod
+    def _table_names(connection: sqlite3.Connection) -> list[str]:
+        rows = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+        return [row[0] for row in rows]
+
+    @staticmethod
+    def _columns(connection: sqlite3.Connection, table: str) -> list[str]:
+        info = connection.execute(f'PRAGMA table_info("{_quote(table)}")')
+        return [row[1] for row in info]
+
+
+def _table_name(meta: str, interval: int) -> str:
+    return f"{meta}Yearly{interval}"
+
+
+def _quote(identifier: str) -> str:
+    """Escape a validated SQL identifier for double quotes."""
+    return identifier.replace('"', '""')
+
+
+def _require_field(table: str, columns: list[str], field: str) -> None:
+    if field not in columns:
+        raise HubError(HubErrorCode.BAD_ARGS, f"unknown field {field} in {table}")
+
+
+def _is_int(value: object) -> bool:
+    """True for real integers (bool is not an integer argument)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _year_span(from_year: int | None, to_year: int | None) -> tuple[int | None, int | None]:
+    """Convert a 1-based year range into `[start_ts, end_ts)` game seconds."""
+    for name, year in (("from_year", from_year), ("to_year", to_year)):
+        if year is not None and not _is_int(year):
+            raise HubError(HubErrorCode.BAD_ARGS, f"{name} must be an integer")
+    if from_year is not None and from_year < 1:
+        raise HubError(HubErrorCode.BAD_ARGS, "from_year must be >= 1")
+    if to_year is not None and to_year < 1:
+        raise HubError(HubErrorCode.BAD_ARGS, "to_year must be >= 1")
+    if from_year is not None and to_year is not None and from_year > to_year:
+        raise HubError(HubErrorCode.BAD_ARGS, "from_year must be <= to_year")
+    start_ts = year_start_time(from_year) if from_year is not None else None
+    end_ts = year_end_time(to_year) if to_year is not None else None
+    return start_ts, end_ts
