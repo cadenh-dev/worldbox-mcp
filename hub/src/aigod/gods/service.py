@@ -25,7 +25,8 @@ PRIORITY = 20
 INITIAL_BACKOFF_S = 1.0
 MAX_BACKOFF_S = 30.0
 
-WORLD_LOADED_ASSET_ID = "aigod_world_loaded"
+# h08 turns the bridge's raw `aigod_world_loaded` into this one hub event type.
+WORLD_LOADED_EVENT_TYPE = "world_loaded"
 
 
 def provide(container: ServiceContainer, config: HubConfig) -> None:
@@ -86,9 +87,7 @@ async def _watch_world_loads(bus: EventBus, wake: asyncio.Event) -> None:
 
 
 def _is_world_loaded(event: Event) -> bool:
-    return event.type == WORLD_LOADED_ASSET_ID or (
-        event.params.get("asset_id") == WORLD_LOADED_ASSET_ID
-    )
+    return event.type == WORLD_LOADED_EVENT_TYPE
 
 
 async def _resolve_when_woken(

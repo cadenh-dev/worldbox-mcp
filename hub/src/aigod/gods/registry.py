@@ -168,7 +168,13 @@ class GodRegistry:
         - Equal populations keep the order `list_kingdoms` returned.
         """
         result = await bridge.call("list_kingdoms", {})
-        sizes = kingdom_sizes(result)
+        self.assign_patrons(kingdom_sizes(result))
+
+    def assign_patrons(self, sizes: list[tuple[int, int]]) -> None:
+        """Assign patrons from `(kingdom id, population)` pairs, as `resolve_patrons` does.
+
+        An empty list clears every `auto` patron (and warns for each god).
+        """
         known = {kingdom_id for kingdom_id, _population in sizes}
         claimed: set[int] = set()
         owners: dict[int, str] = {}

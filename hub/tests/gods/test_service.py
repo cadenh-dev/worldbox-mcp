@@ -389,7 +389,7 @@ async def test_backoff_resets_after_a_success(
     try:
         await until(lambda: registry.get("ignis").patron_kingdom_id == 1)
         bridge.failures = [down]
-        await bus.publish(make_event("aigod_world_loaded"))
+        await bus.publish(make_event("world_loaded"))
         await until(lambda: bridge.calls == 5)
         await until(lambda: len(delays) == 3)
     finally:
@@ -418,19 +418,19 @@ async def test_task_reruns_after_world_loaded_events(
         assert bridge.calls == 1
 
         bridge.items = [{"id": 6, "units_count": 1}, {"id": 8, "units_count": 40}]
-        await bus.publish(make_event("aigod_world_loaded"))
+        await bus.publish(make_event("world_loaded"))
         await until(lambda: registry.get("ignis").patron_kingdom_id == 8)
         assert bridge.calls == 2
 
         bridge.items = [{"id": 9, "units_count": 3}]
-        await bus.publish(make_event("aigod_world_loaded"))
+        await bus.publish(make_event("world_loaded"))
         await until(lambda: registry.get("ignis").patron_kingdom_id == 9)
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
 
 
-async def test_world_loaded_asset_id_in_params_also_counts(
+async def test_only_the_world_loaded_event_type_counts(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     container, registry = make_container(tmp_path, monkeypatch)
@@ -441,11 +441,17 @@ async def test_world_loaded_asset_id_in_params_also_counts(
     task = run_task(container)
     try:
         await until(lambda: registry.get("ignis").patron_kingdom_id == 1)
-        bridge.items = [{"id": 4, "units_count": 10}]
-        event = make_event("world_loaded")
-        event.params["asset_id"] = "aigod_world_loaded"
-        await bus.publish(event)
-        await until(lambda: registry.get("ignis").patron_kingdom_id == 4)
+        # The raw bridge id is not a hub event type, in `type` or in `params`.
+        raw = make_event("aigod_world_loaded")
+        raw.params["asset_id"] = "aigod_world_loaded"
+        tagged = make_event("city_new")
+        tagged.params["asset_id"] = "aigod_world_loaded"
+        await bus.publish(raw)
+        await bus.publish(tagged)
+        await asyncio.sleep(0.05)
+        assert bridge.calls == 1
+        await bus.publish(make_event("world_loaded"))
+        await until(lambda: bridge.calls == 2)
     finally:
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
