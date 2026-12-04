@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "TTS settings stored on a character sheet.",
+  "description": "TTS settings stored on a character sheet.\n\n`speed` is 0.5 to 2.0. `pitch` is -12 to 12 semitones.",
   "properties": {
     "engine": {
       "minLength": 1,
@@ -9,12 +9,15 @@
     },
     "pitch": {
       "default": 0.0,
+      "maximum": 12,
+      "minimum": -12,
       "title": "Pitch",
       "type": "number"
     },
     "speed": {
       "default": 1.0,
-      "exclusiveMinimum": 0,
+      "maximum": 2.0,
+      "minimum": 0.5,
       "title": "Speed",
       "type": "number"
     },

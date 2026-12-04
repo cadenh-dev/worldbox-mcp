@@ -14,7 +14,8 @@
     <EnableDefaultItems>false</EnableDefaultItems>
     <DeployToWorldBox Condition="'$(DeployToWorldBox)' == ''">false</DeployToWorldBox>
     <!-- WorldBox install root. Override with: dotnet build -p:WorldBoxDir=/path/to/worldbox -->
-    <WorldBoxDir Condition="'$(WorldBoxDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\worldbox</WorldBoxDir>
+    <WorldBoxDir Condition="'$(WorldBoxDir)' == '' And '$(OS)' == 'Windows_NT'">C:\Program Files (x86)\Steam\steamapps\common\worldbox</WorldBoxDir>
+    <WorldBoxDir Condition="'$(WorldBoxDir)' == ''">$(HOME)/.local/share/Steam/steamapps/common/worldbox</WorldBoxDir>
     <ManagedDir>$(WorldBoxDir)/worldbox_Data/Managed</ManagedDir>
     <BepInExCore>$(WorldBoxDir)/BepInEx/core</BepInExCore>
   </PropertyGroup>

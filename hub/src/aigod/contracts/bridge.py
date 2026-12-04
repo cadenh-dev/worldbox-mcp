@@ -29,7 +29,7 @@ class WorldTimeResult(ContractModel):
     game_time: float
     age_id: str = Field(min_length=1)
     paused: bool
-    speed_id: str | None = None
+    speed_id: str | None = Field(default=None, min_length=1)
 
 
 class RawEvent(ContractModel):
