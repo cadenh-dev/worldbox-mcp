@@ -112,31 +112,43 @@ class SpyBridge:
 class SpyTtsEngine:
     """Configurable `TtsEngine` double for warmup, voice, and synthesis checks."""
 
-    engine_name = "null"
-
     def __init__(
         self,
         output_dir: Path,
         *,
+        engine_name: str = "null",
+        installed_voices: list[str] | None = None,
         fail_warmup: bool = False,
+        warmup_error: Exception | None = None,
         accept_speed_pitch: bool = True,
         duration_s: float = 1.0,
     ) -> None:
         self._output_dir = output_dir
+        self.engine_name = engine_name
+        self._installed_voices = (
+            list(installed_voices)
+            if installed_voices is not None
+            else ["null_default", "null_deep"]
+        )
         self._fail_warmup = fail_warmup
+        self._warmup_error = warmup_error
         self._duration_s = duration_s
         self.warmup_calls = 0
+        self.voices_calls = 0
         self.synth_calls: list[tuple[str, str, float | None, float | None]] = []
         if not accept_speed_pitch:
             self.synthesize = self._synthesize_basic  # type: ignore[method-assign]
 
     async def warmup(self) -> None:
         self.warmup_calls += 1
+        if self._warmup_error is not None:
+            raise self._warmup_error
         if self._fail_warmup:
             raise HubError(HubErrorCode.INTERNAL, "simulated warmup failure")
 
     async def voices(self) -> list[str]:
-        return ["null_default", "null_deep"]
+        self.voices_calls += 1
+        return list(self._installed_voices)
 
     async def synthesize(
         self,

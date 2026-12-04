@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -230,4 +231,96 @@ async def test_speak_raises_internal_when_queue_missing(tmp_path: Path) -> None:
     )
     with pytest.raises(HubError) as exc:
         await speak(ctx, SpeechRequest(text="Hello"))
+    assert exc.value.code == HubErrorCode.INTERNAL
+
+
+async def test_hub_warmup_failure_logs_once_and_rejects_speak_calls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    cfg_dir = tmp_path / "cfg"
+    cfg_dir.mkdir()
+    (cfg_dir / "gods.toml").write_text(
+        '[[god]]\nid = "ignis"\nrole = "god"\ntoken_env = "SP_W_GOD"\npersona = "fire"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SP_W_GOD", "t-w-god")
+    monkeypatch.setenv(TEST_DASHBOARD_TOKEN_ENV, "t-w-human")
+
+    failing_engine = SpyTtsEngine(
+        tmp_path / "tts_fail",
+        engine_name="piper",
+        warmup_error=HubError(HubErrorCode.INTERNAL, "missing\nmodel\tweights"),
+    )
+    monkeypatch.setattr(
+        "aigod.studio.speech.service.create_tts_engine",
+        lambda *_args, **_kwargs: failing_engine,
+    )
+
+    caplog.set_level(logging.ERROR)
+    app = build_app(
+        make_speech_hub_config(tmp_path, tts_engine="piper"),
+        episode_slug="warmup-fail",
+        config_dir=cfg_dir,
+    )
+    god_reg: GodRegistry = app.container.get("god_registry")
+    pipeline: ToolPipeline = app.container.get("tool_pipeline")
+    queue = app.container.get("speech_queue")
+
+    async with app.http.router.lifespan_context(app.http):
+        for _ in range(10):
+            await asyncio.sleep(0)
+            if failing_engine.warmup_calls >= 1:
+                break
+        assert failing_engine.warmup_calls == 1
+        assert queue.warmed_up is False
+        assert queue.pending == 0
+
+        with pytest.raises(HubError) as exc:
+            await pipeline.call(god_reg.get("ignis"), "speak", {"text": "Hello?"}, via="mcp")
+        assert exc.value.code == HubErrorCode.INTERNAL
+        assert exc.value.message == "TTS unavailable: missing model weights"
+        assert queue.pending == 0
+
+    tts_errors = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.ERROR and "TTS warmup failed" in record.getMessage()
+    ]
+    assert len(tts_errors) == 1
+    assert not any("background task crashed" in r.getMessage() for r in caplog.records)
+
+
+async def test_speech_service_registers_aclose_shutdown_hook(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aigod.contracts.studio import SpeechRequest
+
+    cfg_dir = tmp_path / "cfg"
+    cfg_dir.mkdir()
+    (cfg_dir / "gods.toml").write_text(
+        '[[god]]\nid = "ignis"\nrole = "god"\ntoken_env = "SP_C_GOD"\npersona = "fire"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("SP_C_GOD", "t-c-god")
+    monkeypatch.setenv(TEST_DASHBOARD_TOKEN_ENV, "t-c-human")
+
+    app = build_app(
+        make_speech_hub_config(tmp_path, tts_engine="null"),
+        episode_slug="shutdown-hook",
+        config_dir=cfg_dir,
+    )
+    queue = app.container.get("speech_queue")
+    assert queue.aclose in app.container.shutdown_hooks
+
+    async with app.http.router.lifespan_context(app.http):
+        for _ in range(10):
+            await asyncio.sleep(0)
+            if queue.warmed_up:
+                break
+        assert queue.warmed_up is True
+
+    with pytest.raises(HubError) as exc:
+        await queue.enqueue("ignis", SpeechRequest(text="After shutdown."))
     assert exc.value.code == HubErrorCode.INTERNAL
