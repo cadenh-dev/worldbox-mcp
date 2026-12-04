@@ -83,6 +83,13 @@ public class CameraMotionTests
     public void MapBoundsIncludeBothTileEdges(float coordinate, bool expected) =>
         Assert.Equal(expected, CameraFraming.IsOnMap(coordinate, 96));
 
+    [Theory]
+    [InlineData(42L, true)]
+    [InlineData(43L, false)]
+    [InlineData(null, false)]
+    public void FollowRequiresTheOriginalLivingActorId(long? livingActorId, bool expected) =>
+        Assert.Equal(expected, CameraFraming.IsFollowTarget(42L, livingActorId));
+
     [Fact]
     public void FollowResponseComposesAcrossFrames()
     {

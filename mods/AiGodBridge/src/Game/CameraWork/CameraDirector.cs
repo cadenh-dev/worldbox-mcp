@@ -15,13 +15,13 @@ internal sealed class CameraDirector : MonoBehaviour
     private Tween? _tween;
     private double _moveStarted;
     private global::Actor? _actor;
+    private long _actorId;
     private float? _followZoom;
     private Shake? _shake;
     private double _shakeStarted;
     private uint _shakeSeed;
     private Transform? _shakenTransform;
-    private Vector3 _unshakenPosition;
-    private Vector3 _shakenPosition;
+    private Vector3 _appliedShakeOffset;
 
     private static double Now => Time.realtimeSinceStartupAsDouble;
 
@@ -57,8 +57,8 @@ internal sealed class CameraDirector : MonoBehaviour
         var world = _world!;
         var cameraTransform = world.move_camera.transform;
         var position = cameraTransform.position;
-        if (cameraTransform == _shakenTransform && position.Equals(_shakenPosition))
-            position = _unshakenPosition;
+        if (cameraTransform == _shakenTransform)
+            position -= _appliedShakeOffset;
         return new CameraPose(position.x, position.y, world.camera.orthographicSize);
     }
 
@@ -66,10 +66,14 @@ internal sealed class CameraDirector : MonoBehaviour
     {
         get
         {
-            var actor = _actor ?? global::MoveCamera.getFocusUnit();
-            return actor != null && actor.isAlive() ? actor.getID() : null;
+            if (_actor != null)
+                return CameraFraming.IsFollowTarget(_actorId, LivingActorId(_actor)) ? _actorId : null;
+            return LivingActorId(global::MoveCamera.getFocusUnit());
         }
     }
+
+    private static long? LivingActorId(global::Actor? actor) =>
+        actor != null && actor.isAlive() ? actor.getID() : null;
 
     public bool Moving => _tween != null;
 
@@ -96,6 +100,7 @@ internal sealed class CameraDirector : MonoBehaviour
         YieldMotion();
         TakeControl();
         _actor = actor;
+        _actorId = actor.getID();
         _followZoom = zoom;
 
         if (cleanPlate)
@@ -125,8 +130,9 @@ internal sealed class CameraDirector : MonoBehaviour
 
     internal void RemoveShake()
     {
-        if (_shakenTransform != null && _shakenTransform.position.Equals(_shakenPosition))
-            _shakenTransform.position = _unshakenPosition;
+        // Keep any movement that has happened since the shake was applied.
+        if (_shakenTransform != null)
+            _shakenTransform.position -= _appliedShakeOffset;
         _shakenTransform = null;
     }
 
@@ -163,8 +169,9 @@ internal sealed class CameraDirector : MonoBehaviour
         if (world == null || world.move_camera == null || world.camera == null)
             return;
 
+        // The drag flag can stay set while controls are locked and still cancel camera motion.
         if (global::MoveCamera.camera_drag_run || global::InputHelpers.touchCount > 0
-            || global::MoveCamera.hasFocusUnit())
+            || global::MoveCamera.hasFocusUnit() || global::ControllableUnit.isControllingUnit())
             YieldMotion();
 
         var now = Now;
@@ -177,7 +184,7 @@ internal sealed class CameraDirector : MonoBehaviour
         }
         else if (_actor != null)
         {
-            if (!_actor.isAlive())
+            if (!CameraFraming.IsFollowTarget(_actorId, LivingActorId(_actor)))
             {
                 YieldMotion();
             }
@@ -220,9 +227,10 @@ internal sealed class CameraDirector : MonoBehaviour
 
         var offset = _shake.At(elapsed);
         var scale = zoom * 0.05f;
-        _unshakenPosition = cameraTransform.position;
-        _shakenPosition = _unshakenPosition + new Vector3(offset.X * scale, offset.Y * scale, 0f);
-        cameraTransform.position = _shakenPosition;
+        var position = cameraTransform.position;
+        var shakenPosition = position + new Vector3(offset.X * scale, offset.Y * scale, 0f);
+        cameraTransform.position = shakenPosition;
+        _appliedShakeOffset = shakenPosition - position;
         _shakenTransform = cameraTransform;
     }
 }

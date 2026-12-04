@@ -231,15 +231,21 @@ async def run(bridge, ask) -> list[tuple[str, bool, str]]:
             ok = stopped == {"stopped": True} and state["follow_actor_id"] is None
             results.append(("stop", ok and not state["moving"], "" if ok else f"camera={state}"))
 
-        # Shake, and check the view settles back exactly.
+        # Read the underlying pose during the shake and verify the view settles back.
         await bridge.call("aigod_camera_stop", {})
         before = await bridge.call("aigod_camera_get", {})
         shake = await bridge.call(
             "aigod_camera_shake", {"strength": 0.8, "duration_s": SHAKE_SECONDS}
         )
-        await _sleep(SHAKE_SECONDS + MARGIN_SECONDS)
+        await _sleep(SHAKE_SECONDS / 2)
+        during = await bridge.call("aigod_camera_get", {})
+        await _sleep(SHAKE_SECONDS / 2 + MARGIN_SECONDS)
         settled = await bridge.call("aigod_camera_get", {})
-        ok = shake == {"started": True} and _same_pose(before, settled)
+        ok = (
+            shake == {"started": True}
+            and _same_pose(before, during)
+            and _same_pose(before, settled)
+        )
         results.append(
             (
                 "shake",
@@ -248,7 +254,7 @@ async def run(bridge, ask) -> list[tuple[str, bool, str]]:
                     "Did the view shake for about 2 seconds, fading out, and then stay exactly "
                     "where it was?"
                 ),
-                "" if ok else f"shake={shake}, before={before}, settled={settled}",
+                "" if ok else f"shake={shake}, before={before}, during={during}, settled={settled}",
             )
         )
 
