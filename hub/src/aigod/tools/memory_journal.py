@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 from pathlib import Path
 from typing import Any, cast
 
@@ -138,64 +139,42 @@ def _get_store(ctx: ToolContext) -> JournalStore:
 
 
 async def _latest_known_year(ctx: ToolContext) -> int:
-    """Return the latest known event year without calling the bridge."""
-    if ctx.container.contains("event_bus"):
-        bus = ctx.container.get("event_bus")
-        year = _year_from_bus(bus)
-        if year is not None:
-            return year
+    """Return the latest known event year from `events.jsonl` without calling the bridge."""
     events_path = ctx.episode.path / "events.jsonl"
     return await asyncio.to_thread(_year_from_events_jsonl, events_path)
 
 
-def _year_from_bus(bus: Any) -> int | None:
-    latest_year = getattr(bus, "latest_year", None)
-    if _is_int(latest_year):
-        return latest_year
-
-    for attr in ("latest_event", "last_event"):
-        event = getattr(bus, attr, None)
-        event_year = getattr(event, "year", None)
-        if _is_int(event_year):
-            return event_year
-
-    latest_fn = getattr(bus, "latest", None)
-    if callable(latest_fn):
-        event = latest_fn()
-        event_year = getattr(event, "year", None)
-        if _is_int(event_year):
-            return event_year
-
-    events = getattr(bus, "events", None)
-    if isinstance(events, (list, tuple)) and events:
-        for event in reversed(events):
-            event_year = getattr(event, "year", None)
-            if _is_int(event_year) and event_year != 0:
-                return event_year
-        return 0
-
-    return None
-
-
-def _year_from_events_jsonl(path: Path) -> int:
+def _year_from_events_jsonl(path: Path, chunk_size: int = 8192) -> int:
     if not path.is_file():
         return 0
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
-    for raw_line in reversed(lines):
-        text = raw_line.strip()
-        if not text:
-            continue
-        try:
-            event = Event.model_validate_json(text)
-        except (ValueError, ValidationError):
-            continue
-        if event.year != 0:
-            return event.year
+    with path.open("rb") as handle:
+        offset = handle.seek(0, os.SEEK_END)
+        if offset == 0:
+            return 0
+        remainder = b""
+        while offset > 0:
+            read_start = max(0, offset - chunk_size)
+            handle.seek(read_start)
+            chunk = handle.read(offset - read_start) + remainder
+            offset = read_start
+            lines = chunk.split(b"\n")
+            if offset > 0:
+                remainder = lines[0]
+                candidates = lines[1:]
+            else:
+                remainder = b""
+                candidates = lines
+            for raw_bytes in reversed(candidates):
+                text = raw_bytes.decode("utf-8", errors="replace").rstrip("\r").strip()
+                if not text:
+                    continue
+                try:
+                    event = Event.model_validate_json(text)
+                except (ValueError, ValidationError):
+                    continue
+                if event.year != 0:
+                    return event.year
     return 0
-
-
-def _is_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 def register(registry: ToolRegistry) -> None:

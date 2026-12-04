@@ -222,9 +222,9 @@ class JournalStore:
         if not path.is_file():
             return []
         entries: list[JournalEntry] = []
-        raw_lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        raw_lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
         for line_no, raw_line in enumerate(raw_lines, start=1):
-            text = raw_line.strip()
+            text = raw_line.rstrip("\r").strip()
             if text == "":
                 continue
             try:

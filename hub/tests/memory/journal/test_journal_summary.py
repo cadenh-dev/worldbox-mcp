@@ -282,3 +282,72 @@ async def test_memory_context_content_and_trimming_order(tmp_path: Path) -> None
     assert "Line one 1 " not in journal_part
     assert "Line one 2 Line two" in journal_lines[0]
     assert "Line one 11 Line two" in journal_lines[-1]
+
+
+async def test_god_spoke_with_unicode_line_separators_appears_in_summary(tmp_path: Path) -> None:
+    episodes_dir = tmp_path / "episodes"
+    store = JournalStore(tmp_path / "data")
+    ep = make_episode(episodes_dir, "sep", datetime(2026, 12, 3, 10, 0, 0, tzinfo=UTC))
+
+    events_lines = [
+        make_event(
+            1,
+            "god_spoke",
+            "ignis spoke",
+            year=10,
+            importance=35,
+            caused_by="ignis",
+            params={"text": "First\u2028fire\u2029and"},
+        ).model_dump_json(),
+        make_event(
+            2,
+            "god_spoke",
+            "ignis spoke",
+            year=11,
+            importance=35,
+            caused_by="ignis",
+            params={"text": "Final\u0085embers"},
+        ).model_dump_json(),
+    ]
+    (ep.path / "events.jsonl").write_bytes(("\r\n".join(events_lines) + "\r\n").encode("utf-8"))
+
+    facts = build_episode_facts(ep.path, "ignis", store)
+    assert facts.first_spoke == "First\u2028fire\u2029and"
+    assert facts.last_spoke == "Final\u0085embers"
+
+    body = await summarize_episode(ep.path, "ignis", store)
+    assert '- Said: "First fire and" ... "Final embers"' in body
+    assert '- Said: "First fire and" ... "Final embers"' in store.summary_text("ignis")
+
+
+async def test_custom_summarizer_escapes_leading_hash_lines(tmp_path: Path) -> None:
+    episodes_dir = tmp_path / "episodes"
+    store = JournalStore(tmp_path / "data")
+    base = datetime(2026, 12, 1, 0, 0, 0, tzinfo=UTC)
+    ep1 = make_episode(episodes_dir, "ep1", base)
+    ep2 = make_episode(episodes_dir, "ep2", base + timedelta(days=1))
+
+    class HeadingSummarizer:
+        async def summarize(self, god_id: str, facts: EpisodeFacts) -> str:
+            del god_id
+            return (
+                f"- Summary for {facts.episode_id}\n"
+                "## Long ago\n"
+                "- Fake old bullet\n"
+                "  ## Episode 20261201-000000-fake (2026-12-01)"
+            )
+
+    body = await summarize_episode(ep1.path, "ignis", store, summarizer=HeadingSummarizer())
+    assert "\\## Long ago" in body
+    assert "  \\## Episode 20261201-000000-fake (2026-12-01)" in body
+
+    await summarize_episode(ep2.path, "ignis", store, summarizer=HeadingSummarizer())
+    # Re-summarizing ep1 must still see both real sections and zero Long ago sections.
+    await summarize_episode(ep1.path, "ignis", store, summarizer=HeadingSummarizer())
+
+    text = store.summary_text("ignis")
+    lines = text.splitlines()
+    assert "## Long ago" not in lines
+    assert lines.count(f"## Episode {ep1.record.episode_id} (2026-12-01)") == 1
+    assert lines.count(f"## Episode {ep2.record.episode_id} (2026-12-02)") == 1
+    assert "\\## Long ago" in text

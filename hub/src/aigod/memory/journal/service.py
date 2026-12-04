@@ -31,12 +31,13 @@ async def summarize_on_shutdown(
     container: ServiceContainer,
     store: JournalStore,
     *,
-    timeout_s: float = SHUTDOWN_TIMEOUT_S,
+    timeout_s: float | None = None,
 ) -> None:
     """Summarize the active episode for every enabled god, narrator, and director."""
     if not container.contains("episode") or not container.contains("god_registry"):
         return
 
+    effective_timeout = SHUTDOWN_TIMEOUT_S if timeout_s is None else timeout_s
     try:
         episode = container.get("episode")
         registry = container.get("god_registry")
@@ -55,10 +56,10 @@ async def summarize_on_shutdown(
         )
         await asyncio.wait_for(
             _summarize_targets(episode.path, targets, store, summarizer),
-            timeout=timeout_s,
+            timeout=effective_timeout,
         )
     except TimeoutError:
-        logger.warning("journal shutdown summarization timed out after %.1fs", timeout_s)
+        logger.warning("journal shutdown summarization timed out after %.1fs", effective_timeout)
     except asyncio.CancelledError:
         raise
     except Exception:

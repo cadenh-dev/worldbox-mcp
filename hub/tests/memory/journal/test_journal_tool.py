@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from journal_support import FakeEventBus, RecordingBridge, make_event, make_hub_config
+from journal_support import RecordingBridge, make_event, make_hub_config
 
 from aigod.contracts.common import Role
 from aigod.contracts.errors import HubError, HubErrorCode
@@ -14,6 +14,7 @@ from aigod.core.app import build_app
 from aigod.core.testing import FixedClock, write_test_importance
 from aigod.gods.registry import DASHBOARD_TOKEN_ENV
 from aigod.tools import load_all
+from aigod.tools.memory_journal import _year_from_events_jsonl
 
 _GODS_TOML = """\
 [[god]]
@@ -87,10 +88,10 @@ async def test_journal_write_read_round_trip_order_filter_pagination_and_isolati
     ignis = god_reg.get("ignis")
     mira = god_reg.get("mira")
     bridge: RecordingBridge = container.get("bridge_port")
+    bus = container.get("event_bus")
 
-    # Set a fake bus with a known event year; the bridge must never be called.
-    bus = FakeEventBus([make_event(1, "king_new", "King crowned", year=42)])
-    container.set("event_bus", bus)
+    # Publish events via the real event bus (writes events.jsonl); the bridge must never be called.
+    await bus.publish(make_event(1, "king_new", "King crowned", year=42))
 
     r1 = await pipeline.call(
         ignis,
@@ -104,7 +105,7 @@ async def test_journal_write_read_round_trip_order_filter_pagination_and_isolati
     assert r1.data["entry"]["year"] == 42
 
     clock.advance(5)
-    bus.events.append(make_event(2, "city_new", "New city", year=45))
+    await bus.publish(make_event(2, "city_new", "New city", year=45))
     r2 = await pipeline.call(
         ignis,
         "journal_write",
@@ -188,7 +189,15 @@ async def test_journal_validation_and_episode_rate_limit(journal_app) -> None:
         assert excinfo.value.code == HubErrorCode.BAD_ARGS
 
     with pytest.raises(HubError) as excinfo:
+        await pipeline.call(ignis, "journal_read", {"limit": 0}, via="mcp")
+    assert excinfo.value.code == HubErrorCode.BAD_ARGS
+
+    with pytest.raises(HubError) as excinfo:
         await pipeline.call(ignis, "journal_read", {"limit": 51}, via="mcp")
+    assert excinfo.value.code == HubErrorCode.BAD_ARGS
+
+    with pytest.raises(HubError) as excinfo:
+        await pipeline.call(ignis, "journal_read", {"offset": -1}, via="mcp")
     assert excinfo.value.code == HubErrorCode.BAD_ARGS
 
     with pytest.raises(HubError) as excinfo:
@@ -203,6 +212,55 @@ async def test_journal_validation_and_episode_rate_limit(journal_app) -> None:
     with pytest.raises(HubError) as excinfo:
         await pipeline.call(ignis, "journal_write", {"text": "note 200"}, via="mcp")
     assert excinfo.value.code == HubErrorCode.RATE_LIMITED
+
+
+async def test_journal_boundary_accepts_and_unicode_separators_round_trip(journal_app) -> None:
+    container = journal_app.container
+    pipeline = container.get("tool_pipeline")
+    ignis = container.get("god_registry").get("ignis")
+
+    max_text = "x" * 500
+    max_tag = "tag_0123456789abcdef-xyz"
+    assert len(max_tag) == 24
+    tags = [max_tag, "t2", "t3", "t4", "t5"]
+
+    res_max = await pipeline.call(
+        ignis,
+        "journal_write",
+        {"text": max_text, "tags": tags},
+        via="mcp",
+    )
+    assert res_max.data["entry"]["text"] == max_text
+    assert res_max.data["entry"]["tags"] == tags
+
+    sep_text = "alpha\u2028beta\u2029gamma\u0085delta"
+    await pipeline.call(ignis, "journal_write", {"text": sep_text}, via="mcp")
+
+    read_back = await pipeline.call(ignis, "journal_read", {"limit": 10}, via="mcp")
+    assert read_back.data["total"] == 2
+    assert read_back.data["entries"][0]["text"] == sep_text
+    assert read_back.data["entries"][1]["text"] == max_text
+    assert read_back.data["entries"][1]["tags"] == tags
+
+
+def test_year_from_events_jsonl_reads_tail_across_chunks_and_separators(tmp_path: Path) -> None:
+    events_path = tmp_path / "events.jsonl"
+    lines = [
+        make_event(1, "city_new", "Early city", year=15).model_dump_json(),
+        make_event(
+            2,
+            "god_spoke",
+            "Line\u2028and\u2029and\u0085nel",
+            year=42,
+            caused_by="ignis",
+        ).model_dump_json(),
+        make_event(3, "god_spoke", "Hub unknown year", year=0, caused_by="ignis").model_dump_json(),
+        '{"seq": 4, "torn": ',
+    ]
+    events_path.write_bytes(("\r\n".join(lines) + "\r\n").encode("utf-8"))
+
+    # Small chunk_size exercises multi-chunk backward scanning and remainder stitching.
+    assert _year_from_events_jsonl(events_path, chunk_size=64) == 42
 
 
 async def test_journal_accessible_to_all_roles(journal_app) -> None:

@@ -68,6 +68,11 @@ def _write_temp_config(repo: Path) -> Path:
                 'role = "observer"',
                 'token_env = "C05_CLI_OBS"',
                 'persona = "observer"',
+                "[[god]]",
+                'id = "dormant"',
+                'role = "god"',
+                'token_env = "C05_CLI_DORMANT"',
+                'persona = "chaotic_trickster"',
             ]
         ),
         encoding="utf-8",
@@ -121,26 +126,33 @@ def test_cli_journal_show_with_limit_tag_and_not_found(
 
 
 def test_cli_journal_summarize_all_and_single_god_and_not_found(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setenv("C05_CLI_IGNIS", "tok-cli-ignis")
+    monkeypatch.setenv("C05_CLI_NARR", "tok-cli-narr")
+    monkeypatch.setenv("C05_CLI_OBS", "tok-cli-obs")
+    monkeypatch.delenv("C05_CLI_DORMANT", raising=False)
+
     repo = tmp_path / "repo"
     cfg_dir = _write_temp_config(repo)
     ep = make_episode(repo / "episodes", "cli-ep", datetime(2026, 12, 4, 9, 0, 0, tzinfo=UTC))
     ev = make_event(1, "king_new", "King crowned", year=12, importance=60, caused_by="ignis")
     (ep.path / "events.jsonl").write_text(ev.model_dump_json() + "\n", encoding="utf-8")
 
-    # Without --god: summarizes god, narrator, director roles from gods.toml (not observer).
+    # Without --god: summarizes enabled god, narrator, director roles (skips observer and disabled).
     code = cli.main(["journal", "summarize", ep.record.episode_id, "--config-dir", str(cfg_dir)])
     assert code == 0
     out = capsys.readouterr().out
     assert "ignis:" in out
     assert "chronicler:" in out
     assert "watcher:" not in out
+    assert "dormant:" not in out
 
     store = JournalStore(repo / "data")
     assert "Y12: King crowned" in store.summary_text("ignis")
     assert "- A quiet age." in store.summary_text("chronicler")
     assert store.summary_text("watcher") == ""
+    assert store.summary_text("dormant") == ""
 
     # With --god and episode folder path: summarizes only that god.
     code_one = cli.main(

@@ -193,7 +193,7 @@ async def summarize_episode(
         )
         summary_body = await template.summarize(god_id, facts)
 
-    trimmed = _trim_summary(summary_body)
+    trimmed = _trim_summary(_escape_leading_hashes(summary_body))
     await asyncio.to_thread(
         _update_summary_file,
         store,
@@ -303,7 +303,8 @@ def _parse_summary_md(text: str) -> tuple[list[str], list[_EpisodeSection]]:
                 )
             )
 
-    for line in text.splitlines():
+    for raw_line in text.split("\n"):
+        line = raw_line.rstrip("\r")
         stripped = line.strip()
         if stripped == "## Long ago":
             flush()
@@ -340,8 +341,8 @@ def _section_sort_key(episode_id: str, date_str: str) -> datetime:
 
 
 def _extract_first_key_moment(section_body: str) -> str:
-    for raw_line in section_body.splitlines():
-        line = raw_line.strip()
+    for raw_line in section_body.split("\n"):
+        line = raw_line.rstrip("\r").strip()
         if line.lower().startswith("- key moments:"):
             payload = line.split(":", 1)[1].strip()
             if payload:
@@ -405,6 +406,18 @@ def _fit_summary_for_context(raw_summary: str) -> str:
     return ""
 
 
+def _escape_leading_hashes(text: str) -> str:
+    escaped: list[str] = []
+    for raw_line in text.split("\n"):
+        line = raw_line.rstrip("\r")
+        idx = len(line) - len(line.lstrip())
+        if idx < len(line) and line[idx] == "#":
+            escaped.append(f"{line[:idx]}\\{line[idx:]}")
+        else:
+            escaped.append(line)
+    return "\n".join(escaped)
+
+
 def _trim_summary(text: str) -> str:
     cleaned = text.strip()
     if len(cleaned) > SUMMARY_MAX_CHARS:
@@ -435,10 +448,10 @@ def _read_jsonl_lenient[ModelT: ContractModel](path: Path, model: type[ModelT]) 
     items: list[ModelT] = []
     warned = False
     for line_no, raw_line in enumerate(
-        path.read_text(encoding="utf-8", errors="replace").splitlines(),
+        path.read_text(encoding="utf-8", errors="replace").split("\n"),
         start=1,
     ):
-        text = raw_line.strip()
+        text = raw_line.rstrip("\r").strip()
         if not text:
             continue
         try:

@@ -3,19 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 from journal_support import make_episode, make_hub_config
 
+import aigod.memory.journal.service as journal_service
 from aigod.contracts.config import GodsFile
 from aigod.core.app import build_app, discover_service_modules
 from aigod.core.container import ServiceContainer
 from aigod.core.testing import write_test_importance
 from aigod.gods.registry import GodRegistry
 from aigod.memory.journal import EpisodeFacts, JournalStore
-from aigod.memory.journal.service import PRIORITY, provide, summarize_on_shutdown
+from aigod.memory.journal.service import PRIORITY, provide
 
 
 def _god_registry(monkeypatch: pytest.MonkeyPatch) -> GodRegistry:
@@ -104,14 +106,23 @@ async def test_shutdown_hook_respects_timeout_and_runs_in_app_lifespan(
 
     class SlowSummarizer:
         async def summarize(self, god_id: str, facts: EpisodeFacts) -> str:
-            await asyncio.sleep(5)
-            return "- Late"
+            if god_id == "ignis":
+                await asyncio.sleep(2.0)
+                return "- Late"
+            return f"- Fast {god_id} for {facts.episode_id}"
 
+    monkeypatch.setattr(journal_service, "SHUTDOWN_TIMEOUT_S", 0.05)
     container.set("journal_summarizer", SlowSummarizer())
-    store = JournalStore(config.hub.data_dir)
+    provide(container, config)
+    store = container.get("journal_store")
+    assert isinstance(store, JournalStore)
 
-    # Does not raise and returns promptly when timeout expires.
-    await summarize_on_shutdown(container, store, timeout_s=0.05)
+    started = time.monotonic()
+    await container.shutdown_hooks[0]()
+    elapsed = time.monotonic() - started
+
+    assert elapsed < 0.5
+    assert store.summary_text("ignis") == ""
 
     # Also verify end-to-end Starlette lifespan integration with build_app.
     cfg_dir = tmp_path / "config"

@@ -17,6 +17,7 @@ from aigod.core.commands._support import (
 )
 from aigod.core.config import load_gods
 from aigod.core.episode import Episode
+from aigod.gods.registry import GodRegistry
 from aigod.memory.journal.service import JOURNAL_ROLES
 from aigod.memory.journal.store import JournalStore, validate_tag
 from aigod.memory.journal.summary import summarize_episode
@@ -97,7 +98,12 @@ def _summarize(args: argparse.Namespace) -> int:
             targets = [args.god]
         else:
             gods_file = load_gods(config_dir / "gods.toml")
-            targets = [entry.id for entry in gods_file.god if entry.role in JOURNAL_ROLES]
+            registry = GodRegistry(gods_file)
+            targets = [
+                identity.god_id
+                for identity in registry.identities()
+                if identity.role in JOURNAL_ROLES and registry.is_enabled(identity.god_id)
+            ]
 
         data_dir = Path(args.data_dir) if args.data_dir is not None else Path(config.hub.data_dir)
         store = JournalStore(data_dir)

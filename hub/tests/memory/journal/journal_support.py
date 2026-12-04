@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -100,23 +99,6 @@ def make_event(
         attribution=Attribution.direct if caused_by else Attribution.none,
         importance=importance,
     )
-
-
-class FakeEventBus:
-    """Minimal `EventBus` test double recording published events."""
-
-    def __init__(self, initial_events: list[Event] | None = None) -> None:
-        self.events: list[Event] = list(initial_events or [])
-
-    async def publish(self, event: Event) -> None:
-        self.events.append(event)
-
-    def subscribe(self, filter: Callable[[Event], bool] | None = None) -> AsyncIterator[Event]:
-        return self._empty(filter)
-
-    async def _empty(self, _filter: Any) -> AsyncIterator[Event]:
-        if False:
-            yield  # pragma: no cover
 
 
 class RecordingBridge:
