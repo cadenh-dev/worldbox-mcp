@@ -39,9 +39,16 @@ class KokoroTts(CachedTtsMixin):
         self.repo_id = repo_id
         self._pipelines: dict[str, Any] = {}
 
+    async def warmup(self) -> None:
+        """Import Kokoro/PyTorch, resolve the compute device, and load the default pipeline."""
+        await asyncio.to_thread(self._get_pipeline, self.lang_code)
+
     async def voices(self) -> list[str]:
         """Return known Kokoro voice identifiers."""
         return list_voices(self.engine_name)
+
+    def _model_identity(self) -> str:
+        return self.repo_id or ""
 
     def _lang_for_voice(self, voice: str) -> str:
         if len(voice) >= 2 and voice[1] in ("f", "m") and voice[0].isalpha():
@@ -49,32 +56,35 @@ class KokoroTts(CachedTtsMixin):
         return self.lang_code
 
     def _get_pipeline(self, lang_code: str) -> Any:
-        if lang_code in self._pipelines:
-            return self._pipelines[lang_code]
-        try:
-            import torch
-            from kokoro import KPipeline
-        except ImportError as exc:
-            raise HubError(
-                HubErrorCode.INTERNAL,
-                "kokoro TTS extra is not installed; install with `uv sync --extra tts`",
-            ) from exc
+        with self._synth_lock:
+            if lang_code in self._pipelines:
+                return self._pipelines[lang_code]
+            try:
+                import torch
+                from kokoro import KPipeline
+            except ImportError as exc:
+                raise HubError(
+                    HubErrorCode.INTERNAL,
+                    "kokoro TTS extra is not installed; install with `uv sync --extra tts`",
+                ) from exc
 
-        resolved = resolve_device(self.device, bool(torch.cuda.is_available()))
-        self.resolved_device = resolved
-        kwargs: dict[str, Any] = {"lang_code": lang_code, "device": resolved}
-        if self.repo_id is not None:
-            kwargs["repo_id"] = self.repo_id
-        try:
-            pipeline = KPipeline(**kwargs)
-        except TypeError:
-            kwargs.pop("device", None)
-            pipeline = KPipeline(**kwargs)
-        model = getattr(pipeline, "model", None)
-        if model is not None and hasattr(model, "to"):
-            model.to(resolved)
-        self._pipelines[lang_code] = pipeline
-        return pipeline
+            resolved = resolve_device(self.device, bool(torch.cuda.is_available()))
+            self.resolved_device = resolved
+            kwargs: dict[str, Any] = {"lang_code": lang_code, "device": resolved}
+            if self.repo_id is not None:
+                kwargs["repo_id"] = self.repo_id
+            try:
+                pipeline = KPipeline(**kwargs)
+            except TypeError as exc:
+                if "device" not in str(exc):
+                    raise
+                kwargs.pop("device", None)
+                pipeline = KPipeline(**kwargs)
+            model = getattr(pipeline, "model", None)
+            if model is not None and hasattr(model, "to"):
+                model.to(resolved)
+            self._pipelines[lang_code] = pipeline
+            return pipeline
 
     def _synthesize_sync(
         self,
@@ -95,6 +105,8 @@ class KokoroTts(CachedTtsMixin):
         pipeline = self._get_pipeline(self._lang_for_voice(voice))
         chunks: list[list[float]] = []
         for _, _, audio in pipeline(text, voice=voice, speed=speed):
+            if audio is None:
+                continue
             if hasattr(audio, "detach"):
                 audio = audio.detach().cpu().numpy()
             if hasattr(audio, "tolist"):
@@ -130,4 +142,5 @@ class KokoroTts(CachedTtsMixin):
             valid_speed,
             valid_pitch,
             lambda dest: self._synthesize_sync(cleaned, voice, valid_speed, valid_pitch, dest),
+            model_id=self._model_identity(),
         )

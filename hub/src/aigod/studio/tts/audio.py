@@ -17,6 +17,7 @@ TARGET_CHANNELS = 1
 TARGET_SAMPLE_WIDTH = 2
 PEAK_TARGET_DBFS = -1.0
 SILENCE_THRESHOLD_DBFS = -50.0
+DEFAULT_TRIM_PAD_MS = 30.0
 
 
 def wav_duration(path: Path) -> float:
@@ -141,6 +142,16 @@ def resample_linear(
     """Resample mono audio to `dst_rate`, optionally shifting pitch by `pitch_semitones`."""
     if src_rate <= 0 or dst_rate <= 0:
         raise HubError(HubErrorCode.BAD_ARGS, "sample rates must be positive")
+    if (
+        isinstance(pitch_semitones, bool)
+        or not isinstance(pitch_semitones, (int, float))
+        or not math.isfinite(pitch_semitones)
+        or not (-12.0 <= pitch_semitones <= 12.0)
+    ):
+        raise HubError(
+            HubErrorCode.BAD_ARGS,
+            "pitch must be between -12 and +12 semitones",
+        )
     if not samples:
         return []
     pitch_factor = 2.0 ** (pitch_semitones / 12.0)
@@ -166,8 +177,10 @@ def trim_silence(
     samples: list[float],
     *,
     threshold_dbfs: float = SILENCE_THRESHOLD_DBFS,
+    sample_rate: int = TARGET_SAMPLE_RATE,
+    pad_ms: float = DEFAULT_TRIM_PAD_MS,
 ) -> list[float]:
-    """Trim leading and trailing samples whose magnitude is at or below `threshold_dbfs`."""
+    """Trim leading and trailing silence while preserving `pad_ms` of lead/tail padding."""
     if not samples:
         return []
     threshold = 10.0 ** (threshold_dbfs / 20.0)
@@ -179,7 +192,10 @@ def trim_silence(
         return []
     while end > start and abs(samples[end]) <= threshold:
         end -= 1
-    return samples[start : end + 1]
+    pad_samples = max(0, int(round((pad_ms / 1000.0) * sample_rate)))
+    padded_start = max(0, start - pad_samples)
+    padded_end = min(len(samples) - 1, end + pad_samples)
+    return samples[padded_start : padded_end + 1]
 
 
 def peak_normalize(
@@ -217,7 +233,16 @@ def postprocess_wav(
     samples, src_rate = read_wav_mono(src_path)
     samples = resample_linear(samples, src_rate, TARGET_SAMPLE_RATE, pitch_semitones=pitch)
     if trim:
-        samples = trim_silence(samples, threshold_dbfs=silence_threshold_dbfs)
+        samples = trim_silence(
+            samples,
+            threshold_dbfs=silence_threshold_dbfs,
+            sample_rate=TARGET_SAMPLE_RATE,
+        )
+    if not samples:
+        raise HubError(
+            HubErrorCode.INTERNAL,
+            "synthesized audio contains no non-silent samples",
+        )
     if normalize:
         samples = peak_normalize(samples, target_dbfs=target_dbfs)
 

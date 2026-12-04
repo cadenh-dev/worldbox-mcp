@@ -54,3 +54,9 @@ def test_clean_text_invalid_max_chars() -> None:
     with pytest.raises(HubError) as exc:
         clean_text("hello", max_chars=0)
     assert exc.value.code == HubErrorCode.BAD_ARGS
+
+
+def test_clean_text_strips_control_chars_keeping_whitespace() -> None:
+    raw = "Hear\x00 me,\x07 mortals!\n\tBy\x1b fire\r\n"
+    assert clean_text(raw) == "Hear me, mortals! By fire"
+    assert clean_text("\x00\x01\x1f") == ""

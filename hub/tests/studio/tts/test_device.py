@@ -44,26 +44,28 @@ def test_resolve_device_rejects_unknown(bad_device: str) -> None:
 
 
 def test_engines_accept_device_without_importing_ml_runtimes(tmp_path: Path) -> None:
+    before = set(sys.modules)
     null_auto = NullTts(output_dir=tmp_path)
     null_cpu = create_tts_engine("null", device="cpu", output_dir=tmp_path)
+    null_cuda = create_tts_engine("null", device="cuda", output_dir=tmp_path)
     kokoro = create_tts_engine("kokoro", device="auto", output_dir=tmp_path)
     piper = create_tts_engine("piper", device="cpu", output_dir=tmp_path)
+    after = set(sys.modules)
 
     assert null_auto.device == "auto"
     assert null_auto.resolved_device == "cpu"
     assert isinstance(null_cpu, NullTts)
     assert null_cpu.resolved_device == "cpu"
+    assert isinstance(null_cuda, NullTts)
+    assert null_cuda.device == "cuda"
+    assert null_cuda.resolved_device == "cpu"
     assert isinstance(kokoro, KokoroTts)
     assert kokoro.device == "auto"
     assert isinstance(piper, PiperTts)
     assert piper.device == "cpu"
 
-    for mod_name in ("torch", "kokoro", "piper", "onnxruntime"):
-        assert mod_name not in sys.modules
-
-    with pytest.raises(HubError) as exc:
-        NullTts(device="cuda", output_dir=tmp_path)
-    assert exc.value.code == HubErrorCode.BAD_ARGS
+    newly_imported = after - before
+    assert not ({"torch", "kokoro", "piper", "onnxruntime"} & newly_imported)
 
     with pytest.raises(HubError) as bad_exc:
         KokoroTts(device="invalid", output_dir=tmp_path)

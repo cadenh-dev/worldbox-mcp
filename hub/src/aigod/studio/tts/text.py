@@ -20,6 +20,7 @@ _STRIKE_RE = re.compile(r"~~(.*?)~~", re.DOTALL)
 _BOLD_ITALIC_STAR_RE = re.compile(r"\*{1,3}([^*\n]+?)\*{1,3}")
 _BOLD_ITALIC_UNDER_RE = re.compile(r"(?<!\w)_{1,3}([^_\n]+?)_{1,3}(?!\w)")
 _TILDE_NUM_RE = re.compile(r"~(?=\d)")
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 _MULTI_SPACE_RE = re.compile(r"\s+")
 _SPACE_BEFORE_PUNCT_RE = re.compile(r"\s+([,.;:!?])")
 
@@ -69,10 +70,11 @@ def _truncate(text: str, max_chars: int) -> str:
 
 
 def clean_text(text: str, *, max_chars: int = MAX_SPEECH_CHARS) -> str:
-    """Strip markdown, expand common symbols, normalize whitespace, and cap length."""
+    """Strip control chars and markdown, expand symbols, normalize whitespace, and cap length."""
     if max_chars < 1:
         raise HubError(HubErrorCode.BAD_ARGS, "max_chars must be at least 1")
-    cleaned = _strip_markdown(text)
+    cleaned = _CONTROL_CHARS_RE.sub("", text)
+    cleaned = _strip_markdown(cleaned)
     cleaned = _expand_symbols(cleaned)
     cleaned = _MULTI_SPACE_RE.sub(" ", cleaned).strip()
     cleaned = _SPACE_BEFORE_PUNCT_RE.sub(r"\1", cleaned)

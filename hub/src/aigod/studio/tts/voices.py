@@ -201,14 +201,20 @@ def match_voice(
     engine: str = "kokoro",
     available_voices: list[str] | None = None,
 ) -> str:
-    """Deterministically pick the best matching voice id for a free-text hint."""
+    """Deterministically pick the best matching voice id for a free-text hint.
+
+    Callers backed by an engine with dynamic voice discovery (such as Piper)
+    should pass ``available_voices=await engine.voices()``.
+    """
     candidates = [p for p in VOICE_CATALOG if p.engine == engine]
     if available_voices is not None:
+        if not available_voices:
+            return default_voice(engine)
         allowed = set(available_voices)
         filtered = [p for p in candidates if p.voice_id in allowed]
         if filtered:
             candidates = filtered
-        elif available_voices:
+        else:
             return _match_unlisted_voices(hint, available_voices)
 
     if not candidates:

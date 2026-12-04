@@ -6,7 +6,14 @@ from pathlib import Path
 
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.ports import TtsEngine
+from aigod.studio.tts._common import (
+    MAX_PITCH_SEMITONES,
+    MAX_SPEED,
+    MIN_PITCH_SEMITONES,
+    MIN_SPEED,
+)
 from aigod.studio.tts.audio import (
+    DEFAULT_TRIM_PAD_MS,
     PEAK_TARGET_DBFS,
     SILENCE_THRESHOLD_DBFS,
     TARGET_CHANNELS,
@@ -21,7 +28,7 @@ from aigod.studio.tts.audio import (
     write_silence_wav,
     write_wav_mono,
 )
-from aigod.studio.tts.cache import TtsCache, make_cache_key
+from aigod.studio.tts.cache import TtsCache, get_tts_cache, make_cache_key
 from aigod.studio.tts.device import DeviceChoice, ResolvedDevice, resolve_device, validate_device
 from aigod.studio.tts.kokoro import KokoroTts
 from aigod.studio.tts.null import DEFAULT_SECONDS_PER_CHAR, NullTts
@@ -82,7 +89,12 @@ def create_tts_engine(
 
 __all__ = [
     "DEFAULT_SECONDS_PER_CHAR",
+    "DEFAULT_TRIM_PAD_MS",
+    "MAX_PITCH_SEMITONES",
     "MAX_SPEECH_CHARS",
+    "MAX_SPEED",
+    "MIN_PITCH_SEMITONES",
+    "MIN_SPEED",
     "PEAK_TARGET_DBFS",
     "SILENCE_THRESHOLD_DBFS",
     "TARGET_CHANNELS",
@@ -100,6 +112,7 @@ __all__ = [
     "clean_text",
     "create_tts_engine",
     "default_voice",
+    "get_tts_cache",
     "list_voices",
     "make_cache_key",
     "match_voice",

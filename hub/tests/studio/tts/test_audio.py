@@ -11,11 +11,14 @@ import pytest
 
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.studio.tts import (
+    DEFAULT_TRIM_PAD_MS,
     PEAK_TARGET_DBFS,
     TARGET_CHANNELS,
     TARGET_SAMPLE_RATE,
     TARGET_SAMPLE_WIDTH,
     postprocess_wav,
+    resample_linear,
+    trim_silence,
     wav_duration,
     write_silence_wav,
 )
@@ -80,7 +83,8 @@ def test_postprocess_synthetic_tone_trims_resamples_and_normalizes(tmp_path: Pat
     returned_path, duration = postprocess_wav(raw_path, out_path)
 
     assert returned_path == out_path
-    assert duration == pytest.approx(0.5, abs=0.015)
+    expected_duration = 0.5 + 2.0 * (DEFAULT_TRIM_PAD_MS / 1000.0)
+    assert duration == pytest.approx(expected_duration, abs=0.015)
     assert wav_duration(out_path) == pytest.approx(duration, abs=1e-5)
 
     with wave.open(str(out_path), "rb") as wf:
@@ -119,3 +123,30 @@ def test_wav_duration_missing_and_corrupt(tmp_path: Path) -> None:
     with pytest.raises(HubError) as bad_exc:
         wav_duration(bad_file)
     assert bad_exc.value.code == HubErrorCode.BAD_ARGS
+
+
+def test_trim_silence_keeps_30ms_padding_and_empty_for_all_silence() -> None:
+    lead = [0.0] * 2400  # 100 ms
+    tone = [0.5] * 2400  # 100 ms
+    trail = [0.0] * 2400  # 100 ms
+    trimmed = trim_silence(lead + tone + trail, sample_rate=TARGET_SAMPLE_RATE)
+    expected_pad = int(round(0.030 * TARGET_SAMPLE_RATE))
+    assert len(trimmed) == len(tone) + 2 * expected_pad
+
+    assert trim_silence([0.0] * 2400, sample_rate=TARGET_SAMPLE_RATE) == []
+
+
+def test_postprocess_all_silence_raises_internal_without_writing_empty_wav(tmp_path: Path) -> None:
+    silent_path = write_silence_wav(tmp_path / "silent.wav", 0.2)
+    out_path = tmp_path / "out.wav"
+    with pytest.raises(HubError) as exc:
+        postprocess_wav(silent_path, out_path)
+    assert exc.value.code == HubErrorCode.INTERNAL
+    assert not out_path.exists()
+
+
+@pytest.mark.parametrize("bad_pitch", [-12.1, 12.1, float("nan"), float("inf")])
+def test_resample_linear_rejects_out_of_range_pitch(bad_pitch: float) -> None:
+    with pytest.raises(HubError) as exc:
+        resample_linear([0.1, 0.2], 24000, 24000, pitch_semitones=bad_pitch)
+    assert exc.value.code == HubErrorCode.BAD_ARGS
