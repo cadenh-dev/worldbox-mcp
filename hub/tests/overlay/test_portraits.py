@@ -66,6 +66,28 @@ def test_existing_portrait_is_served_as_png(tmp_path: Path) -> None:
     assert response.content == png
 
 
+def test_portrait_revalidates_after_replacement(tmp_path: Path) -> None:
+    data_dir, _ = _data_tree(tmp_path)
+    url = "/portraits/ignis/neutral.png"
+    with TestClient(_app(data_dir)) as client:
+        original = client.get(url)
+        assert original.headers["cache-control"] == "no-cache"
+        etag = original.headers["etag"]
+        headers = {"If-None-Match": f'"old", W/{etag}'}
+        cached = client.get(url, headers=headers)
+        assert cached.status_code == 304
+        assert cached.content == b""
+        assert cached.headers["etag"] == etag
+        assert cached.headers["cache-control"] == "no-cache"
+
+        replacement = _png_bytes((0, 0, 0, 0))
+        (data_dir / "gods/ignis/portraits/neutral.png").write_bytes(replacement)
+        changed = client.get(url, headers=headers)
+        assert changed.status_code == 200
+        assert changed.content == replacement
+        assert changed.headers["etag"] != etag
+
+
 def test_missing_god_or_emotion_is_404(tmp_path: Path) -> None:
     data_dir, _png = _data_tree(tmp_path)
     with TestClient(_app(data_dir)) as client:
