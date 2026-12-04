@@ -522,3 +522,204 @@ async def test_task_without_a_bridge_port_ends_with_a_log(
         await asyncio.wait_for(run_task(container), 5)
     assert "bridge_port" in caplog.text
     assert registry.get("ignis").patron_kingdom_id is None
+
+
+# A world_loaded event can arrive before the world is playable.
+
+
+@pytest.fixture
+def short_world_wait(monkeypatch: pytest.MonkeyPatch, fast_backoff: None) -> None:
+    monkeypatch.setattr(service, "WORLD_LOAD_WAIT_S", 0.3)
+
+
+async def start_with_world(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge: FlakyBridge
+) -> tuple[asyncio.Task[None], GodRegistry, FakeBus]:
+    """Run the task until the first world's patron (kingdom 1) is set."""
+    container, registry = make_container(tmp_path, monkeypatch)
+    bus = FakeBus()
+    container.set("bridge_port", bridge)
+    container.set("event_bus", bus)
+    task = run_task(container)
+    await until(lambda: registry.get("ignis").patron_kingdom_id == 1)
+    await until(lambda: bus.subscribed == 1)
+    return task, registry, bus
+
+
+async def stop(task: asyncio.Task[None]) -> None:
+    task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_empty_kingdom_list_after_a_load_is_retried_until_the_world_is_playable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, short_world_wait: None
+) -> None:
+    bridge = FlakyBridge([], [{"id": 1, "units_count": 10}])
+    task, registry, bus = await start_with_world(tmp_path, monkeypatch, bridge)
+    try:
+        bridge.items = []  # the new world is not playable yet
+        calls = bridge.calls
+        await bus.publish(make_event("world_loaded"))
+        await until(lambda: bridge.calls >= calls + 3)
+        assert registry.get("ignis").patron_kingdom_id == 1  # not touched while waiting
+
+        bridge.items = [{"id": 4, "units_count": 2}, {"id": 5, "units_count": 9}]
+        await until(lambda: registry.get("ignis").patron_kingdom_id == 5)
+    finally:
+        await stop(task)
+
+
+async def test_game_rejected_after_a_load_is_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, short_world_wait: None
+) -> None:
+    bridge = FlakyBridge([], [{"id": 1, "units_count": 10}])
+    task, registry, bus = await start_with_world(tmp_path, monkeypatch, bridge)
+    try:
+        rejected = HubError(HubErrorCode.GAME_REJECTED, "world is still loading")
+        bridge.failures = [rejected] * 3
+        bridge.items = [{"id": 8, "units_count": 3}]
+        await bus.publish(make_event("world_loaded"))
+        await until(lambda: registry.get("ignis").patron_kingdom_id == 8)
+    finally:
+        await stop(task)
+
+
+async def test_world_that_never_becomes_playable_keeps_none_and_warns_once(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    short_world_wait: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bridge = FlakyBridge([], [{"id": 1, "units_count": 10}])
+    task, registry, bus = await start_with_world(tmp_path, monkeypatch, bridge)
+    try:
+        caplog.clear()
+        bridge.items = []
+        with caplog.at_level(logging.WARNING, logger="aigod.gods"):
+            await bus.publish(make_event("world_loaded"))
+            await until(lambda: registry.get("ignis").patron_kingdom_id is None)
+            calls = bridge.calls
+            await asyncio.sleep(0.1)
+            assert bridge.calls == calls  # gave up: no more polling
+        assert caplog.text.count("no playable world") == 1
+        assert caplog.text.count("not resolved yet") == 1
+        assert "task-token" not in caplog.text
+
+        # The next world_loaded event starts again.
+        bridge.items = [{"id": 2, "units_count": 5}]
+        await bus.publish(make_event("world_loaded"))
+        await until(lambda: registry.get("ignis").patron_kingdom_id == 2)
+    finally:
+        await stop(task)
+
+
+async def test_game_rejected_for_the_whole_wait_clears_the_old_worlds_patron(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    short_world_wait: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bridge = FlakyBridge([], [{"id": 1, "units_count": 10}])
+    task, registry, bus = await start_with_world(tmp_path, monkeypatch, bridge)
+    try:
+        caplog.clear()
+        rejected = HubError(HubErrorCode.GAME_REJECTED, "no world")
+        bridge.failures = [rejected] * 10_000
+        with caplog.at_level(logging.WARNING, logger="aigod.gods"):
+            await bus.publish(make_event("world_loaded"))
+            await until(lambda: registry.get("ignis").patron_kingdom_id is None)
+        assert caplog.text.count("no playable world") == 1
+    finally:
+        await stop(task)
+
+
+async def test_a_new_world_loaded_event_restarts_the_wait(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    short_world_wait: None,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    bridge = FlakyBridge([], [{"id": 1, "units_count": 10}])
+    task, registry, bus = await start_with_world(tmp_path, monkeypatch, bridge)
+    try:
+        caplog.clear()
+        bridge.items = []
+        with caplog.at_level(logging.WARNING, logger="aigod.gods"):
+            await bus.publish(make_event("world_loaded"))
+            await asyncio.sleep(0.2)
+            await bus.publish(make_event("world_loaded"))  # restarts the 0.3 s wait
+            await asyncio.sleep(0.25)  # past the first deadline (0.3 s), before the second
+            assert "no playable world" not in caplog.text
+            assert registry.get("ignis").patron_kingdom_id == 1
+            bridge.items = [{"id": 7, "units_count": 1}]
+            await until(lambda: registry.get("ignis").patron_kingdom_id == 7)
+        assert "no playable world" not in caplog.text
+    finally:
+        await stop(task)
+
+
+async def test_bridge_outage_after_a_load_is_not_cut_off_by_the_world_wait(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, short_world_wait: None
+) -> None:
+    bridge = FlakyBridge([], [{"id": 1, "units_count": 10}])
+    task, registry, bus = await start_with_world(tmp_path, monkeypatch, bridge)
+    try:
+        down = HubError(HubErrorCode.BRIDGE_UNAVAILABLE, "down")
+        bridge.failures = [down] * 60  # about 0.6 s of retries, twice the wait
+        bridge.items = [{"id": 3, "units_count": 1}]
+        await bus.publish(make_event("world_loaded"))
+        await until(lambda: registry.get("ignis").patron_kingdom_id == 3, within_s=10)
+    finally:
+        await stop(task)
+
+
+async def test_startup_accepts_an_empty_kingdom_list_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    container, registry = make_container(tmp_path, monkeypatch)
+    bridge = FlakyBridge([], [])
+    container.set("bridge_port", bridge)
+    await asyncio.wait_for(run_task(container), 5)
+    assert bridge.calls == 1
+    assert registry.get("ignis").patron_kingdom_id is None
+
+
+async def test_world_load_retry_with_the_fake_bridge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge, fast_backoff: None
+) -> None:
+    """The first call after the event is empty, a later call has the fake world's kingdoms."""
+    container, registry = make_container(tmp_path, monkeypatch)
+    bus = FakeBus()
+    container.set("event_bus", bus)
+    real_call = bridge.call
+    answers: list[bool] = [True]  # startup: real answer; then the controller flips it
+
+    class Empty:
+        calls = 0
+
+        async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+            if name == "list_kingdoms":
+                self.calls += 1
+                if not answers[0]:
+                    return {"items": []}
+            return await real_call(name, args)
+
+        async def health(self) -> dict[str, Any]:
+            return {}
+
+    wrapper = Empty()
+    container.set("bridge_port", wrapper)
+    expected = max((await real_call("list_kingdoms", {}))["items"], key=lambda r: r["units_count"])
+    task = run_task(container)
+    try:
+        await until(lambda: registry.get("ignis").patron_kingdom_id == expected["id"])
+        await until(lambda: bus.subscribed == 1)
+        registry.assign_patrons([])
+        answers[0] = False
+        await bus.publish(make_event("world_loaded"))
+        await until(lambda: wrapper.calls >= 4)
+        assert registry.get("ignis").patron_kingdom_id is None
+        answers[0] = True
+        await until(lambda: registry.get("ignis").patron_kingdom_id == expected["id"])
+    finally:
+        await stop(task)
