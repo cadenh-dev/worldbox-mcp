@@ -373,21 +373,33 @@ def test_schema_without_a_handler_raises(tmp_path: Path) -> None:
         discover_handlers(package)
 
 
-def test_module_metadata_must_name_its_own_commands(tmp_path: Path) -> None:
-    """A module cannot describe a command another module registers."""
-    package = tmp_path / "borrowed_handlers"
+def test_module_metadata_may_describe_another_modules_command(tmp_path: Path) -> None:
+    """A shared module may carry schemas for commands other modules register."""
+    package = tmp_path / "shared_schema_handlers"
     package.mkdir()
     (package / "__init__.py").write_text("", encoding="utf-8")
     (package / "one.py").write_text(
         "HANDLERS = {'first_command': lambda world, args: {}}\n", encoding="utf-8"
     )
-    (package / "two.py").write_text(
-        "HANDLERS = {'second_command': lambda world, args: {}}\n"
-        "COMMANDS = {'first_command': {'category': 'read'}}\n",
-        encoding="utf-8",
+    (package / "shared.py").write_text(
+        "SCHEMAS = {'first_command': {'type': 'object'}}\n", encoding="utf-8"
     )
-    with pytest.raises(DuplicateCommandError, match="first_command"):
-        discover_handlers(package)
+    found = discover_handlers(package)
+    assert found.handlers["first_command"] is not None
+    assert found.schemas["first_command"] == {"type": "object"}
+
+
+def test_a_module_without_handlers_is_skipped(tmp_path: Path) -> None:
+    """Helper modules with no HANDLERS do not stop discovery."""
+    package = tmp_path / "helper_handlers"
+    package.mkdir()
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "helpers.py").write_text("def tidy(value):\n    return value\n", encoding="utf-8")
+    (package / "real.py").write_text(
+        "HANDLERS = {'real_command': lambda world, args: {}}\n", encoding="utf-8"
+    )
+    found = discover_handlers(package)
+    assert list(found.handlers) == ["real_command"]
 
 
 def test_suggest_and_levenshtein() -> None:

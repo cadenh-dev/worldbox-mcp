@@ -158,12 +158,16 @@ def discover_handlers(package: str | Path = HANDLERS_PACKAGE) -> HandlerSet:
     """Import a handler package or folder and merge its `HANDLERS`/`SCHEMAS`.
 
     `package` is a dotted module name or a `Path` to a module or folder. A
-    folder import also accepts single file paths. An empty package is allowed.
-    A command name registered twice raises `DuplicateCommandError`, and so does
-    a `SCHEMAS`/`COMMANDS` entry naming a command its own module does not
-    register (each module owns its commands).
+    folder import also accepts single file paths. An empty package is allowed,
+    and a module without `HANDLERS` is skipped, so a package may hold helpers.
+    It must define `HANDLERS` to contribute commands.
+
+    Registration mistakes raise `DuplicateCommandError` while the app is built,
+    never later: a command name registered by two modules, or a `SCHEMAS` /
+    `COMMANDS` entry that no handler answers.
     """
     merged = HandlerSet()
+    handlers_from: dict[str, str] = {}
     for entry in _module_names(package):
         if isinstance(entry, Path):
             module = _import_path(entry)
@@ -172,35 +176,34 @@ def discover_handlers(package: str | Path = HANDLERS_PACKAGE) -> HandlerSet:
             module = importlib.import_module(entry)
             label = entry
         handlers = getattr(module, "HANDLERS", None)
-        if handlers is None:
+        schemas = getattr(module, "SCHEMAS", None)
+        commands = getattr(module, "COMMANDS", None)
+        if handlers is None and schemas is None and commands is None:
             continue
+        handlers = handlers or {}
+        schemas = schemas or {}
+        commands = commands or {}
         if not isinstance(handlers, dict):
             raise TypeError(f"{label}: HANDLERS must be a dict")
-        schemas = getattr(module, "SCHEMAS", {}) or {}
-        commands = getattr(module, "COMMANDS", {}) or {}
         if not isinstance(schemas, dict) or not isinstance(commands, dict):
             raise TypeError(f"{label}: SCHEMAS and COMMANDS must be dicts")
-        foreign = sorted(name for name in [*schemas, *commands] if name not in handlers)
-        if foreign:
-            # Each module owns its commands: a schema or metadata entry for a name
-            # another module registers is a registration mistake, not a merge.
-            raise DuplicateCommandError(
-                f"{label}: SCHEMAS/COMMANDS name {', '.join(foreign)} "
-                "which this module does not register"
-            )
         for name, handler in handlers.items():
             if name in merged.handlers:
                 raise DuplicateCommandError(
-                    f"command {name!r} is registered by {merged.modules[-1]} and {label}"
+                    f"command {name!r} is registered by {handlers_from[name]} and {label}"
                 )
             if not callable(handler):
                 raise TypeError(f"{label}: handler for {name!r} is not callable")
             merged.handlers[name] = handler
-        for name, schema in schemas.items():
-            merged.schemas[name] = schema
-        for name, meta in commands.items():
-            merged.commands[name] = meta
+            handlers_from[name] = label
+        merged.schemas.update(schemas)
+        merged.commands.update(commands)
         merged.modules.append(label)
+    orphans = sorted(
+        {name for name in [*merged.schemas, *merged.commands] if name not in merged.handlers}
+    )
+    if orphans:
+        raise DuplicateCommandError(f"no handler registers {', '.join(orphans)}")
     return merged
 
 
