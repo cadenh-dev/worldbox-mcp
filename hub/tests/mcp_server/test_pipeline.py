@@ -21,10 +21,11 @@ class SpyLedger:
         self.calls = calls
         self.amount = 20
 
-    def price(self, god, tool, args):
+    def price(self, god, tool, args, *, price_key, units):
         self.calls.append("price")
         assert (god, tool, args) == ("ignis", "test_action", {"x": 5})
-        return 7
+        assert price_key == "power"
+        return 7 * units
 
     async def reserve(self, god, amount, tool, ref_seq):
         self.calls.append("reserve")
@@ -57,10 +58,11 @@ class SpyLog:
 
 
 @pytest.mark.parametrize(
-    "failure", [None, "handler", "hook", "commit", "record", "balance", "cancel"]
+    "failure", [None, "gate", "reserve", "handler", "hook", "commit", "record", "balance", "cancel"]
 )
 async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
     calls = []
+    settlements = []
     container = hub_app.container
     container.set("clock", FixedClock(datetime(2026, 12, 4, tzinfo=UTC), rec=12))
     registry = container.get("god_registry")
@@ -81,6 +83,11 @@ async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
             calls.append("turn")
             assert god == identity
             assert spec.name == "test_action"
+            if failure == "gate":
+                raise HubError(HubErrorCode.NOT_YOUR_TURN, "gate rejected")
+
+        def settled(self, god, spec, ok):
+            settlements.append((god, spec.name, ok, calls[-1]))
 
     async def hook(ctx, spec, args):
         calls.append("hook")
@@ -100,6 +107,13 @@ async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
         return ToolResult({"acted": True})
 
     ledger = SpyLedger(calls)
+    if failure == "reserve":
+
+        async def failed_reserve(*_args, **_kwargs):
+            calls.append("reserve")
+            raise HubError(HubErrorCode.INSUFFICIENT_MANA, "low mana")
+
+        monkeypatch.setattr(ledger, "reserve", failed_reserve)
     if failure == "commit":
         commit = ledger.commit
 
@@ -152,7 +166,13 @@ async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
     else:
         with pytest.raises(HubError) as error:
             await pipeline.call(identity, "test_action", request, via="runner")
-        if failure == "handler":
+        if failure == "gate":
+            assert error.value.code == HubErrorCode.NOT_YOUR_TURN
+            assert calls == [*order[:3], "record"]
+        elif failure == "reserve":
+            assert error.value.code == HubErrorCode.INSUFFICIENT_MANA
+            assert calls == [*order[:5], "record"]
+        elif failure == "handler":
             assert error.value.code == HubErrorCode.GAME_REJECTED
             assert calls == [*order, "refund", "record"]
         elif failure == "commit":
@@ -162,6 +182,9 @@ async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
             assert error.value.code == HubErrorCode.GAME_REJECTED
             assert calls == [*order[:-1], "refund", "record"]
 
+    assert settlements == [
+        (identity, "test_action", success, "refund" if failure == "cancel" else "record")
+    ]
     assert ledger.amount == (13 if success else 20)
     if failure not in ("record", "cancel"):
         (record,) = log.records
@@ -173,6 +196,8 @@ async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
         assert record.cost == (7 if success else 0)
         assert record.rec_time == 12
         assert record.via == "runner"
+        if failure == "reserve":
+            assert record.error_code == HubErrorCode.INSUFFICIENT_MANA
 
 
 async def test_optional_ports_and_event_bus(hub_app):
@@ -229,12 +254,87 @@ async def test_resume_action_sequence(hub_app):
     )
     await pipeline.call(identity, "test_action", {"x": 5}, via="runner")
     file = container.get("episode").path / "decisions.jsonl"
-    file.write_text(log.records[0].model_dump_json() + "\n", encoding="utf-8")
+    file.write_bytes(log.records[0].model_dump_json().encode() + b'\n{"seq": 9, "args": "\xc3')
     log.records.clear()
     await pipeline_module.ToolPipeline(container).call(
         identity, "test_action", {"x": 6}, via="runner"
     )
     assert log.records[0].seq == 2
+
+
+async def test_runner_usage_pricing_and_service_hooks(hub_app, monkeypatch):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    calls = []
+
+    class ArgsWithIntent(ActionArgs):
+        intent: str | None = None
+
+    class Ledger(SpyLedger):
+        async def reserve(self, god, amount, tool, ref_seq):
+            assert (god, amount, tool, ref_seq) == ("ignis", 14, "test_action", 42)
+            self.amount -= amount
+            return "reservation"
+
+    class Log(SpyLog):
+        def next_seq(self):
+            return 42
+
+    def unexpected_disk_read(_path):
+        pytest.fail("decision log owns the sequence")
+
+    async def snapshot_hook(_ctx, _spec, args):
+        calls.append("snapshot")
+        assert args.intent == "my reason"
+
+    async def second_hook(_ctx, _spec, _args):
+        calls.append("second")
+
+    async def handler(_ctx, args):
+        calls.append("execute")
+        return ToolResult({"intent": args.intent})
+
+    hooks = container.get("pre_action_hooks")
+    assert hooks == []
+    hooks.append(snapshot_hook)
+    container.get("pre_action_hooks").append(second_hook)
+    log = Log(calls)
+    container.set("decision_log", log)
+    container.set("mana_ledger", Ledger(calls))
+    container.get("tool_registry").add(
+        ToolSpec(
+            "test_action",
+            "act",
+            "Test action.",
+            ArgsWithIntent,
+            None,
+            True,
+            "power",
+            handler,
+            cost_units=lambda args: args.x - 3,
+        )
+    )
+    monkeypatch.setattr(pipeline_module, "_latest_seq", unexpected_disk_read)
+    result = await container.get("tool_pipeline").call(
+        identity,
+        "test_action",
+        {"x": "5", "intent": "my reason"},
+        via="runner",
+        usage=pipeline_module.CallUsage("test-model", 31, 7, 0.02),
+    )
+    assert calls == ["price", "snapshot", "second", "execute", "commit", "record"]
+    assert result.data == {"mana_left": 6, "intent": "my reason"}
+    (record,) = log.records
+    assert record.seq == 42
+    assert record.cost == 14
+    assert record.args == {"x": 5}
+    assert record.intent == "my reason"
+    assert (record.model, record.tokens_in, record.tokens_out, record.usd) == (
+        "test-model",
+        31,
+        7,
+        0.02,
+    )
 
 
 async def test_whoami_reports_mana(hub_app):

@@ -5,10 +5,12 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Coroutine
+from dataclasses import asdict, dataclass
 from itertools import count
+from pathlib import Path
 from time import perf_counter
 from traceback import format_tb
-from typing import Any
+from typing import Any, Protocol
 
 from anyio import CancelScope, move_on_after
 from pydantic import BaseModel, ValidationError
@@ -17,14 +19,46 @@ from aigod.contracts.common import Role
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Attribution, Event, EventSource, HubEventType
 from aigod.contracts.logs import ActionRecord, Via
-from aigod.contracts.ports import ManaLedger
+from aigod.contracts.ports import ManaLedger as BaseManaLedger
 from aigod.core.container import ServiceContainer
-from aigod.core.episode import Episode, JsonlReader
+from aigod.core.episode import Episode
 from aigod.gods.permissions import can_use
 from aigod.gods.registry import DASHBOARD_TOKEN_ENV, HUMAN_GOD_ID, GodIdentity
 from aigod.tools._registry import ActionIntent, ToolContext, ToolResult, ToolSpec
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class CallUsage:
+    model: str
+    tokens_in: int
+    tokens_out: int
+    usd: float | None = None
+
+
+class ManaLedger(BaseManaLedger, Protocol):
+    def price(
+        self,
+        god: str,
+        tool: str,
+        args: dict[str, Any],
+        *,
+        price_key: str | None = None,
+        units: int = 1,
+    ) -> int: ...
+
+
+class TurnGate(Protocol):
+    async def check(self, identity: GodIdentity, spec: ToolSpec) -> None: ...
+
+    def settled(self, identity: GodIdentity, spec: ToolSpec, ok: bool) -> None: ...
+
+
+class DecisionLog(Protocol):
+    def next_seq(self) -> int: ...
+
+    async def record(self, action: ActionRecord) -> None: ...
 
 
 class ToolPipeline:
@@ -33,6 +67,7 @@ class ToolPipeline:
     def __init__(self, container: ServiceContainer) -> None:
         self._container = container
         self._sequences: dict[str, count] = {}
+        self._sequence_lock = asyncio.Lock()
 
     async def call(
         self,
@@ -40,6 +75,8 @@ class ToolPipeline:
         tool_name: str,
         raw_args: dict[str, Any],
         via: Via | str,
+        *,
+        usage: CallUsage | None = None,
     ) -> ToolResult:
         """Authorize an authenticated identity and execute its tool call."""
         start = perf_counter()
@@ -60,7 +97,7 @@ class ToolPipeline:
                 clock=self._container.get("clock"),
                 bridge=self._container.get("bridge_port"),
             )
-            return await self._execute(ctx, spec, raw_args, via, start)
+            return await self._execute(ctx, spec, raw_args, via, start, usage)
         except HubError:
             raise
         except Exception as exc:
@@ -84,15 +121,26 @@ class ToolPipeline:
                     raise
         raise HubError(HubErrorCode.UNAUTHORIZED, "god is not authenticated or enabled")
 
-    def _next_seq(self, episode: Episode) -> int:
+    async def _next_seq(self, episode: Episode, log: DecisionLog) -> int:
+        next_seq = getattr(log, "next_seq", None)
+        if next_seq is not None:
+            return next_seq()
+
         key = episode.record.episode_id
-        if key not in self._sequences:
-            records = JsonlReader(episode.path / "decisions.jsonl", ActionRecord)
-            self._sequences[key] = count(max((row.seq for row in records), default=0) + 1)
-        return next(self._sequences[key])
+        async with self._sequence_lock:
+            if key not in self._sequences:
+                latest = await asyncio.to_thread(_latest_seq, episode.path / "decisions.jsonl")
+                self._sequences[key] = count(latest + 1)
+            return next(self._sequences[key])
 
     async def _execute(
-        self, ctx: ToolContext, spec: ToolSpec, raw_args: dict[str, Any], via: Via, start: float
+        self,
+        ctx: ToolContext,
+        spec: ToolSpec,
+        raw_args: dict[str, Any],
+        via: Via,
+        start: float,
+        usage: CallUsage | None,
     ) -> ToolResult:
         container = self._container
         if not spec.acting:
@@ -100,13 +148,13 @@ class ToolPipeline:
             return await spec.handler(ctx, args)
 
         god_id = ctx.god.god_id
-        gate = _optional(container, "turn_gate")
+        gate: TurnGate | None = _optional(container, "turn_gate")
         ledger: ManaLedger | None = _optional(container, "mana_ledger")
         hooks = _optional(container, "pre_action_hooks") or ()
-        log = _optional(container, "decision_log")
+        log: DecisionLog | None = _optional(container, "decision_log")
         # h10 publishes god_action as part of record(). The event bus also works on its own.
         bus = _optional(container, "event_bus") if log is None else None
-        seq = self._next_seq(ctx.episode) if log is not None else None
+        seq = None
         reservation_id = None
         intent = None
         arguments = {}
@@ -122,7 +170,7 @@ class ToolPipeline:
             return None
 
         async def record(mana_left: int | None, error: HubError | None = None) -> None:
-            if log is not None:
+            if log is not None and seq is not None:
                 try:
                     await log.record(
                         await _action_record(
@@ -136,6 +184,7 @@ class ToolPipeline:
                             cost if error is None else 0,
                             mana_left,
                             error,
+                            usage,
                         )
                     )
                 except Exception as exc:
@@ -168,12 +217,18 @@ class ToolPipeline:
                 logger.error("tool failure cleanup timed out")
 
         try:
+            if log is not None:
+                seq = await self._next_seq(ctx.episode, log)
             args, intent = _parse_args(spec, raw_args)
             arguments = args.model_dump(mode="json", exclude={"intent"})
             if gate is not None:
                 await gate.check(ctx.god, spec)
             if ledger is not None:
-                cost = ledger.price(god_id, spec.name, arguments)
+                # The ledger handles the synthetic human before looking up a god in h06.
+                units = spec.cost_units(args) if spec.cost_units is not None else 1
+                cost = ledger.price(
+                    god_id, spec.name, arguments, price_key=spec.price_key, units=units
+                )
                 reservation_id, cancelled = await _finish_shielded(
                     ledger.reserve(god_id, cost, spec.name, ref_seq=seq)
                 )
@@ -201,6 +256,13 @@ class ToolPipeline:
             if error is exc:
                 raise
             raise error from exc
+        finally:
+            notify_settled = getattr(gate, "settled", None)
+            if notify_settled is not None:
+                try:
+                    notify_settled(ctx.god, spec, committed)
+                except Exception as exc:
+                    _internal("turn settlement", exc)
 
 
 async def _finish_shielded[T](
@@ -221,6 +283,24 @@ async def _finish_shielded[T](
 
 def _optional(container: ServiceContainer, name: str) -> Any:
     return container.get(name) if container.contains(name) else None
+
+
+def _latest_seq(path: Path) -> int:
+    latest = 0
+    try:
+        with path.open("rb") as records:
+            for line in records:
+                if not line.strip():
+                    continue
+                try:
+                    record = ActionRecord.model_validate_json(line)
+                except ValidationError:
+                    logger.debug("Skipping malformed row in decisions.jsonl")
+                    continue
+                latest = max(latest, record.seq)
+    except FileNotFoundError:
+        pass
+    return latest
 
 
 def _parse_args(spec: ToolSpec, raw_args: dict[str, Any]) -> tuple[BaseModel, str | None]:
@@ -257,6 +337,7 @@ async def _action_record(
     cost: int,
     mana_left: int | None,
     error: HubError | None = None,
+    usage: CallUsage | None = None,
 ) -> ActionRecord:
     world_time = await _world_time(ctx)
     return ActionRecord(
@@ -275,6 +356,7 @@ async def _action_record(
         rec_time=ctx.clock.rec_time(),
         latency_ms=int((perf_counter() - start) * 1000),
         via=via,
+        **(asdict(usage) if usage is not None else {}),
     )
 
 

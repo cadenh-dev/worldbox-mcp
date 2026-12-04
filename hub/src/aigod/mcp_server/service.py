@@ -13,6 +13,7 @@ PRIORITY = 30
 
 def provide(container: ServiceContainer, config: HubConfig) -> None:
     container.set("tool_registry", load_all())
+    container.set("pre_action_hooks", [])
     pipeline = ToolPipeline(container)
     container.set("tool_pipeline", pipeline)
     transport = StreamableHttp(create_server(container, pipeline), config.hub.host)
