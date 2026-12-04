@@ -64,10 +64,27 @@ def test_stats_service_runs_after_the_core_services() -> None:
 def test_close_is_registered_via_atexit(monkeypatch: pytest.MonkeyPatch, fixture_db: Path) -> None:
     registered: list[object] = []
     monkeypatch.setattr(stats_service.atexit, "register", registered.append)
+
+    class HooklessContainer:
+        """A container without add_shutdown_hook, so the atexit fallback runs."""
+
+        def __init__(self) -> None:
+            self.ports: dict[str, object] = {}
+
+        def set(self, port_name: str, impl: object) -> None:
+            self.ports[port_name] = impl
+
+    container = HooklessContainer()
+    stats_service.provide(container, hub_config(fixture_db.parent, fixture_db))  # type: ignore[arg-type]
+    reader = container.ports["stats_reader"]
+    assert registered == [reader.close]
+
+
+def test_close_uses_the_real_container_shutdown_hook(fixture_db: Path) -> None:
     container = ServiceContainer()
     stats_service.provide(container, hub_config(fixture_db.parent, fixture_db))
     reader = container.get("stats_reader")
-    assert registered == [reader.close]
+    assert container.shutdown_hooks == [reader.close]
 
 
 def test_close_uses_the_container_shutdown_hook_when_h01_provides_one(
