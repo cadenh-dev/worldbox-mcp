@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
 import pytest
 from rules_support import (
+    Clock,
+    StubBridge,
     fired_events,
     jsonl,
     make_hub,
@@ -16,6 +20,7 @@ from rules_support import (
 from aigod.contracts.common import Role
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core.episode import Episode
+from aigod.core.testing import FixedClock
 from aigod.tools import ToolResult, ToolSpec
 
 
@@ -88,6 +93,13 @@ async def test_the_trigger_tools_are_registered_in_the_rules_group(hub) -> None:
         assert spec.acting is False
         assert spec.input_schema()["type"] == "object"
     assert registry.get("trigger_list").roles == frozenset(Role)
+
+
+def test_trigger_create_describes_the_cost_of_matching_every_event(hub) -> None:
+    text = hub.container.get("tool_registry").get("trigger_create").description
+    assert "Without an event leaf" in text
+    assert "repeat=every" in text
+    assert "every event, costing mana each time" in text
 
 
 async def test_create_returns_a_rule_id_and_list_shows_the_trigger(hub) -> None:
@@ -420,6 +432,23 @@ async def test_the_same_event_never_fires_a_trigger_twice(hub, fake_world) -> No
     assert (listed["state"], listed["fires"]) == ("armed", 1)
 
 
+async def test_events_at_or_below_the_creation_sequence_are_ignored(hub, fake_world) -> None:
+    bus = hub.container.get("event_bus")
+    engine = hub.container.get("rules_engine")
+    earlier = await bus.publish_hub("king_killed")
+    latest = await bus.publish_hub("king_killed")
+    await create(hub)
+    await engine.dispatch_event(earlier)
+    await engine.dispatch_event(latest)
+    assert casts(fake_world) == []
+    assert fired_events(episode_of(hub)) == []
+
+    event = await happen(hub)
+    assert len(casts(fake_world)) == 1
+    (row,) = fired_events(episode_of(hub))
+    assert row["params"]["event_seq"] == event.seq
+
+
 async def test_several_triggers_can_fire_on_one_event(hub, fake_world) -> None:
     await create(hub)
     await create(hub, {"event": {"type": "king_killed", "kingdom_id": 3}})
@@ -463,21 +492,30 @@ async def test_a_trigger_can_use_stats_and_year_in_its_condition(hub, fake_world
     assert len(casts(fake_world)) == 1
 
 
-async def test_a_condition_that_cannot_be_checked_does_not_fire(hub, fake_world, caplog) -> None:
+async def test_failed_predicate_checks_warn_once_per_trigger_and_code(
+    hub, fake_world, caplog
+) -> None:
     when = {"all": [KING, {"exists": {"meta": "kingdom", "id": 1}}]}
-    await create(hub, when)
+    ids = [await create(hub, when), await create(hub, when)]
     engine = hub.container.get("rules_engine")
-    down = HubError(HubErrorCode.BRIDGE_UNAVAILABLE, "the bridge is unavailable")
-
-    async def broken(name, args):
-        raise down
-
-    engine.evaluator._bridge = type("B", (), {"call": staticmethod(broken)})()
-    await happen(hub)
+    bridge = StubBridge()
+    engine.evaluator._bridge = bridge
+    logger = "aigod.rules.triggers.manager"
+    for code in (HubErrorCode.BRIDGE_UNAVAILABLE, HubErrorCode.GAME_REJECTED):
+        bridge.handlers["aigod_meta_get"] = HubError(code, "the predicate check failed")
+        with caplog.at_level(logging.DEBUG, logger=logger):
+            await happen(hub)
+            await happen(hub)
+    for rule_id in ids:
+        for code in (HubErrorCode.BRIDGE_UNAVAILABLE, HubErrorCode.GAME_REJECTED):
+            prefix = f"trigger {rule_id} could not be checked ({code})"
+            assert [r.levelno for r in caplog.records if r.getMessage().startswith(prefix)] == [
+                logging.WARNING,
+                logging.DEBUG,
+            ]
     assert casts(fake_world) == []
-    (listed,) = (await call(hub, "ignis", "trigger_list"))["triggers"]
-    assert (listed["state"], listed["fires"]) == ("armed", 0)
-    assert "could not be checked" in caplog.text
+    listed = (await call(hub, "ignis", "trigger_list"))["triggers"]
+    assert [(t["state"], t["fires"]) for t in listed] == [("armed", 0), ("armed", 0)]
 
 
 async def test_a_trigger_with_exists_fires_when_the_object_exists(hub, fake_world) -> None:
@@ -557,6 +595,107 @@ async def test_a_timed_trigger_that_is_late_for_its_expiry_does_not_fire(hub, fa
 # --- failures -------------------------------------------------------------------------------
 
 OFF_MAP = {"power_id": "bless", "x": 99999, "y": 1}
+
+
+async def test_out_of_turn_trigger_stays_armed_and_retries_on_a_new_event(
+    tmp_path, monkeypatch, bridge, config_dir, fake_world
+) -> None:
+    hub = make_hub(tmp_path, monkeypatch, bridge, config_dir / "balance.toml", turns=True)
+    clock = FixedClock(hub.container.get("clock").now_wall())
+    hub.container.set("clock", clock)
+    gate = hub.container.get("turn_gate")
+    first, second = await create(hub), await create(hub)
+    event = await happen(hub)
+
+    assert len(casts(fake_world)) == 1
+    assert gate.holder() == "nix"
+    success, rejected = [row["params"] for row in fired_events(episode_of(hub))]
+    assert (success["rule_id"], success["ok"]) == (first, True)
+    assert rejected == {
+        "rule_id": second,
+        "god_id": "ignis",
+        "tool": "cast",
+        "ok": False,
+        "fires": 0,
+        "max_fires": 1,
+        "state": "armed",
+        "error_code": "NOT_YOUR_TURN",
+        "event_seq": event.seq,
+    }
+    row = stored(hub)["triggers"]["rules"][second]
+    assert (row["rule"]["state"], row["fires"], row["last_event_seq"]) == ("armed", 0, event.seq)
+
+    clock.advance(61)  # Nix's turn times out.
+    await hub.container.get("rules_engine").dispatch_event(event)
+    assert len(fired_events(episode_of(hub))) == 2
+    next_event = await happen(hub)
+    assert len(casts(fake_world)) == 2
+    retry = fired_events(episode_of(hub))[-1]["params"]
+    assert (retry["rule_id"], retry["ok"], retry["fires"], retry["state"], retry["event_seq"]) == (
+        second,
+        True,
+        1,
+        "fired",
+        next_event.seq,
+    )
+
+
+async def test_cooldown_does_not_count_toward_max_fires(
+    tmp_path, monkeypatch, bridge, config_dir, fake_world
+) -> None:
+    balance_source = tmp_path / "balance.toml"
+    config = (config_dir / "balance.toml").read_text(encoding="utf-8")
+    balance_source.write_text(
+        config.replace("major = 30", "major = 30\nminor = 30"),
+        encoding="utf-8",
+    )
+    hub = make_hub(tmp_path, monkeypatch, bridge, balance_source)
+    clock = Clock()
+    monkeypatch.setattr(hub.container.get("mana_ledger"), "_monotonic", clock)
+
+    await create(hub, repeat="every", max_fires=2)
+    await happen(hub)
+    blocked = await happen(hub)
+    params = fired_events(episode_of(hub))[-1]["params"]
+    assert (params["ok"], params["error_code"], params["state"], params["fires"]) == (
+        False,
+        "COOLDOWN",
+        "armed",
+        1,
+    )
+    clock.now = 31
+    await hub.container.get("rules_engine").dispatch_event(blocked)
+    assert len(fired_events(episode_of(hub))) == 2
+    await happen(hub)
+    assert len(casts(fake_world)) == 2
+    params = fired_events(episode_of(hub))[-1]["params"]
+    assert (params["ok"], params["state"], params["fires"]) == (True, "fired", 2)
+
+
+async def test_a_pending_terminal_fire_reserves_its_armed_slot(hub, monkeypatch) -> None:
+    await create(hub)
+    for _ in range(9):
+        await create(hub, {"event": {"type": "city_destroyed"}})
+    started = asyncio.Event()
+    finish = asyncio.Event()
+    manager = hub.container.get("trigger_manager")
+
+    async def defer(_rule):
+        started.set()
+        await finish.wait()
+        raise HubError(HubErrorCode.NOT_YOUR_TURN, "out of turn")
+
+    monkeypatch.setattr(manager, "_run_then", defer)
+    async with asyncio.TaskGroup() as group:
+        group.create_task(happen(hub))
+        await asyncio.wait_for(started.wait(), timeout=5)
+        try:
+            error = await bad_args(hub, {"when": KING, "then": {"tool": "cast", "args": CAST}})
+            assert "at most 10 armed triggers" in error.message
+        finally:
+            finish.set()
+    listed = (await call(hub, "ignis", "trigger_list", {"state": "armed"}))["triggers"]
+    assert len(listed) == 10
 
 
 async def test_a_failed_fire_is_refunded_and_logged_as_not_ok(hub, fake_world) -> None:
@@ -645,6 +784,42 @@ async def test_the_human_can_own_a_trigger(hub, fake_world) -> None:
 
 
 # --- restart --------------------------------------------------------------------------------
+
+
+async def test_null_predicate_values_survive_create_list_and_restart(
+    hub, tmp_path, monkeypatch, bridge, config_dir, fake_world
+) -> None:
+    when = {
+        "all": [
+            {"event": {"type": "king_killed", "caused_by": None, "params.k": None}},
+            {"not": {"event": {"x": None}}},
+        ]
+    }
+    result = await call(
+        hub,
+        "ignis",
+        "trigger_create",
+        {"when": when, "then": {"tool": "cast", "args": CAST}, "expires_year": None},
+    )
+    rule_id = result["rule_id"]
+    assert (result["when"], result["expires_year"]) == (when, None)
+    (listed,) = (await call(hub, "ignis", "trigger_list"))["triggers"]
+    assert (listed["when"], listed["expires_year"]) == (when, None)
+    rule = stored(hub)["triggers"]["rules"][rule_id]["rule"]
+    assert (rule["when"], rule["expires_year"]) == (when, None)
+
+    episode = Episode.open(episode_of(hub).path)
+    restarted = make_hub(
+        tmp_path, monkeypatch, bridge, config_dir / "balance.toml", episode=episode
+    )
+    (restored,) = (await call(restarted, "ignis", "trigger_list"))["triggers"]
+    assert restored == listed
+    await happen(restarted, x=7)  # Missing params.k does not match null.
+    await happen(restarted, params={"k": None})  # The negated x match fails.
+    await happen(restarted, x=7, params={"k": None}, caused_by="nix")
+    assert casts(fake_world) == []
+    await happen(restarted, x=7, params={"k": None})
+    assert len(casts(fake_world)) == 1
 
 
 async def test_armed_triggers_survive_a_hub_restart(

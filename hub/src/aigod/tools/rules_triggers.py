@@ -13,6 +13,7 @@ from pydantic import BaseModel
 
 from aigod.contracts.common import Role
 from aigod.contracts.errors import HubError, HubErrorCode
+from aigod.rules.state import dump_rule
 from aigod.rules.triggers.manager import TriggerManager
 from aigod.rules.triggers.models import (
     MAX_ARMED_PER_GOD,
@@ -39,10 +40,9 @@ async def trigger_create(ctx: ToolContext, raw: BaseModel) -> ToolResult:
         "state": rule.state.value,
         "repeat": rule.repeat.value,
         "max_fires": rule.max_fires,
-        "when": rule.when.model_dump(mode="json", exclude_none=True),
+        "when": dump_rule(rule.when),
+        "expires_year": rule.expires_year,
     }
-    if rule.expires_year is not None:
-        data["expires_year"] = rule.expires_year
     return ToolResult(data)
 
 
@@ -70,7 +70,9 @@ def register(registry: ToolRegistry) -> None:
                 "Arm a reaction: when a condition holds (or in N years, or at a year), call one "
                 f"of your acting tools. Free to set; the tool's mana is charged when it fires. "
                 f"At most {MAX_ARMED_PER_GOD} armed triggers; repeat=every fires up to "
-                f"max_fires (at most {MAX_FIRES}). Returns rule_id."
+                f"max_fires (at most {MAX_FIRES}). Without an event leaf, a matching "
+                "repeat=every predicate can fire on every event, costing mana each time. "
+                "Returns rule_id."
             ),
             params=TriggerCreateArgs,
             roles=None,

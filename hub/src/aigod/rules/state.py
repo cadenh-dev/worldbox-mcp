@@ -20,6 +20,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from pydantic import BaseModel
+
 from aigod.core.episode import Episode
 
 logger = logging.getLogger(__name__)
@@ -27,6 +29,11 @@ logger = logging.getLogger(__name__)
 RULES_FILE = "rules.json"
 _REPLACE_TRIES = 8
 _REPLACE_DELAY_S = 0.05
+
+
+def dump_rule(model: BaseModel) -> dict[str, Any]:
+    """Serialize a rule for storage or output, preserving null predicate match values."""
+    return model.model_dump(mode="json")
 
 
 class RulesState:

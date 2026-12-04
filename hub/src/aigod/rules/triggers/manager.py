@@ -6,10 +6,10 @@ State lives in `rules.json` under the key `triggers`:
                                        "created_year": 12, "last_event_seq": null}}}
 
 A fire is claimed and saved BEFORE the tool runs, so a hub that dies mid-fire never
-fires the same trigger twice. Every attempt counts toward `max_fires`, including
-one that fails (no mana, a game refusal): a failing `every` trigger cannot loop
-forever. A failed attempt goes through the pipeline, which refunds its mana, and is
-reported as `trigger_fired` with `ok=false` and the error code.
+fires the same trigger twice. Attempts count toward `max_fires` unless the pipeline
+rejects them for turn order or cooldown. A failed attempt goes through the pipeline,
+which refunds its mana, and is reported as `trigger_fired` with `ok=false` and the
+error code.
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from aigod.gods.permissions import can_use
 from aigod.gods.registry import HUMAN_GOD_ID, GodIdentity
 from aigod.rules.engine import RulesEngine
 from aigod.rules.predicate import placeholder_ids
-from aigod.rules.state import RulesState
+from aigod.rules.state import RulesState, dump_rule
 from aigod.rules.triggers.models import (
     MAX_ARMED_PER_GOD,
     MAX_FIRES,
@@ -61,7 +61,7 @@ class TriggerRecord:
 
     def view(self) -> dict[str, Any]:
         """The compact JSON a god sees."""
-        rule = self.rule.model_dump(mode="json", exclude_none=True)
+        rule = dump_rule(self.rule)
         rule.pop("mana_on_fire", None)
         rule["fires"] = self.fires
         if self.created_year is not None:
@@ -85,6 +85,8 @@ class TriggerManager:
         self._episode = episode
         self._container = container
         self._records: dict[str, TriggerRecord] = {}
+        self._pending_terminal_fires: set[str] = set()
+        self._predicate_errors: set[tuple[str, HubErrorCode]] = set()
         self._next_id = 1
         self._load()
 
@@ -117,7 +119,7 @@ class TriggerManager:
             "next_id": self._next_id,
             "rules": {
                 rule_id: {
-                    "rule": record.rule.model_dump(mode="json", exclude_none=True),
+                    "rule": dump_rule(record.rule),
                     "fires": record.fires,
                     "created_year": record.created_year,
                     "last_event_seq": record.last_event_seq,
@@ -187,7 +189,10 @@ class TriggerManager:
             expires_year=args.expires_year,
             state=TriggerState.armed,
         )
-        record = TriggerRecord(rule=rule, created_year=year)
+        # The bus assigns seq before dispatch. Skip events already queued at creation.
+        record = TriggerRecord(
+            rule=rule, created_year=year, last_event_seq=self._container.get("event_bus")._seq
+        )
         self._records[rule_id] = record
         try:
             await self._save()
@@ -233,7 +238,11 @@ class TriggerManager:
         return sum(
             1
             for record in self._records.values()
-            if record.rule.god_id == god_id and record.rule.state == TriggerState.armed
+            if record.rule.god_id == god_id
+            and (
+                record.rule.state == TriggerState.armed
+                or record.rule.rule_id in self._pending_terminal_fires
+            )
         )
 
     def _check_then(self, identity: GodIdentity, then: TriggerThen) -> None:
@@ -274,7 +283,11 @@ class TriggerManager:
             try:
                 matched = await self._engine.evaluate(when, event)
             except Exception as exc:
-                logger.warning("trigger %s could not be checked (%s)", record.rule.rule_id, exc)
+                code = exc.code if isinstance(exc, HubError) else HubErrorCode.INTERNAL
+                key = (record.rule.rule_id, code)
+                level = logging.DEBUG if key in self._predicate_errors else logging.WARNING
+                self._predicate_errors.add(key)
+                logger.log(level, "trigger %s could not be checked (%s): %s", *key, exc)
                 continue
             if matched and record.rule.state == TriggerState.armed:
                 await self._fire(record, event)
@@ -308,16 +321,25 @@ class TriggerManager:
             record.last_event_seq = event.seq
         if rule.repeat == Repeat.once or record.fires >= rule.max_fires:
             rule.state = TriggerState.fired
-        await self._save_quietly()
+            # Keep its slot available for rollback while the fire is provisional.
+            self._pending_terminal_fires.add(rule.rule_id)
         error_code: str | None = None
         try:
+            await self._save_quietly()
             await self._run_then(rule)
         except HubError as exc:
             error_code = exc.code.value
             logger.info("trigger %s failed: %s", rule.rule_id, exc)
+            if exc.code in (HubErrorCode.NOT_YOUR_TURN, HubErrorCode.COOLDOWN):
+                record.fires -= 1
+                if rule.state == TriggerState.fired:
+                    rule.state = TriggerState.armed
+                await self._save_quietly()
         except Exception:
             error_code = HubErrorCode.INTERNAL.value
             logger.exception("trigger %s failed", rule.rule_id)
+        finally:
+            self._pending_terminal_fires.discard(rule.rule_id)
         params: dict[str, Any] = {
             "rule_id": rule.rule_id,
             "god_id": rule.god_id,

@@ -54,6 +54,7 @@ def make_hub(
     balance_source: Path,
     *,
     episode: Episode | None = None,
+    turns: bool = False,
 ) -> HubApp:
     """A hub app with real auth, pipeline, mana, bus and rules, over the fake bridge.
 
@@ -80,6 +81,7 @@ def make_hub(
             "obs": {"enabled": False, "url": "ws://127.0.0.1:4455", "password_env": "OBS_PASSWORD"},
             "tts": {"engine": "kokoro", "live_playback": False},
             "images": {"backend": "local_file"},
+            "timectl": {"turns": turns, "turn_timeout_s": 60},
         }
     )
     app = build_app(config, episode=episode, episode_slug="r01-test", config_dir=cfg_dir)
