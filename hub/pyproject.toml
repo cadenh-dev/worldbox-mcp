@@ -1,0 +1,55 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "aigod"
+version = "0.1.0"
+description = "Pantheon hub: AI gods for WorldBox"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "mcp>=2.0,<3",
+    "worldbox-mcp==0.6.0",
+    "httpx>=0.27",
+    "pydantic>=2.7",
+    "starlette>=0.40",
+    "uvicorn>=0.30",
+    "websockets>=13",
+    "pillow>=10",
+]
+
+[project.scripts]
+aigod = "aigod.core.cli:main"
+
+[project.optional-dependencies]
+tts = ["kokoro>=0.9", "soundfile>=0.12", "piper-tts>=1.2"]
+stt = ["faster-whisper>=1.0"]
+obs = ["obsws-python>=1.7"]
+images = ["openai>=1.40"]
+llm = ["openai>=1.40", "anthropic>=0.40", "google-genai>=0.3"]
+video = ["opentimelineio>=0.17"]
+audience = ["twitchio>=2.10", "pytchat>=0.5"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.6",
+    "respx>=0.21",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aigod"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
