@@ -1,0 +1,38 @@
+# Mana balance. Values are mana points unless the key says otherwise.
+
+[tiers]       # mana cost per call
+free = 0
+minor = 5        # bless, small spawns, single paint
+moderate = 20    # creatures, radius <= 5 brushes, set_law
+major = 50       # dragons, monsters, disasters (minor), start_war, plots
+cataclysm = 120  # meteorite, tsar bomba, grey goo, plague, age change
+
+[power_tiers]    # glob -> tier; first match wins; unmatched powers -> "moderate"
+"tsar_bomba" = "cataclysm"
+"grey_goo" = "cataclysm"
+"meteorite*" = "cataclysm"
+"dragon*" = "major"
+"bless*" = "minor"
+
+[tool_tiers]     # hub tools that are not powers
+observe = "free"
+speak = "free"
+edit_actor = "minor"
+equip = "minor"
+set_law = "moderate"
+set_age = "cataclysm"
+start_war = "major"
+incite_rebellion = "major"
+
+[modifiers]
+radius_cost_per_unit = 2       # extra mana per radius above 1
+pulses_cost_per_10 = 1
+patron_discount = 0.5           # acting inside your patron kingdom
+rival_patron_multiplier = 2.0   # acting inside another god's patron kingdom
+
+[cooldowns_s]   # real seconds per god per tier
+cataclysm = 120
+major = 30
+
+[destructive]    # these trigger a pre-action snapshot (h11)
+powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
