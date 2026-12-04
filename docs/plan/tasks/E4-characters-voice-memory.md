@@ -113,14 +113,48 @@ Decisions: D-07 (characters once per god, one image backend), D-08 (pluggable TT
 
 **From c01 (2026-12-04)**: read the sheet with `CharacterStore.get` per line (no event needed). A voice_id the engine does not have installed (Piper ids come from a static catalog) falls back to the engine's default voice with a warning.
 
-## c05-memory — God journals (needs-refine)
+## c05-memory — God journals
 
-| Phase 4 · implementation · 3 · Antigravity Hydrogen (high) · depends on h03 · contracts §10 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=high) |
+| Depends on | h03-mcp-server |
+| Read | CONTRACTS.md §3.1, §4.1, §5.6, §8, §10; ARCHITECTURE.md §3 (`memory` row) |
 
 **Objective.** Each god keeps a private journal across episodes and gets a short summary of its past at the start of each episode.
 
-**Scope sketch**: `memory/journal/**`, `tools/memory_journal.py`. Tools `journal_write(text ≤ 500, tags[])`, `journal_read(limit, tag?)`. At episode end, summarize the episode for each god (LLM via `LlmClient` if available; otherwise a template from events and decisions) into `data/gods/<id>/summary.md` (keep the last 5 summaries; older ones are merged into "Long ago"). Runner (h14) includes the summary and the last 10 journal lines in context.
+**Write scope**: `hub/src/aigod/memory/journal/**`, `hub/src/aigod/tools/memory_journal.py`, `hub/src/aigod/core/commands/journal.py`, `hub/tests/memory/journal/**`. Not `hub/src/aigod/memory/__init__.py` and not `aigod.contracts` (c06 shares the `memory` package).
+
+**Spec**
+1. `memory/journal/store.py`: `JournalEntry` (pydantic, CONTRACTS §5.6; lives here, not in `aigod.contracts`) and `JournalStore(data_dir)`. Files: `<data_dir>/gods/<god_id>/journal.jsonl` and `summary.md`. `append(god_id, entry)`: one JSON line per write, opened in append mode, flushed; a per-god lock. `read(god_id, limit, offset, tag=None)`: newest first, returns `(entries, total)`; a torn or invalid line is skipped and logged once, never fatal. File IO runs in a worker thread (`asyncio.to_thread`) from async callers. `summary_text(god_id) -> str` ("" when missing).
+2. Tool module `tools/memory_journal.py` (`register(registry)`, group `memory`, roles: all, `acting=False`, `price_key=None`, free):
+   - `journal_write(text, tags=[])`: `text` 1..500 chars after strip; `tags` at most 5, each matching `^[a-z0-9_-]{1,24}$`; duplicates removed. At most 200 writes per god per episode, then `RATE_LIMITED`. Returns `{entry, count}` (`count` = the god's total entries).
+   - `journal_read(limit=10, offset=0, tag=None)`: `limit` 1..50, `offset` ≥ 0; only the caller's own journal; returns `{entries, total, has_more}`, newest first.
+   - Argument errors are `BAD_ARGS` (pydantic validation through the registry, like other tools).
+   - `year`: the last world year the hub knows without a bridge call (the event bus's latest event `year` if the container offers it), else 0 (§3.2: 0 = unknown). Do not call the bridge.
+3. `memory/journal/summary.py`: `EpisodeFacts` built from an episode folder for one god: ok and refused ActionRecords (§4.1) with tool counts, mana spent (sum of `cost` of ok records), the top 3 events with `caused_by == god_id` by importance (ties: lower `seq` first), the first and last `god_spoke` text by the god, and the number of journal entries with this `episode_id`. Missing or torn files count as empty.
+   - `Summarizer` Protocol: `async summarize(god_id, facts) -> str`. `TemplateSummarizer` (default, deterministic, no LLM) writes at most 5 bullet lines: actions, mana, key moments (`Y<year>: <text>`), said, journal count. Any summarizer result is trimmed to 800 characters; if a custom summarizer raises, log it and use the template.
+   - `summarize_episode(episode_dir, god_id, store, summarizer=None)` writes the section `## Episode <episode_id> (<YYYY-MM-DD of started_wall>)` into `summary.md`. Sections are ordered by `started_wall`. Re-running for the same episode replaces its section (idempotent). When more than 5 episode sections exist, the oldest fold into `## Long ago` as one bullet each (`- <episode_id>: <first key moment or "a quiet age">`); `Long ago` is capped at 1,200 characters by dropping its oldest bullets. Writes are atomic (`tempfile.mkstemp` in the same folder + `os.replace`, retried briefly on Windows `PermissionError`, as in c01's store).
+   - `memory_context(god_id, store) -> str` for h14: `summary.md` (if longer than 3,000 characters, drop `Long ago` first, then the oldest sections) followed by `Recent journal:` and the last 10 entries, one line each. `""` when the god has neither.
+   - No LLM wiring here (no model config exists yet). The service uses the container port `journal_summarizer` when another WP (h14) sets one, else `TemplateSummarizer`.
+4. `memory/journal/service.py` (`PRIORITY = 26`, after characters and before the MCP server): sets `journal_store`; registers a shutdown hook that summarizes the current episode for every enabled identity with role `god`, `narrator` or `director`. Best effort: errors are logged, never raised; it never blocks shutdown for more than 10 s in total.
+5. CLI module `core/commands/journal.py` (discovered by the CLI loader; do not edit `cli.py`): `aigod journal show <god_id> [--limit N] [--tag T]` and `aigod journal summarize <episode> [--god ID]` (episode by id or folder, like `aigod episode show`; without `--god`, every god with a role above in the config). Exit 1 with a clear message on `NOT_FOUND`.
+
+**Acceptance** (each a test; fake bridge and temp folders only)
+- journal_write then journal_read round-trip; newest first; `tag` filter; pagination `has_more`; another god cannot read it.
+- Validation: empty or 501-char text, 6 tags, bad tag chars → `BAD_ARGS`; the 201st write in one episode → `RATE_LIMITED`.
+- A torn last line in `journal.jsonl` is skipped.
+- Template summary from a synthetic episode folder (events, decisions, cues not needed): exact expected text (deterministic).
+- Six summarized episodes → five sections plus one `Long ago` bullet; re-summarizing an episode replaces, not duplicates; `Long ago` cap.
+- A raising custom summarizer falls back to the template.
+- `memory_context` content and trimming order.
+- Service: the shutdown hook writes `summary.md` for each enabled god, narrator and director, and swallows a summarizer error.
+- CLI `show` and `summarize` with a temp config (E2 tests rule: `make_test_config_dir` or `write_test_importance`).
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/memory/journal`; `make check`.
 
 ---
 

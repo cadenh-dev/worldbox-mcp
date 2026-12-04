@@ -32,7 +32,8 @@
     "live_playback": true
   },
   "images": {
-    "backend": "value"
+    "backend": "value",
+    "model": "value"
   },
   "timectl": {
     "turns": false,
