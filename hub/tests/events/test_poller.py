@@ -225,9 +225,35 @@ async def test_unwrapped_ring_above_1000_and_a_blip_does_not_duplicate(
         stack.gate.down = False
         await stack.poller.poll_once()
         assert _lines(stack.episode) == []
+        # The outage dominates; the next poll probes again and finds the same stream.
         probes = [args for _name, args in stack.gate.calls if args.get("limit") == 1]
-        assert probes == [{"cursor": 1499, "limit": 1}]
+        assert probes == [{"cursor": 1499, "limit": 1}, {"cursor": 1499, "limit": 1}]
         assert all("types" not in args for _name, args in stack.gate.calls)
+
+
+async def test_a_mid_run_restart_is_adopted_after_an_outage(tmp_path, fake_world: FakeWorld) -> None:
+    """The game can restart while the hub keeps running. CONTRACTS.md section 2.2."""
+    _ring(fake_world, 1, 500)
+    async with _stack(tmp_path, fake_world, cursor=500) as stack:
+        await stack.poller.poll_once()
+        assert _lines(stack.episode) == []
+
+        stack.gate.down = True
+        with pytest.raises(HubError):
+            await stack.poller.poll_once()
+        stack.gate.down = False
+
+        fake_world.event_ring.clear()
+        fake_world.next_seq = 1
+        for asset_id in ("city_new", "kingdom_new", "city_new"):
+            fake_world.add_event(asset_id, special1=asset_id, x=1, y=1)
+
+        await stack.poller.poll_once()
+        rows = _lines(stack.episode)
+        assert [row.type for row in rows] == ["city_new", "kingdom_new", "city_new"]
+        assert _cursor(stack.episode) == 3
+        assert stack.gate.calls[-2][1] == {"cursor": 499, "limit": 1}
+        assert stack.gate.calls[-1][1] == {"cursor": 0, "limit": PAGE_LIMIT}
 
 
 async def test_wrapped_ring_continues_from_the_saved_cursor(
