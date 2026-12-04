@@ -107,6 +107,8 @@ class TickerItem(ContractModel):
 
     text: str = Field(min_length=1)
     importance: int = Field(ge=0, le=100)
+    year: int | None = Field(default=None, ge=0)
+    god_id: str | None = None
 
 
 class TickerMessage(ContractModel):
