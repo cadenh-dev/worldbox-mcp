@@ -15,7 +15,9 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and m
 | f03-fake-bridge | 3 | running | Cursor DeepSeek Flash (max) | f02-contracts | wp/f03-fake-bridge | – | Wave 3, launched from d1d2fc0 |
 | f04-bridge-core | 4 | accepted-build | Codex sol (high) | f01-scaffold | wp/f04-bridge-core-r2 (8c61402) | – | Merged. Kiro PASS x2, Sonnet approve after 1 fix round, Opus sign-off (plugin core). Live check queued (LIVE_TESTS.md f04: registration line, ping at menu, GAME_REJECTED at menu, year, root alive). Follow-up nits: add RootProbe only after CommandLoader.Load succeeds; log each LoaderExceptions entry; read age id once in WorldTimeCommand |
 | f05-live-baseline | 1 | ready | Human | – | – | – | human; LIVE_TESTS.md. WorldBox 0.51.2 + BepInEx + WorldBoxBridge 0.6.0 + UnlockEverything installed, game not started yet |
-| x01-foundation-hardening | 3 | running | Codex sol (high) | f01-scaffold, f04-bridge-core | wp/x01-foundation-hardening | – | Extra unit from the Opus max review (2026-12-04): area-name collision fix, RootObject rename, deploy opt-in, cached schemas, root probe timing, f04 live check, Core API gaps, f01 test and gitignore fixes. Must merge before g05, g10, g12 |
+| x01-foundation-hardening | 3 | review | Codex sol (high) | f01-scaffold, f04-bridge-core | wp/x01-foundation-hardening | – | Extra unit from the Opus max review (2026-12-04): area-name collision fix, RootObject rename, deploy opt-in, cached schemas, root probe timing, f04 live check, Core API gaps, f01 test and gitignore fixes. Must merge before g05, g10, g12. Builder done at 1d8e3ea (70 C# + 248 py tests). Gate 1 (Kiro) PASS. Gate 2 (Sonnet) running; Opus sign-off required (plugin core) |
+| x02-platform-and-contracts | 3 | running | Cursor Grok 4.7 (high) | x01-foundation-hardening (built), f02-contracts | wp/x02-platform-and-contracts | – | D-17 Windows+Linux and GPU: per-OS csproj default, Makefile .NET detection, hub.toml auto paths and tts device; f02 strictness nits N1-N5. Launched from d1cb7cb + wp/x01 (pipelined) |
+| x03-gpu-packaging | 2 | todo | (route at launch) | c03-tts-engine | – | – | From the c03 review: PyPI Windows torch wheels are CPU-only and piper pulls CPU onnxruntime. Add a tts-cuda extra (CUDA torch via a uv index, onnxruntime-gpu) and document GPU install on Windows and Linux. Edits hub/pyproject.toml and uv.lock |
 | h01-hub-skeleton | 3 | running | Cursor Grok 4.7 (high) | f02-contracts | wp/h01-hub-skeleton | – | Wave 3, launched from d1d2fc0 |
 
 ## Phase 1
@@ -50,7 +52,7 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and m
 | h13-highlights | 3 | todo | Cursor Grok 4.7 (high) | h08-event-bus, h12-stats-reader | – | – |  |
 | c01-character-sheets | 3 | todo | Antigravity Hydrogen (high) | h02-god-registry | – | – |  |
 | c02-image-engine | 3 | todo | Antigravity Hydrogen (high) | c01-character-sheets | – | – |  |
-| c03-tts-engine | 3 | running | Antigravity Hydrogen (high) | f02-contracts | wp/c03-tts-engine | – | Launched from 1c7478d (pipelined, Phase 2 WP with no open dependency) |
+| c03-tts-engine | 3 | review | Antigravity Hydrogen (high) | f02-contracts | wp/c03-tts-engine | – | Launched from 1c7478d; steered for D-17 device auto/cpu/cuda. Builder done at b34b36d (267 passed, 4 skipped without the tts extra). Gate 1 (Kiro) PASS. Gate 2 (Sonnet): changes (blocker: cache/engine thread safety). Decisions in CONTRACTS 5.1/7 and c04 spec. Fix round 1 running on wp/c03-tts-engine-r2 |
 | c04-speech-queue | 3 | todo | Antigravity Hydrogen (high) | c03-tts-engine, p01-cue-clock, o01-overlay-server | – | – |  |
 | p01-cue-clock | 3 | todo | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | – | – |  |
 | p02-obs | 3 | todo | Cursor Grok 4.7 (high) | p01-cue-clock | – | – |  |

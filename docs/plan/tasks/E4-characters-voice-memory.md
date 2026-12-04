@@ -104,6 +104,8 @@ Decisions: D-07 (characters once per god, one image backend), D-08 (pluggable TT
 3. If `target_actor_id` is set and g12 commands exist, show a `bubble` marker with the first 120 chars for the duration. If `focus` is set, publish it in the event so the director can pan (p12).
 4. Publish `god_spoke` with params `text, emotion, cue_id, duration_s`.
 5. Speech from a god without a character sheet uses the default voice and the god id as the name.
+6. Text longer than 280 characters is rejected by the `SpeechRequest` model (`BAD_ARGS`) before synthesis. Record the text actually spoken (after c03 cleanup) in the cue and the `god_spoke` event.
+7. At startup call the engine's `warmup()` (CONTRACTS §7); copy each returned WAV into `episodes/<id>/audio/<cue_id>.wav` right away; call `synthesize` only through the engine (it already runs in a worker thread) and never run audio post-processing on the event loop.
 
 **Acceptance**: with `null` TTS + fake overlay sink + `FixedClock`: order of overlay messages; cue times are back-to-back when lines queue; rate limits; bubble call made only when target given.
 

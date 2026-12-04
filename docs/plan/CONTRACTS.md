@@ -206,7 +206,7 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
   "version": 1
 }
 ```
-`portraits` may hold any subset of the four emotions (c01 writes the sheet before c02 makes images); consumers fall back to `neutral`, then to `color_hex`.
+`voice.speed` is 0.5..2.0 and `voice.pitch` is -12..+12 semitones; engines reject other values with `BAD_ARGS`. `portraits` may hold any subset of the four emotions (c01 writes the sheet before c02 makes images); consumers fall back to `neutral`, then to `color_hex`.
 `Emotion = neutral | angry | pleased | shocked`.
 
 ### 5.2 SpeechRequest (input of the `speak` tool)
@@ -275,7 +275,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | `EventBus` | `publish(Event)`, `subscribe(filter) -> AsyncIterator[Event]` | `aigod.events.bus` | in-memory |
 | `ManaLedger` | `price(god, tool, args) -> int` (sync; patron checks use a cached ownership grid), `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id) -> None`, `refund(reservation_id) -> None`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None) -> None` | `aigod.mana` | – |
 | `ServiceContainer` | `get(port_name)`, `set(port_name, impl)` (sync) | `aigod.core.container` | plain dict |
-| `TtsEngine` | `synthesize(text, voice) -> Path` (wav), `voices() -> list`. `voice` is the `voice_id` string; implementations may add keyword-only `speed: float = 1.0, pitch: float = 0.0` (from `CharacterSheet.voice`). Callers get the duration from the WAV with `aigod.studio.tts.wav_duration(path)` | `aigod.studio.tts.*` | `NullTts` (writes silence) |
+| `TtsEngine` | `synthesize(text, voice) -> Path` (wav), `voices() -> list`. `voice` is the `voice_id` string; implementations may add keyword-only `speed: float = 1.0, pitch: float = 0.0` (from `CharacterSheet.voice`). Callers get the duration from the WAV with `aigod.studio.tts.wav_duration(path)`. Engines also have `async warmup()` (import, resolve the device, load the model); the hub calls it at startup and `aigod serve` exits with a clear message if it fails. The returned path may be a cache file: the caller copies it into the episode `audio/` folder at once. Synthesis runs in a worker thread, never on the event loop | `aigod.studio.tts.*` | `NullTts` (writes silence) |
 | `ImageBackend` | `generate(prompt, width: int, height: int, seed: int\|None = None) -> bytes` (png) | `aigod.studio.images.*` | `SolidColorImages` |
 | `LlmClient` | `chat(messages, tools, model, max_tokens) -> LlmResponse`. `LlmResponse = {content: str\|null, tool_calls: [{id, name, args: dict}], model, tokens_in: int, tokens_out: int, usd: float\|null}` (`usd` from the price table; null when the model has no price) | `aigod.runner.llm` | `ScriptedLlm` |
 | `ObsPort` | `start_record()`, `stop_record() -> Path`, `set_scene(name)`, `record_status()` | `aigod.studio.obs` | `FakeObs` |
