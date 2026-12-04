@@ -48,8 +48,9 @@ EXTRA_KEYS: dict[str, tuple[str, ...]] = {
     "family": ("founder_id_1", "founder_id_2"),
     "subspecies": ("species_id", "parent_id"),
     "army": ("kingdom_id", "captain_id"),
-    "alliance": (),
+    "alliance": ("founder_id",),
 }
+ALLIANCE_COLOR = "#808080"
 TEXT_EXTRA = frozenset({"founder_name", "species_id"})
 
 
@@ -121,9 +122,10 @@ def _listed(kingdom: Kingdom) -> bool:
 
 def _kingdom_detail(world: FakeWorld, kingdom: Kingdom) -> dict[str, Any]:
     overlay = _overlay(world, "kingdom", kingdom.id)
+    # The game reports a king or capital only while that object is alive.
     defaults = {
-        "king_id": kingdom.king_actor_id,
-        "capital_city_id": kingdom.capital_city_id,
+        "king_id": _alive_actor_id(world, kingdom.king_actor_id),
+        "capital_city_id": _alive_city_id(world, kingdom.capital_city_id),
         "culture_id": None,
         "religion_id": None,
         "language_id": None,
@@ -150,7 +152,10 @@ def _city_detail(world: FakeWorld, city: City) -> dict[str, Any]:
     kingdom = world.kingdom(city.kingdom_id)
     # City.getColor() returns the kingdom color. A city with no kingdom has none.
     color = kingdom.color_hex if kingdom is not None else None
-    extra = {"kingdom_id": city.kingdom_id, "leader_id": city.leader_actor_id}
+    extra = {
+        "kingdom_id": _civ_kingdom_id(world, city.kingdom_id),
+        "leader_id": _alive_actor_id(world, city.leader_actor_id),
+    }
     return _detail(
         "city",
         city.id,
@@ -167,16 +172,39 @@ def _alliance_detail(world: FakeWorld, alliance: Alliance) -> dict[str, Any]:
     population = 0
     for kingdom_id in alliance.kingdom_ids:
         population += len(world.kingdom_actors(kingdom_id))
+    overlay = _overlay(world, "alliance", alliance.id)
+    provided = overlay.get("extra") if isinstance(overlay.get("extra"), dict) else {}
+    # The real alliance always has a color. The fake uses one fixed color.
     return _detail(
         "alliance",
         alliance.id,
         alliance.name,
         population,
         alliance.created_year,
-        None,
+        ALLIANCE_COLOR,
         [],
-        {},
+        _fill_extra("alliance", provided),
     )
+
+
+def _civ_kingdom_id(world: FakeWorld, kingdom_id: int | None) -> int | None:
+    """A kingdom id only for a living civilized kingdom; wild and neutral ones are none."""
+    if kingdom_id is None:
+        return None
+    kingdom = world.kingdom(kingdom_id)
+    if kingdom is None or not kingdom.alive or kingdom.wild:
+        return None
+    return kingdom.id
+
+
+def _alive_actor_id(world: FakeWorld, actor_id: int | None) -> int | None:
+    actor = None if actor_id is None else world.actor(actor_id)
+    return actor.id if actor is not None and actor.alive else None
+
+
+def _alive_city_id(world: FakeWorld, city_id: int | None) -> int | None:
+    city = None if city_id is None else world.city(city_id)
+    return city.id if city is not None and city.alive else None
 
 
 def _record_details(world: FakeWorld, meta_type: str) -> list[dict[str, Any]]:
@@ -339,7 +367,7 @@ def _walk(
         nxt: list[dict[str, Any]] = []
         for person in frontier:
             for parent_id in (person["parent_id_1"], person["parent_id_2"]):
-                if parent_id is None:
+                if parent_id is None or parent_id == person["actor_id"]:
                     continue
                 if parent_id in nodes:
                     add_edge(parent_id, int(person["actor_id"]))
@@ -395,7 +423,7 @@ def _find(world: FakeWorld, actor_id: int) -> dict[str, Any] | None:
     actor = world.actor(actor_id)
     if actor is None:
         return None
-    return _member(actor, _parents(world, actor_id))
+    return _member(world, actor, _parents(world, actor_id))
 
 
 def _living_children(world: FakeWorld, parent_ids: set[int]) -> list[dict[str, Any]]:
@@ -403,7 +431,7 @@ def _living_children(world: FakeWorld, parent_ids: set[int]) -> list[dict[str, A
     for actor in world.actors:
         if not actor.alive:
             continue
-        member = _member(actor, _parents(world, actor.id))
+        member = _member(world, actor, _parents(world, actor.id))
         if _parent_links(member, parent_ids):
             children.append(member)
     return children
@@ -425,21 +453,25 @@ def _parent_links(member: dict[str, Any], parent_ids: set[int]) -> list[int]:
     links = []
     first = member["parent_id_1"]
     second = member["parent_id_2"]
-    if first in parent_ids:
+    own_id = member["actor_id"]
+    # A person listed as their own parent is not a family link.
+    if first in parent_ids and first != own_id:
         links.append(first)
-    if second in parent_ids and second != first:
+    if second in parent_ids and second != first and second != own_id:
         links.append(second)
     return links
 
 
-def _member(actor: Actor, parents: tuple[int | None, int | None]) -> dict[str, Any]:
+def _member(
+    world: FakeWorld, actor: Actor, parents: tuple[int | None, int | None]
+) -> dict[str, Any]:
     name = actor.name.strip() if isinstance(actor.name, str) else ""
     return {
         "actor_id": actor.id,
         "name": name or str(actor.id),
         "alive": actor.alive,
         "is_king": actor.is_king,
-        "kingdom_id": actor.kingdom_id,
+        "kingdom_id": _civ_kingdom_id(world, actor.kingdom_id),
         "parent_id_1": parents[0],
         "parent_id_2": parents[1],
     }

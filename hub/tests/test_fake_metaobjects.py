@@ -75,8 +75,7 @@ async def test_list_pages_kingdoms_and_keeps_null_facts(
     alliance = MetaSummary.model_validate(body["result"]["items"][0])
     assert alliance.name == "Northern Pact"
     assert alliance.population == 20
-    assert alliance.color_hex is None
-    assert "color_hex" in body["result"]["items"][0]
+    assert alliance.color_hex == "#808080"
 
 
 async def test_get_kingdom_and_city_use_world_facts(app: Starlette, fake_world: FakeWorld) -> None:
@@ -285,3 +284,88 @@ async def test_family_tree_includes_a_dead_ancestor(app: Starlette, fake_world: 
     FamilyTree.model_validate(body["result"])
     assert _ids(body["result"]) == [child.id, ancestor.id]
     assert body["result"]["nodes"][1]["alive"] is False
+
+
+async def test_kingdom_ids_are_civilized_only_everywhere(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    city = fake_world.cities[0]
+    actor = fake_world.actors[1]
+    fake_world.ext[EXT_KEY] = {"parents": {actor.id: [fake_world.actors[0].id]}}
+
+    status, body = await post(app, "aigod_meta_get", {"type": "city", "id": city.id})
+    assert body["result"]["extra"]["kingdom_id"] == city.kingdom_id
+    status, body = await post(app, "aigod_family_tree", {"actor_id": actor.id, "up": 0, "down": 0})
+    assert body["result"]["nodes"][0]["kingdom_id"] == actor.kingdom_id
+
+    # A kingdom that turns wild is not listed, so no id may point at it.
+    fake_world.kingdoms[0].wild = True
+    status, body = await post(app, "aigod_meta_get", {"type": "city", "id": city.id})
+    assert status == 200
+    assert body["result"]["extra"]["kingdom_id"] is None
+    status, body = await post(app, "aigod_family_tree", {"actor_id": actor.id, "up": 0, "down": 0})
+    assert body["result"]["nodes"][0]["kingdom_id"] is None
+
+    # A missing or dead kingdom reports none as well.
+    fake_world.kingdoms[0].wild = False
+    fake_world.kingdoms[0].alive = False
+    status, body = await post(app, "aigod_meta_get", {"type": "city", "id": city.id})
+    assert body["result"]["extra"]["kingdom_id"] is None
+    city.kingdom_id = 0
+    status, body = await post(app, "aigod_meta_get", {"type": "city", "id": city.id})
+    assert body["result"]["extra"]["kingdom_id"] is None
+
+
+async def test_king_capital_and_leader_are_reported_only_while_alive(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    kingdom = fake_world.kingdoms[0]
+    city = fake_world.cities[0]
+    king = fake_world.actors[0]
+    kingdom.king_actor_id = king.id
+    kingdom.capital_city_id = city.id
+    city.leader_actor_id = king.id
+
+    status, body = await post(app, "aigod_meta_get", {"type": "kingdom", "id": kingdom.id})
+    assert body["result"]["extra"]["king_id"] == king.id
+    assert body["result"]["extra"]["capital_city_id"] == city.id
+
+    king.alive = False
+    city.alive = False
+    status, body = await post(app, "aigod_meta_get", {"type": "kingdom", "id": kingdom.id})
+    assert body["result"]["extra"]["king_id"] is None
+    assert body["result"]["extra"]["capital_city_id"] is None
+    city.alive = True
+    status, body = await post(app, "aigod_meta_get", {"type": "city", "id": city.id})
+    assert body["result"]["extra"]["leader_id"] is None
+
+
+async def test_alliance_has_a_founder_fact_and_a_color(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    status, body = await post(app, "aigod_meta_get", {"type": "alliance", "id": 1})
+    assert status == 200
+    detail = MetaDetail.model_validate(body["result"])
+    assert detail.extra == {"founder_id": None}
+    assert detail.color_hex == "#808080"
+
+    fake_world.ext[EXT_KEY] = {"overlay": {"alliance": {"1": {"extra": {"founder_id": 4}}}}}
+    status, body = await post(app, "aigod_meta_get", {"type": "alliance", "id": 1})
+    assert body["result"]["extra"] == {"founder_id": 4}
+
+
+async def test_family_tree_ignores_a_self_parent_and_a_repeated_parent(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    root = fake_world.actors[1]
+    parent = fake_world.actors[0]
+    fake_world.ext[EXT_KEY] = {"parents": {root.id: [root.id, root.id]}}
+    status, body = await post(app, "aigod_family_tree", {"actor_id": root.id, "up": 3, "down": 3})
+    assert status == 200
+    assert _ids(body["result"]) == [root.id]
+    assert body["result"]["edges"] == []
+
+    fake_world.ext[EXT_KEY] = {"parents": {root.id: [parent.id, parent.id]}}
+    status, body = await post(app, "aigod_family_tree", {"actor_id": root.id, "up": 2, "down": 0})
+    assert _ids(body["result"]) == [root.id, parent.id]
+    assert _edges(body["result"]) == [(parent.id, root.id)]
