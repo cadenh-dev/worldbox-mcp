@@ -5,12 +5,18 @@ from __future__ import annotations
 import logging
 import shutil
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
 
 from aigod.contracts.errors import HubError, HubErrorCode
-from aigod.stats.snapshot import RETRY_DELAYS_S, SnapshotCopier, read_only_uri
+from aigod.stats.snapshot import (
+    MIN_RETIRE_GRACE_S,
+    RETRY_DELAYS_S,
+    SnapshotCopier,
+    read_only_uri,
+)
 
 
 @pytest.fixture
@@ -73,7 +79,12 @@ def test_recopies_after_five_seconds(fixture_db: Path, copies_dir: Path) -> None
     second = copier.snapshot_copy(fixture_db)
     assert second != first
     assert second.exists()
+    # The retired copy is kept for the grace period, then swept.
+    assert first.exists()
+    clock.advance(MIN_RETIRE_GRACE_S)
+    third = copier.snapshot_copy(fixture_db)  # re-copy; the sweep removes `first`
     assert not first.exists()
+    assert third.exists()
 
 
 def test_retries_when_the_copy_is_partial(
@@ -221,3 +232,95 @@ def test_close_sweeps_the_cached_copy_and_retired_ones(fixture_db: Path, copies_
     assert not first.exists()
     assert not second.exists()
     assert list(copies_dir.glob("aigod-stats-*.s3db")) == []
+
+
+def test_retired_copy_is_not_unlinked_before_the_grace(fixture_db: Path, copies_dir: Path) -> None:
+    clock = FakeClock()
+    copier = SnapshotCopier(
+        min_age_s=1.0, clock=clock, sleep=lambda _seconds: None, cache_dir=copies_dir
+    )
+    first = copier.snapshot_copy(fixture_db)
+    clock.advance(1.0)
+    second = copier.snapshot_copy(fixture_db)  # retires `first` at t=1
+    assert second != first
+
+    clock.advance(MIN_RETIRE_GRACE_S - 1.5)  # t=29.5: retired 28.5 s ago, inside the grace
+    third = copier.snapshot_copy(fixture_db)
+    assert third not in (first, second)
+    assert first.exists()
+
+    clock.advance(1.5)  # t=31: `first` retired 30 s ago; `second` only 1.5 s ago
+    copier.snapshot_copy(fixture_db)
+    assert not first.exists()
+    assert second.exists()
+    copier.close()
+    assert list(copies_dir.glob("aigod-stats-*.s3db")) == []
+
+
+def test_retire_grace_scales_with_a_long_min_age(fixture_db: Path, copies_dir: Path) -> None:
+    clock = FakeClock()
+    copier = SnapshotCopier(
+        min_age_s=40.0, clock=clock, sleep=lambda _seconds: None, cache_dir=copies_dir
+    )
+    first = copier.snapshot_copy(fixture_db)
+    clock.advance(40.0)
+    copier.snapshot_copy(fixture_db)  # t=40 retires `first`; grace is max(30, 80) = 80 s
+    clock.advance(40.0)
+    copier.snapshot_copy(fixture_db)  # t=80: retired 40 s ago
+    assert first.exists()
+    clock.advance(40.0)
+    copier.snapshot_copy(fixture_db)  # t=120: retired 80 s ago
+    assert not first.exists()
+
+
+def test_a_copy_of_a_different_source_is_never_served_stale(
+    tmp_path: Path, fixture_db: Path, copies_dir: Path
+) -> None:
+    other = tmp_path / "other-world.s3db"
+    shutil.copyfile(fixture_db, other)
+    _truncate(other)  # the other world's file fails validation
+    clock = FakeClock()
+    copier = SnapshotCopier(clock=clock, sleep=lambda _seconds: None, cache_dir=copies_dir)
+    copier.snapshot_copy(fixture_db)  # a fresh copy of a different path is cached
+    clock.advance(5.0)
+    with pytest.raises(HubError) as info:
+        copier.snapshot_copy(other)  # inside the stale grace, but not the same source
+    assert info.value.code == HubErrorCode.INTERNAL
+
+
+def test_close_does_not_wait_for_a_copy_in_progress(fixture_db: Path, copies_dir: Path) -> None:
+    copying = threading.Event()
+    release = threading.Event()
+
+    class SlowCopier(SnapshotCopier):
+        def _copy_and_install(self, source: Path, now: float) -> Path:
+            copying.set()
+            assert release.wait(timeout=10)
+            return super()._copy_and_install(source, now)
+
+    copier = SlowCopier(clock=FakeClock(), sleep=lambda _seconds: None, cache_dir=copies_dir)
+    worker = threading.Thread(target=copier.snapshot_copy, args=(fixture_db,))
+    worker.start()
+    try:
+        assert copying.wait(timeout=10)
+        finished = threading.Event()
+        closer = threading.Thread(target=lambda: (copier.close(), finished.set()))
+        closer.start()
+        assert finished.wait(timeout=5)  # close() returned while the copy was blocked
+        closer.join()
+    finally:
+        release.set()
+        worker.join()
+    copier.close()
+    assert list(copies_dir.glob("aigod-stats-*.s3db")) == []
+
+
+def test_snapshot_copy_recopies_when_the_cached_file_vanished(
+    fixture_db: Path, copies_dir: Path
+) -> None:
+    copier = SnapshotCopier(clock=FakeClock(), sleep=lambda _seconds: None, cache_dir=copies_dir)
+    first = copier.snapshot_copy(fixture_db)
+    first.unlink()
+    second = copier.snapshot_copy(fixture_db)  # still inside min_age_s
+    assert second != first
+    assert second.exists()

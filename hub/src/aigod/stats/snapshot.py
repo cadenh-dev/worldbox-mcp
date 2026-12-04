@@ -5,10 +5,15 @@ it may keep the file open, so a copy can fail or arrive half-written. Every
 copy is validated with the SQLite header and `PRAGMA quick_check` and retried
 up to three times. A validated copy is reused for `min_age_s` seconds.
 
-Every copy is its own temp file, and an old copy is never unlinked inside the
-copy path while a query may still read it: retired copies are swept with
-unlinks that ignore `OSError` and retry on the next copy and in `close()`.
-All methods are blocking; async callers run them with `asyncio.to_thread`.
+Every copy is its own temp file, and an old copy is never unlinked while a
+query may still read it. A re-copy retires the previous copy with a retire
+time; a retired copy is swept only after `max(30 s, 2 * min_age_s)`, so a
+caller that got the path from `snapshot_copy` and has not opened it yet still
+finds it. Sweeps ignore `OSError` and retry on the next copy and in `close()`.
+
+`snapshot_copy` and `close` are blocking; async callers run `snapshot_copy`
+with `asyncio.to_thread`. `close()` never waits for a copy in progress, so it
+is safe to call from the event loop thread.
 """
 
 from __future__ import annotations
@@ -34,6 +39,8 @@ TRIES = 3
 DEFAULT_MIN_AGE_S = 5.0
 # A refresh that fails still serves a cached copy younger than this.
 STALE_GRACE_S = 60.0
+# A retired copy is kept at least this long: max(this, 2 * min_age_s).
+MIN_RETIRE_GRACE_S = 30.0
 COPY_PREFIX = "aigod-stats-"
 COPY_SUFFIX = ".s3db"
 
@@ -83,9 +90,14 @@ class SnapshotCopier:
         self._cache_dir = Path(cache_dir) if cache_dir is not None else None
         if self._cache_dir is not None:
             self._cache_dir.mkdir(parents=True, exist_ok=True)
+        # `_copy_lock` serializes copies and is held during file I/O.
+        # `_lock` guards `_cached` and `_retired` and is only ever held briefly,
+        # so `close()` never waits behind a slow copy.
+        self._retire_grace_s = max(MIN_RETIRE_GRACE_S, 2 * min_age_s)
         self._cached: _CachedCopy | None = None
-        self._retired: list[Path] = []
+        self._retired: list[tuple[Path, float]] = []
         self._lock = threading.Lock()
+        self._copy_lock = threading.Lock()
 
     def snapshot_copy(self, path: str | Path) -> Path:
         """Return a readable copy of `path`, reusing one younger than 5 s.
@@ -94,6 +106,11 @@ class SnapshotCopier:
         the retries, and `HubError(INTERNAL)` when all three copies fail —
         unless the cached copy of the same source is younger than
         `STALE_GRACE_S`, which is then served with a warning.
+
+        The stale grace only ever serves a copy of the *same* source path, so
+        it can serve the previous world's data while a freshly written file at
+        that path still fails validation (up to `STALE_GRACE_S`). A copy of a
+        different source path is never served stale.
         """
         source = Path(path)
         if not source.is_file():
@@ -104,15 +121,17 @@ class SnapshotCopier:
             )
         failure: Exception | None = None
         for attempt in range(TRIES):
-            # The lock covers only the copy attempt and the cache update;
-            # the retry sleeps always run without it.
-            with self._lock:
+            # The copy lock covers only the copy attempt; the retry sleeps
+            # always run without it.
+            with self._copy_lock:
                 now = self._clock()
-                cached = self._cached
+                with self._lock:
+                    cached = self._cached
                 if (
                     cached is not None
                     and cached.source == source
                     and now - cached.at < self._min_age_s
+                    and cached.path.exists()
                 ):
                     return cached.path
                 try:
@@ -132,6 +151,9 @@ class SnapshotCopier:
     def close(self) -> None:
         """Sweep every copy this copier made: the cached one and retired ones.
 
+        Idempotent, and it does not wait for a copy in progress (only for the
+        short state lock), so the event loop thread may call it. A copy that
+        finishes after `close()` stays installed until the next `close()`.
         A file a query still holds open cannot be removed on Windows; it is
         left behind with a warning instead of raising.
         """
@@ -140,17 +162,17 @@ class SnapshotCopier:
             if self._cached is not None:
                 paths.append(self._cached.path)
                 self._cached = None
-            paths.extend(self._retired)
+            paths.extend(path for path, _retired_at in self._retired)
             self._retired = []
-            for path in paths:
-                if not _try_unlink(path):
-                    logger.warning("could not remove stats copy %s (still in use)", path)
+        for path in paths:
+            if not _try_unlink(path):
+                logger.warning("could not remove stats copy %s (still in use)", path)
 
     def _copy_and_install(self, source: Path, now: float) -> Path:
         """Copy and validate into a unique temp file, then install it.
 
-        The caller holds the lock and owns `self._cached`. A failed attempt
-        removes its own temp file, so copies never pile up on failure.
+        The caller holds `_copy_lock`. A failed attempt removes its own temp
+        file, so copies never pile up on failure.
         """
         handle, name = tempfile.mkstemp(dir=self._cache_dir, prefix=COPY_PREFIX, suffix=COPY_SUFFIX)
         os.close(handle)
@@ -161,11 +183,12 @@ class SnapshotCopier:
         except BaseException:
             _try_unlink(target)
             raise
-        previous = self._cached
-        self._cached = _CachedCopy(source=source, path=target, at=now)
-        if previous is not None:
-            self._retired.append(previous.path)
-        self._sweep_locked()
+        with self._lock:
+            previous = self._cached
+            self._cached = _CachedCopy(source=source, path=target, at=now)
+            if previous is not None:
+                self._retired.append((previous.path, now))
+            self._sweep_locked(now)
         return target
 
     def _stale_or_fail(self, source: Path, failure: Exception | None) -> Path:
@@ -173,7 +196,12 @@ class SnapshotCopier:
         with self._lock:
             now = self._clock()
             cached = self._cached
-            if cached is not None and cached.source == source and now - cached.at < STALE_GRACE_S:
+            if (
+                cached is not None
+                and cached.source == source
+                and now - cached.at < STALE_GRACE_S
+                and cached.path.exists()
+            ):
                 logger.warning(
                     "stats copy of %s failed (%s); serving the cached copy from %.1f s ago",
                     source,
@@ -187,10 +215,17 @@ class SnapshotCopier:
             detail={"path": str(source), "reason": str(failure)},
         )
 
-    def _sweep_locked(self) -> None:
-        """Unlink retired copies; those still in use wait for the next sweep."""
-        if self._retired:
-            self._retired = [path for path in self._retired if not _try_unlink(path)]
+    def _sweep_locked(self, now: float) -> None:
+        """Unlink copies retired longer than the grace; in-use ones wait.
+
+        The caller holds `_lock`. A copy retired more recently than the grace
+        may still be handed to a caller that has not opened it yet.
+        """
+        self._retired = [
+            (path, retired_at)
+            for path, retired_at in self._retired
+            if now - retired_at < self._retire_grace_s or not _try_unlink(path)
+        ]
 
 
 def _validate_sqlite(path: Path) -> None:
