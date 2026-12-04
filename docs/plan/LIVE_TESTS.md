@@ -50,6 +50,7 @@ Each C# WP adds `hub/livecheck/checks/<wp>.py`. Run `uv run aigod livecheck <wp-
 | g08 | Kingdom, city, culture and family facts match the game's windows; the king's family tree looks right |
 | g09 | A new book appears in a library and its renamed title shows in the tooltip |
 | g14 | A kingdom and a city are renamed and recolored on the map and banners, then restored |
+| g04 | The check spawns its own human (you confirm its id in Unit Info); it walks about 20 tiles (the check reports the distance after 10 s) and stops; you kill only the spawned human and a second spawned human's attack on it is refused. No existing unit is ordered or killed |
 
 ## Hub checks against real game data
 
