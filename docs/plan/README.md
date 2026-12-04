@@ -2,7 +2,7 @@
 
 AI agents play gods inside WorldBox. Several gods share one world, pay mana for their powers, talk with voices and portraits, and every episode is recorded and turned into video.
 
-This folder is the complete plan. It holds no code. Work is cut into **75 work packages (WPs)**. Each WP has a fixed write scope, a spec, acceptance tests and a target model, so a fleet of agents (Codex for the hardest, Cursor Grok 4.7 and DeepSeek V4.1 Flash for most backend work, Antigravity Hydrogen for overlay, voice and narrative, Mistral Large 4 and GLM 5.3 on Mistral Vibe for self-contained modules, GLM 5.3 Flash and DeepSeek Flash for small low-context ones) can build them in parallel without merge conflicts. Kiro (Haiku 5.5) and Claude Sonnet 5.5 review every WP; HANDOFF.md has the routing matrix.
+This folder is the complete plan. It holds no code. Work is cut into **75 work packages (WPs)**. Each WP has a fixed write scope, a spec, acceptance tests and a target model, so a fleet of agents (Codex for the hardest, Cursor Grok 4.7 and DeepSeek V4.1 Flash for most backend work, Antigravity Hydrogen for overlay, voice and narrative, Mistral Large 4 and GLM 5.3 on Mistral Vibe for self-contained and small low-context modules) can build them in parallel without merge conflicts. Kiro (Haiku 5.5) and Claude Sonnet 5.5 review every WP; HANDOFF.md has the routing matrix.
 
 ## Read in this order
 

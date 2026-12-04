@@ -53,7 +53,7 @@ Pass only option ids the target declares. Options not listed here use the defaul
 | D | Overlay frontend (E6), characters and voice (E4), persona, narrative, lore and audience work (E7), multimodal, large context | Antigravity · Gemini 4 Hydrogen | `antigravity:gemini-4-hydrogen#thought_level=high` (depth 3) or `=medium` (depth ≤ 2) | h15, c01–c05, p06, p07, p09–p11, o02–o07, a01–a04, l01, l03 |
 | E | Medium, self-contained modules: text and file formats, cue and lore logs | Mistral Vibe · Mistral Large 4 | `acpRegistry_mistral_vibe:mistral-large-4-0#thinking=high,mode=auto-approve` | p03, p08, r02, c06 |
 | E | Medium, self-contained modules: readers, clocks, single rule evaluators, small endpoints | Mistral Vibe · GLM 5.3 | `acpRegistry_mistral_vibe:zai-glm-5-3#thinking=max,mode=auto-approve` (depth 3) or `thinking=high` (depth ≤ 2) | h12, p01, r04, r07 |
-| F | Small, single-module, low context (§3.1) | Cursor · GLM 5.3 Flash; Mistral Vibe · DeepSeek V4.1 Flash | `cursor:glm-5p3-flash#reasoning=high`; `acpRegistry_mistral_vibe:deepseek-v4-1-flash-1017#thinking=high,mode=auto-approve` | GLM 5.3 Flash: h10, l02. DeepSeek Flash: h07 |
+| F | Small, single-module, low context (§3.1) | Mistral Vibe · GLM 5.3; Mistral Vibe · DeepSeek V4.1 Flash | `acpRegistry_mistral_vibe:zai-glm-5-3#thinking=high,mode=auto-approve`; `acpRegistry_mistral_vibe:deepseek-v4-1-flash-1017#thinking=high,mode=auto-approve` | GLM 5.3: h10, l02. DeepSeek Flash: h07. Both get the §3.1 brief |
 | QA | Gate 1, tests, hygiene | Kiro · Haiku 5.5 | `kiro:claude-haiku-5.5#effortLevel=medium` | – |
 | Review | Gate 2, escalation fixer, overflow builder | Claude Code · Sonnet 5.5 | `claudePersonal:claude-sonnet-5-5#effort=high` | – |
 | Research | Delegated web research | Antigravity · Gemini 4 Hydrogen | `antigravity:gemini-4-hydrogen#thought_level=medium` | – (none planned) |
@@ -67,7 +67,7 @@ Notes on the live catalog (2026-12-03, DESKTOP-BQN5VN2):
 - **Mistral Vibe:** use `acpRegistry_mistral_vibe`; the second instance `mistralVibe` is disabled. It offers `mistral-large-4-0`, `zai-glm-5-3` and `deepseek-v4-1-flash-1017`. Its `mode` defaults to `accept-edits`, which would stall an unattended unit on the first shell command, so every route passes `mode=auto-approve`. Confirm that on the first Mistral launch.
 - **DeepSeek V4.1 Flash** has four live ids: `cursor:deepseek-v41-flash-1017` (tier C), `acpRegistry_mistral_vibe:deepseek-v4-1-flash-1017` (tier F), `opencode:opencode-go/deepseek-v4.1-flash` (paid Go tier, overflow, off-peak gated) and `opencode:opencode/deepseek-v4.1-flash-free` (overflow).
 - **Antigravity:** two instances with the same model, `antigravity` (Caden) and `antigravity_zach`. The reasoning option is `thought_level`, not `thinking_level`. `gemini-3.8-flash` is not offered; Hydrogen replaces it, also for web research (DECISIONS O-08).
-- **GLM 5.3** is offered both by Mistral Vibe (tier E primary) and Cursor (`cursor:glm-5p3`, overflow). Tier E runs on Mistral Vibe to keep Cursor's quota for its 31 tier B and C WPs.
+- **Cursor runs only Grok and DeepSeek** (user rule, 2026-12-03). GLM 5.3 runs only on Mistral Vibe (`zai-glm-5-3`), never on Cursor (`cursor:glm-5p3`, `cursor:glm-5p3-flash`). Mistral Vibe has no GLM 5.3 Flash, so the GLM slot in tier F uses GLM 5.3 with the low-context brief. The routing policy blocks Cursor's other models with a `role_restrictions` rule.
 
 ### 2.1 Overflow and fallback
 
@@ -77,10 +77,10 @@ On a 429 or a deferral, mark the target cooling down and report. Do not hammer i
 |---|---|---|
 | A · Codex | Sonnet 5.5 builds it (E1, E2, E3, E5 WPs only) | ask |
 | B · Grok 4.7 | Sonnet 5.5 builds it (E0, E1, E2, E3, E5 WPs). o01 (E6): ask | ask |
-| C · Cursor DeepSeek Flash | `opencode:opencode-go/deepseek-v4.1-flash` (same model, other quota; off-peak gate), then `opencode:opencode/deepseek-v4.1-flash-free`, then tier E GLM 5.3 | ask |
+| C · Cursor DeepSeek Flash | `opencode:opencode-go/deepseek-v4.1-flash` (same model, other quota; off-peak gate), then `opencode:opencode/deepseek-v4.1-flash-free`, then Mistral Vibe GLM 5.3 | ask |
 | D · Hydrogen (`antigravity`) | `antigravity_zach:gemini-4-hydrogen` (same model, other account) | ask; Grok 4.7 suits the backend-only D WPs (c03, c05, a01, a02) |
-| E · Mistral Large 4 | Mistral Vibe GLM 5.3, then `cursor:glm-5p3` | ask |
-| E · Mistral Vibe GLM 5.3 | `cursor:glm-5p3` (same model), then Mistral Large 4 | ask |
+| E · Mistral Large 4 | Mistral Vibe GLM 5.3, then Cursor DeepSeek Flash | ask |
+| E · Mistral Vibe GLM 5.3 | Mistral Large 4, then Cursor DeepSeek Flash | ask |
 | F · low-context | the other tier F target, then `opencode:opencode/deepseek-v4.1-flash-free` with the same tier F brief | ask |
 | QA · Kiro Haiku 5.5 | `claudePersonal:claude-haiku-5-5#effort=medium`, then `claudeAgent:claude-haiku-5-5` | ask |
 | Review · Sonnet 5.5 | `claudeAgent:claude-sonnet-5-5` (Claude Caden). If both are limited, Opus reviews only depth-4 or shared-interface WPs; others wait | – |

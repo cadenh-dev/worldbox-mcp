@@ -83,7 +83,7 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ## l02-naming — Names that fit each language (needs-refine)
 
-| Phase 4 · implementation · 2 · Cursor GLM 5.3 Flash (high, low-context) · depends on g08, g14 |
+| Phase 4 · implementation · 2 · Mistral Vibe GLM 5.3 (high, low-context) · depends on g08, g14 |
 |---|
 
 **Objective.** When a god renames a kingdom, city or champion, it can ask for a name that sounds like that kingdom's language.

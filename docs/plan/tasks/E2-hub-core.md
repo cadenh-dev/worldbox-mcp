@@ -272,7 +272,7 @@ class ToolResult:
 |---|---|
 | Phase | 1 |
 | Role · depth | implementation · 2 |
-| Target | Cursor · GLM 5.3 Flash (reasoning=high) · low-context tier |
+| Target | Mistral Vibe · GLM 5.3 (thinking=high) · low-context tier |
 | Depends on | h03-mcp-server |
 | Read | CONTRACTS.md §4.1 |
 

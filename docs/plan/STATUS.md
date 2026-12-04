@@ -4,13 +4,13 @@ Owned by the orchestrating agent. Delegated agents never edit this file. Update 
 
 States: `todo` (dependencies not accepted) · `ready` (can launch) · `needs-refine` (run a design unit first, HANDOFF.md §6) · `running` · `review` · `accepted-build` (C#: built and tested without the game) · `accepted-live` (C#: live checks passed) · `accepted` (Python/web) · `blocked`.
 
-Last update: 2026-12-03. Nothing is launched yet. Targets follow the fleet routing matrix in HANDOFF.md §2 (re-read on DESKTOP-BQN5VN2: Claude roles on Claude Zach, Kiro on Haiku 5.5, tier E and the DeepSeek low-context slot on Mistral Vibe). The plan is committed on branch `ai-god-plan` (pushed to github.com/cadenh-dev/worldbox-mcp), not on `main`.
+Last update: 2026-12-03. Wave 1 (f01) is running. Targets follow the fleet routing matrix in HANDOFF.md §2 (re-read on DESKTOP-BQN5VN2: Claude roles on Claude Zach, Kiro on Haiku 5.5, tier E and the DeepSeek low-context slot on Mistral Vibe). The plan is committed on branch `ai-god-plan`, not on `main`. `origin` has it up to c5c33ed; later commits are local until the user asks for a push.
 
 ## Phase 0
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| f01-scaffold | 2 | ready | Cursor DeepSeek Flash (high) | – | – | – | Wave 1; plan in plan.wave1.json. |
+| f01-scaffold | 2 | review | Cursor DeepSeek Flash (high) | – | wp/f01-scaffold | – | Wave 1 from 5bd03bf; builder done at 2b78dd8 (make check green per builder). Gate 1 (Kiro) running |
 | f02-contracts | 3 | todo | Cursor Grok 4.7 (high) | f01-scaffold | – | – |  |
 | f03-fake-bridge | 3 | todo | Cursor DeepSeek Flash (max) | f02-contracts | – | – |  |
 | f04-bridge-core | 4 | todo | Codex sol (high) | f01-scaffold | – | – | C#: needs live check |
@@ -34,7 +34,7 @@ Last update: 2026-12-03. Nothing is launched yet. Targets follow the fleet routi
 | h07-time-control | 2 | todo | Mistral Vibe DeepSeek Flash (high, low-context) | h03-mcp-server | – | – |  |
 | h08-event-bus | 3 | todo | Cursor Grok 4.7 (high) | h01-hub-skeleton, f03-fake-bridge | – | – |  |
 | h09-subscriptions | 3 | todo | Cursor DeepSeek Flash (max) | h08-event-bus, h03-mcp-server | – | – |  |
-| h10-decision-log | 2 | todo | Cursor GLM 5.3 Flash (high, low-context) | h03-mcp-server | – | – |  |
+| h10-decision-log | 2 | todo | Mistral Vibe GLM 5.3 (high, low-context) | h03-mcp-server | – | – |  |
 | h11-snapshots | 3 | todo | Cursor Grok 4.7 (high) | h05-tools-act, h08-event-bus | – | – |  |
 | h12-stats-reader | 3 | todo | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | – | – |  |
 | h15-persona-prompts | 2 | todo | Antigravity Hydrogen (medium) | h04-tools-observe, h05-tools-act | – | – |  |
@@ -92,7 +92,7 @@ Last update: 2026-12-03. Nothing is launched yet. Targets follow the fleet routi
 | c05-memory | 3 | needs-refine | Antigravity Hydrogen (high) | h03 | – | – |  |
 | c06-world-bible | 2 | needs-refine | Mistral Vibe Mistral Large 4 (high) | h03 | – | – |  |
 | l01-books-authoring | 2 | needs-refine | Antigravity Hydrogen (medium) | g09, c06 | – | – |  |
-| l02-naming | 2 | needs-refine | Cursor GLM 5.3 Flash (high, low-context) | g08, g14 | – | – |  |
+| l02-naming | 2 | needs-refine | Mistral Vibe GLM 5.3 (high, low-context) | g08, g14 | – | – |  |
 
 ## Phase 5
 
