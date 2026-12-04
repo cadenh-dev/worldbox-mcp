@@ -3,7 +3,9 @@
 Run with `uv run aigod livecheck g04` while WorldBox is running with a loaded world.
 
 `aigod_actor_order` changes nothing the bridge can read back: the order reaches the unit's
-AI and the unit walks, so most of this check is the human watching. The steps are
+AI and the unit walks, so most of this check is the human watching. Units are found with
+`aigod_actor_get` (g02, which this work package depends on), and the map size comes from
+the upstream `get_world_state`. The steps are
 
 - find a living unit (and a second one, to be killed later),
 - `go_to` a tile 20 tiles away and ask the human whether the unit walks there,

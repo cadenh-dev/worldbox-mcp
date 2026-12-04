@@ -21,11 +21,13 @@ internal static class ActorOrderRunner
                 return GoTo(world, actor, request);
             case OrderAction.Attack:
                 return Attack(world, actor, request);
-            default:
-                // OrderRequest.From accepts only the three actions, and stop takes no
-                // further argument.
+            case OrderAction.Stop:
                 ActorOrders.Stop(actor);
                 return OrderOutcome.Accept().ToJson();
+            default:
+                // OrderRequest.From accepts only the three actions.
+                throw new InvalidOperationException(
+                    FormattableString.Invariant($"unknown action '{request.Action}'"));
         }
     }
 

@@ -4,17 +4,18 @@ using Newtonsoft.Json.Linq;
 namespace AiGodBridge.Core.Orders;
 
 /// <summary>
-/// One validated `aigod_actor_order` call: the actor, the action, and only the arguments
-/// that action uses.
+/// One validated <c>aigod_actor_order</c> call: the actor, the action, and only the
+/// arguments that action uses.
 ///
 /// Which arguments an action requires is a property of the action, not of the JSON schema
-/// (the contract declares `x`, `y` and `target_actor_id` optional for every action), so the
-/// rules live here where they have tests. An argument that belongs to another action is
-/// `BAD_ARGS`, never silently ignored.
+/// (the contract declares <c>x</c>, <c>y</c> and <c>target_actor_id</c> optional for every
+/// action), so the rules live here where they have tests. An argument that belongs to
+/// another action is <c>BAD_ARGS</c>, never silently ignored.
 /// </summary>
 public sealed class OrderRequest
 {
-    private static readonly string[] Declared = { "actor_id", "action", "x", "y", "target_actor_id" };
+    private static readonly string[] Declared =
+        { "actor_id", "action", "x", "y", "target_actor_id" };
 
     private OrderRequest(long actorId, string action, int? x, int? y, long? targetActorId)
     {
@@ -68,9 +69,13 @@ public sealed class OrderRequest
                 if (targetActorId == actorId)
                     throw new ArgError("target_actor_id", "an actor cannot attack itself");
                 return new OrderRequest(actorId, action, null, null, targetActorId);
-            default:
+            case OrderAction.Stop:
                 RejectOther(args, action, "x", "y", "target_actor_id");
                 return new OrderRequest(actorId, action, null, null, null);
+            default:
+                // Args.Enum already refused every other action.
+                throw new ArgError("action",
+                    FormattableString.Invariant($"must be one of: {string.Join(", ", OrderAction.All)}"));
         }
     }
 
