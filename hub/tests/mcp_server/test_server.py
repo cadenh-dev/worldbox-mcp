@@ -84,7 +84,7 @@ async def test_mcp_real_socket(app_with_action, mode, caplog):
         async def god_calls():
             async with mcp_client(url, GOD_TOKEN, mode) as god:
                 tools = {tool.name: tool for tool in (await god.list_tools()).tools}
-                assert set(tools) == {"whoami", "help", "test_action"}
+                assert set(tools) == {"whoami", "help", "test_action", "create_character"}
                 assert tools["test_action"].annotations.read_only_hint is False
                 assert tools["whoami"].annotations.read_only_hint is True
                 intent = tools["test_action"].input_schema["properties"]["intent"]
@@ -167,7 +167,7 @@ async def test_role_filtering_and_context_cleanup(app_with_action):
             transport=httpx.ASGITransport(app), base_url="http://localhost:8730"
         ) as http:
             for token, expected in (
-                (GOD_TOKEN, {"whoami", "help", "test_action"}),
+                (GOD_TOKEN, {"whoami", "help", "test_action", "create_character"}),
                 (OBSERVER_TOKEN, {"whoami", "help"}),
             ):
                 response = await http.post(
