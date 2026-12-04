@@ -259,7 +259,8 @@ def _last_hub_seq(path: Path) -> int:
             try:
                 payload = json.loads(text.decode("utf-8"))
             except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                if handle.read(1):
+                # Like h10: only non-blank lines after it make it a middle line.
+                if any(rest.strip() for rest in handle):
                     raise HubError(HubErrorCode.INTERNAL, f"invalid events.jsonl: {exc}") from exc
                 handle.truncate(valid_end)
                 logger.warning("truncated invalid trailing line in %s", path)
