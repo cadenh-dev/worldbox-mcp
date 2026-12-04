@@ -68,10 +68,15 @@ public static class Args
             const int maxShown = 10;
             var message = $"must be one of: {string.Join(", ", allowed.Take(maxShown))}";
             if (allowed.Length > maxShown)
+            {
                 message += $", ... and {allowed.Length - maxShown} more";
-            var hints = Suggest.Top(value, allowed);
-            if (hints.Count > 0)
-                message += $". Did you mean: {string.Join(", ", hints)}?";
+                if (value.Length <= Suggest.MaxInputLength)
+                {
+                    var hints = Suggest.Top(value, allowed);
+                    if (hints.Count > 0)
+                        message += $". Did you mean: {string.Join(", ", hints)}?";
+                }
+            }
             throw new ArgError(name, message);
         }
 

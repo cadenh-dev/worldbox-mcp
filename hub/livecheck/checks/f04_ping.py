@@ -1,9 +1,19 @@
 import asyncio
+import re
 from collections.abc import Callable, Mapping
 from typing import Any
 
 WP_ID = "f04"
 TITLE = "AiGodBridge ping and world time"
+
+_RETRYABLE_PING_CODES = {"BRIDGE_UNAVAILABLE", "UNKNOWN_COMMAND", "BUSY", "MAIN_THREAD_TIMEOUT"}
+_VERSION_NUMBER = r"(?:0|[1-9][0-9]*)"
+_PRERELEASE_ID = rf"(?:{_VERSION_NUMBER}|[0-9]*[a-zA-Z-][0-9a-zA-Z-]*)"
+_SEMVER = re.compile(
+    rf"{_VERSION_NUMBER}\.{_VERSION_NUMBER}\.{_VERSION_NUMBER}"
+    rf"(?:-{_PRERELEASE_ID}(?:\.{_PRERELEASE_ID})*)?"
+    r"(?:\+[0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*)?"
+)
 
 
 def _bridge_error_code(error: Exception) -> str | None:
@@ -19,20 +29,32 @@ def _bridge_error_code(error: Exception) -> str | None:
 
 
 async def _wait_for_ping(bridge: Any) -> Any:
+    last_error = None
+    timeout = asyncio.timeout(180)
     try:
-        async with asyncio.timeout(180):
+        async with timeout:
             while True:
                 try:
                     return await bridge.call("aigod_ping", {})
                 except Exception as error:
                     code = _bridge_error_code(error)
-                    if code not in {"BRIDGE_UNAVAILABLE", "UNKNOWN_COMMAND"} and not (
-                        code is None and isinstance(error, OSError)
-                    ):
+                    direct_code = getattr(error, "code", None)
+                    retryable = (
+                        code in _RETRYABLE_PING_CODES
+                        or (isinstance(direct_code, str) and direct_code in _RETRYABLE_PING_CODES)
+                        or (code is None and isinstance(error, OSError))
+                    )
+                    if not retryable:
                         raise
+                    last_error = error
                 await asyncio.sleep(1)
     except TimeoutError as error:
-        raise TimeoutError("aigod_ping did not respond within 180 seconds") from error
+        if not timeout.expired():
+            raise
+        message = "aigod_ping did not respond within 180 seconds"
+        if last_error is not None:
+            message += f". Last error: {last_error}"
+        raise TimeoutError(message) from error
 
 
 def _validate_ping(ping: Any) -> str | None:
@@ -40,13 +62,33 @@ def _validate_ping(ping: Any) -> str | None:
         return "Expected an object"
 
     year = ping.get("year")
+    version = ping.get("plugin_version")
     invalid = [
         field
         for field, valid in (
-            ("plugin_version", ping.get("plugin_version") == "0.1.0"),
+            ("plugin_version", isinstance(version, str) and _SEMVER.fullmatch(version)),
             ("game_version", isinstance(ping.get("game_version"), str)),
             ("world_loaded", isinstance(ping.get("world_loaded"), bool)),
             ("year", year is None or type(year) is int),
+        )
+        if not valid
+    ]
+    return f"Invalid fields: {', '.join(invalid)}" if invalid else None
+
+
+def _validate_world_time(world_time: Any) -> str | None:
+    if not isinstance(world_time, Mapping):
+        return "Expected an object"
+
+    speed_id = world_time.get("speed_id")
+    invalid = [
+        field
+        for field, valid in (
+            ("year", type(world_time.get("year")) is int),
+            ("game_time", type(world_time.get("game_time")) in (int, float)),
+            ("paused", isinstance(world_time.get("paused"), bool)),
+            ("age_id", isinstance(world_time.get("age_id"), str)),
+            ("speed_id", speed_id is None or isinstance(speed_id, str)),
         )
         if not valid
     ]
@@ -81,49 +123,38 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
         steps.append(("Load a world", False, "Retry after loading a world"))
         return steps
 
-    try:
-        ping = await bridge.call("aigod_ping", {})
-    except Exception as error:
-        steps.append(("aigod_ping after load", False, str(error)))
-        return steps
-    if problem := _validate_ping(ping):
-        steps.append(("aigod_ping after load", False, problem))
-        return steps
-    if not ping["world_loaded"]:
-        steps.append(("aigod_ping after load", False, "world_loaded=false"))
-        return steps
-    steps.append(("aigod_ping after load", True, "world_loaded=true"))
+    # The game can advance to a new year between the two calls.
+    for attempt in range(2):
+        ping_step = "aigod_ping after load" if attempt == 0 else "aigod_ping re-read"
+        try:
+            ping = await bridge.call("aigod_ping", {})
+        except Exception as error:
+            steps.append((ping_step, False, str(error)))
+            return steps
+        if problem := _validate_ping(ping):
+            steps.append((ping_step, False, problem))
+            return steps
+        if not ping["world_loaded"]:
+            steps.append((ping_step, False, "world_loaded=false"))
+            return steps
+        if attempt == 0:
+            steps.append((ping_step, True, "world_loaded=true"))
 
-    try:
-        world_time = await bridge.call("aigod_world_time", {})
-    except Exception as error:
-        steps.append(("aigod_world_time", False, str(error)))
-        return steps
+        try:
+            world_time = await bridge.call("aigod_world_time", {})
+        except Exception as error:
+            steps.append(("aigod_world_time", False, str(error)))
+            return steps
+        if problem := _validate_world_time(world_time):
+            steps.append(("aigod_world_time", False, problem))
+            return steps
 
-    if not isinstance(world_time, Mapping):
-        steps.append(("aigod_world_time", False, "Expected an object"))
-        return steps
-
-    year = world_time.get("year")
-    game_time = world_time.get("game_time")
-    speed_id = world_time.get("speed_id")
-    invalid = [
-        field
-        for field, valid in (
-            ("year", type(year) is int),
-            ("game_time", type(game_time) in (int, float)),
-            ("paused", isinstance(world_time.get("paused"), bool)),
-            ("age_id", isinstance(world_time.get("age_id"), str)),
-            ("speed_id", speed_id is None or isinstance(speed_id, str)),
-        )
-        if not valid
-    ]
-    if invalid:
-        steps.append(("aigod_world_time", False, f"Invalid fields: {', '.join(invalid)}"))
-        return steps
+        ping_year = ping.get("year")
+        year = world_time["year"]
+        if ping_year == year:
+            break
 
     steps.append(("aigod_world_time", True, f"Reported year: {year}"))
-    ping_year = ping.get("year")
     if ping_year != year:
         steps.append(("Compare bridge years", False, f"ping={ping_year}, world_time={year}"))
         return steps

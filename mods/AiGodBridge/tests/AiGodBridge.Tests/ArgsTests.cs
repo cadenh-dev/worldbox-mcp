@@ -138,7 +138,7 @@ public sealed class ArgsTests
             Assert.Throws<ArgError>(() => Args.OptionalFloat(args, "number", 0, 2.5f)).Message);
         Assert.Equal("label: must have at most 2 characters",
             Assert.Throws<ArgError>(() => Args.OptionalStr(args, "label", 2)).Message);
-        Assert.Equal("label: must be one of: dog. Did you mean: dog?",
+        Assert.Equal("label: must be one of: dog",
             Assert.Throws<ArgError>(() => Args.OptionalEnum(args, "label", new[] { "dog" })).Message);
         Assert.Equal("numbers[1]: must be between 1 and 2",
             Assert.Throws<ArgError>(() => Args.OptionalIntList(args, "numbers", 1, 2)).Message);
@@ -203,6 +203,32 @@ public sealed class ArgsTests
         var message = Assert.Throws<ArgError>(() => Args.Enum(args, "v", allowed)).Message;
         Assert.Equal("v: must be one of: " + string.Join(", ", allowed.Take(10))
             + ", ... and 8 more. Did you mean: cat0, cat1, cat2, cat3, cat4?", message);
+    }
+
+    [Fact]
+    public void ShowsEveryEnumChoiceWithoutHintsWhenThereAreTen()
+    {
+        var args = new JObject { ["v"] = "typo" };
+        var allowed = Enumerable.Range(0, 10).Select(i => $"option{i}").ToArray();
+
+        var error = Assert.Throws<ArgError>(() => Args.Enum(args, "v", allowed));
+
+        Assert.Equal("v: must be one of: " + string.Join(", ", allowed), error.Message);
+    }
+
+    [Theory]
+    [InlineData(64, true)]
+    [InlineData(65, false)]
+    public void SkipsEnumHintsForValuesLongerThan64Characters(int valueLength, bool expectsHints)
+    {
+        var args = new JObject { ["v"] = new string('a', valueLength) };
+        var allowed = Enumerable.Range(0, 11).Select(i => $"option{i}").ToArray();
+
+        var error = Assert.Throws<ArgError>(() => Args.OptionalEnum(args, "v", allowed));
+
+        Assert.StartsWith("v: must be one of: " + string.Join(", ", allowed.Take(10))
+            + ", ... and 1 more", error.Message);
+        Assert.Equal(expectsHints, error.Message.Contains("Did you mean:"));
     }
 
     [Fact]

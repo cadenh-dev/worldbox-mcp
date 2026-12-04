@@ -17,8 +17,8 @@ public abstract class AiGodCommandBase : ICommand
     public abstract string Description { get; }
     // Built during registration. Schema must not read game state.
     public abstract JObject Schema { get; }
-    public JObject ArgsSchema => _argsSchema
-        ?? throw new InvalidOperationException("Command schema has not been initialized.");
+    public JObject ArgsSchema => (JObject)(_argsSchema
+        ?? throw new InvalidOperationException("Command schema has not been initialized.")).DeepClone();
     public abstract CommandCategory Category { get; }
     public virtual bool RequiresMainThread => true;
 

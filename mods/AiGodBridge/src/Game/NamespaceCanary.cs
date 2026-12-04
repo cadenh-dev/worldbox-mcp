@@ -1,5 +1,11 @@
 #if AIGOD_CANARY
-// These names hide unqualified game types in AiGodBridge.Game.
-namespace AiGodBridge.Game.World { }
-namespace AiGodBridge.Game.Camera { }
+// These names hide unqualified game types throughout AiGodBridge.
+namespace AiGodBridge.World { }
+namespace AiGodBridge.Camera { }
+namespace AiGodBridge.Actor { }
+namespace AiGodBridge.Kingdom { }
+namespace AiGodBridge.City { }
+namespace AiGodBridge.MapBox { }
+namespace AiGodBridge.Config { }
+namespace AiGodBridge.Date { }
 #endif
