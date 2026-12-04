@@ -10,12 +10,15 @@ namespace AiGodBridge.Commands.CameraWork;
 internal static class CameraArguments
 {
     public const float MaxDuration = 30f;
+    // Schema bounds only. The command checks the real map size, which a schema cannot know.
+    private const float MaxCoordinate = 100000f;
+    private const float MaxZoom = 100000f;
     public static readonly string[] Eases = { "linear", "in_out", "out" };
 
     public static SchemaBuilder WithZoom(SchemaBuilder schema) =>
-        schema.Float("zoom", 0f, float.MaxValue, required: false);
+        schema.Float("zoom", 0f, MaxZoom, required: false);
 
-    public static float? Zoom(JObject args) => Args.OptionalFloat(args, "zoom", 0f, float.MaxValue);
+    public static float? Zoom(JObject args) => Args.OptionalFloat(args, "zoom", 0f, MaxZoom);
 
     public static float Duration(JObject args, float defaultSeconds) =>
         Args.Float(args, "duration_s", 0f, MaxDuration, defaultSeconds);
@@ -62,7 +65,7 @@ internal sealed class CameraMoveCommand : AiGodCommandBase
     public override string Description => "Glide to tile-centered coordinates. Integer coordinates target tile centers.";
     public override CommandCategory Category => CommandCategory.Control;
     public override JObject Schema => CameraArguments.WithZoom(new SchemaBuilder()
-        .Float("x", -0.5f, float.MaxValue).Float("y", -0.5f, float.MaxValue))
+        .Float("x", -0.5f, MaxCoordinate).Float("y", -0.5f, MaxCoordinate))
         .Float("duration_s", 0, CameraArguments.MaxDuration, required: false)
         .Enum("ease", CameraArguments.Eases, required: false).Build();
 

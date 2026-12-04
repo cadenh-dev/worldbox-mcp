@@ -9,9 +9,10 @@ internal enum Ease
 
 internal static class Easing
 {
-    // The caller supplies normalized time.
+    /// <summary>Map normalized time (clamped to 0..1) to progress from 0 to 1.</summary>
     public static float Apply(Ease ease, float t)
     {
+        t = t < 0f ? 0f : t > 1f ? 1f : t;
         switch (ease)
         {
             case Ease.InOutCubic:

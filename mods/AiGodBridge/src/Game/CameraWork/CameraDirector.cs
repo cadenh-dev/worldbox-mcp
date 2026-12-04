@@ -43,15 +43,14 @@ internal sealed class CameraDirector : MonoBehaviour
         return director;
     }
 
-    public float LimitZoom(float zoom)
-    {
-        var world = _world!;
-        var max = Mathf.Max(world.move_camera.orthographic_size_max, FitZoom());
-        return Mathf.Clamp(zoom, global::MoveCamera.ORTHOGRAPHIC_SIZE_MIN, max);
-    }
+    // Show a small border around the map, so the power bar and screen edges do not cover it.
+    private const float FitMargin = 1.05f;
+
+    public float LimitZoom(float zoom) => CameraFraming.LimitZoom(zoom,
+        global::MoveCamera.ORTHOGRAPHIC_SIZE_MIN, _world!.move_camera.orthographic_size_max, FitZoom());
 
     public float FitZoom() => Mathf.Max(global::MoveCamera.ORTHOGRAPHIC_SIZE_MIN,
-        CameraFraming.FitZoom(global::MapBox.width, global::MapBox.height, _world!.camera.aspect));
+        CameraFraming.FitZoom(global::MapBox.width, global::MapBox.height, _world!.camera.aspect, FitMargin));
 
     public CameraPose ReadPose()
     {
@@ -90,13 +89,16 @@ internal sealed class CameraDirector : MonoBehaviour
 
     public void Follow(global::Actor actor, float? zoom)
     {
-        var mainHidden = global::Config.ui_main_hidden;
+        // The director follows with its own smoothing and never calls MoveCamera.focusOnAndFollow,
+        // which would clear Config.ui_main_hidden. Re-apply the clean plate through g11 anyway
+        // (CONTRACTS 2.10) in case anything on this path cleared the game flag.
+        var cleanPlate = global::Config.ui_main_hidden && CleanPlate.Active;
         YieldMotion();
         TakeControl();
         _actor = actor;
         _followZoom = zoom;
 
-        if (mainHidden)
+        if (cleanPlate)
             UiState.SetMainHidden(true);
     }
 

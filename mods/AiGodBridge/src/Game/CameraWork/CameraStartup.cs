@@ -9,9 +9,23 @@ internal sealed class CameraStartup : IAiGodStartup
 {
     public void Install(AiGodStartupContext ctx)
     {
-        ctx.Harmony.PatchAll(typeof(CameraUpdatePatch));
-        ctx.Harmony.PatchAll(typeof(CameraInputPatch));
+        // The director is what the commands need; the patches only refine how it shares the camera.
+        // A failing patch is logged and must not keep the director from starting.
         ctx.RootObject.AddComponent<CameraDirector>();
+        Patch(ctx, typeof(CameraUpdatePatch));
+        Patch(ctx, typeof(CameraInputPatch));
+    }
+
+    private static void Patch(AiGodStartupContext ctx, System.Type patch)
+    {
+        try
+        {
+            ctx.Harmony.PatchAll(patch);
+        }
+        catch (System.Exception error)
+        {
+            ctx.Log.LogError($"Could not install {patch.Name}: {error}");
+        }
     }
 }
 

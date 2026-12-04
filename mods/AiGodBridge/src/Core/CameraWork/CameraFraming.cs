@@ -6,9 +6,29 @@ internal static class CameraFraming
 {
     private const double FollowResponse = 8.0;
 
+    /// <summary>
+    /// Share of the remaining distance a follow camera covers in one frame. It is frame-rate
+    /// independent: two frames of dt/2 compose to one frame of dt.
+    /// </summary>
     public static float FollowFactor(double seconds) =>
         (float)(1.0 - Math.Exp(-FollowResponse * Math.Max(0.0, seconds)));
 
-    public static float FitZoom(int width, int height, float aspect) =>
-        Math.Max(height / 2f, width / (2f * aspect));
+    /// <summary>
+    /// Orthographic size that shows a whole width x height map in a viewport with this aspect
+    /// (width / height). The margin leaves a border around the map (1 = edge to edge).
+    /// </summary>
+    public static float FitZoom(int width, int height, float aspect, float margin = 1f)
+    {
+        if (!(aspect > 0f))
+            aspect = 1f;
+        return Math.Max(height / 2f, width / (2f * aspect)) * margin;
+    }
+
+    /// <summary>
+    /// Keep a requested zoom between the closest zoom and the farthest the camera may use.
+    /// The farthest is the game's own limit, or the fit-world zoom when that is larger, so
+    /// fit_world is never refused.
+    /// </summary>
+    public static float LimitZoom(float zoom, float min, float gameMax, float fit) =>
+        Math.Min(Math.Max(gameMax, fit), Math.Max(min, zoom));
 }
