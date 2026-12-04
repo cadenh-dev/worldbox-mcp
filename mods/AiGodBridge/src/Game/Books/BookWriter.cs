@@ -30,14 +30,18 @@ internal static class BookWriter
     {
         var actorId = actor.getID();
         var city = actor.getCity();
-        var cityId = city != null && city.isAlive() ? city.getID() : (long?)null;
+        var cityAlive = city != null && city.isAlive();
+        var cityId = cityAlive ? city!.getID() : (long?)null;
 
+        // `generateNewBook` gives up without a word when the city has no building with a
+        // free slot and when no book type accepts the author, so it is checked first to
+        // report which one it was. `getBuildingWithBookSlot` is the game's own test.
         var problem = BookCreateRules.AuthorProblem(
             actorId,
             cityId,
             actor.hasLanguage(),
             actor.hasCulture(),
-            city != null && city.isAlive() && city.hasBookSlots());
+            cityAlive && city!.getBuildingWithBookSlot() != null);
         if (problem != null)
             throw new WorldRejection("GAME_REJECTED", problem);
 
@@ -50,9 +54,15 @@ internal static class BookWriter
         return book;
     }
 
-    /// <summary>Rename the book the way the meta window's name field does, minus the UI.</summary>
+    /// <summary>
+    /// Rename the book the way the meta window's name field does, minus the UI:
+    /// <c>WindowMetaGeneric.onNameChange</c> skips an unchanged name and a dead object,
+    /// marks the name as custom, then calls <c>setName</c>.
+    /// </summary>
     public static void Rename(global::Book book, string name)
     {
+        if (book.isRekt() || book.name == name)
+            return;
         book.data.custom_name = true;
         book.setName(name);
     }
