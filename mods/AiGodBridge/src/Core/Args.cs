@@ -64,26 +64,43 @@ public static class Args
     {
         var value = OptionalStr(args, name, int.MaxValue);
         if (value != null && !allowed.Contains(value, StringComparer.Ordinal))
-            throw new ArgError(name, $"must be one of: {string.Join(", ", allowed)}");
+        {
+            const int maxShown = 10;
+            var message = $"must be one of: {string.Join(", ", allowed.Take(maxShown))}";
+            if (allowed.Length > maxShown)
+                message += $", ... and {allowed.Length - maxShown} more";
+            var hints = Suggest.Top(value, allowed);
+            if (hints.Count > 0)
+                message += $". Did you mean: {string.Join(", ", hints)}?";
+            throw new ArgError(name, message);
+        }
 
         return value;
     }
 
     public static int[] IntList(JObject args, string name, int min = int.MinValue,
-        int max = int.MaxValue, int maxCount = int.MaxValue, int[]? @default = null) =>
-        OptionalIntList(args, name, min, max, maxCount) ?? @default ?? throw Missing(name);
+        int max = int.MaxValue, int maxItems = int.MaxValue, int[]? @default = null, int minItems = 0) =>
+        OptionalIntList(args, name, min, max, maxItems, minItems) ?? @default ?? throw Missing(name);
 
     public static int[]? OptionalIntList(JObject args, string name, int min = int.MinValue,
-        int max = int.MaxValue, int maxCount = int.MaxValue) =>
-        OptionalList(args, name, maxCount, (item, field) => (int)ReadLong(item, field, min, max));
+        int max = int.MaxValue, int maxItems = int.MaxValue, int minItems = 0) =>
+        OptionalList(args, name, minItems, maxItems, (item, field) => (int)ReadLong(item, field, min, max));
+
+    public static long[] LongList(JObject args, string name, long min = long.MinValue,
+        long max = long.MaxValue, int maxItems = int.MaxValue, long[]? @default = null, int minItems = 0) =>
+        OptionalLongList(args, name, min, max, maxItems, minItems) ?? @default ?? throw Missing(name);
+
+    public static long[]? OptionalLongList(JObject args, string name, long min = long.MinValue,
+        long max = long.MaxValue, int maxItems = int.MaxValue, int minItems = 0) =>
+        OptionalList(args, name, minItems, maxItems, (item, field) => ReadLong(item, field, min, max));
 
     public static string[] StrList(JObject args, string name, int maxLen = int.MaxValue,
-        int maxCount = int.MaxValue, string[]? @default = null) =>
-        OptionalStrList(args, name, maxLen, maxCount) ?? @default ?? throw Missing(name);
+        int maxItems = int.MaxValue, string[]? @default = null, int minItems = 0) =>
+        OptionalStrList(args, name, maxLen, maxItems, minItems) ?? @default ?? throw Missing(name);
 
     public static string[]? OptionalStrList(JObject args, string name, int maxLen = int.MaxValue,
-        int maxCount = int.MaxValue) =>
-        OptionalList(args, name, maxCount, (item, field) => ReadString(item, field, maxLen));
+        int maxItems = int.MaxValue, int minItems = 0) =>
+        OptionalList(args, name, minItems, maxItems, (item, field) => ReadString(item, field, maxLen));
 
     private static JToken? Present(JObject args, string name)
     {
@@ -93,10 +110,41 @@ public static class Args
 
     private static long ReadLong(JToken token, string name, long min, long max)
     {
-        if (token is not JValue value || token.Type != JTokenType.Integer)
+        if (token is not JValue value || token.Type is not (JTokenType.Integer or JTokenType.Float))
             throw new ArgError(name, "must be an integer");
-        if (!long.TryParse(value.ToString(CultureInfo.InvariantCulture), NumberStyles.Integer,
-                CultureInfo.InvariantCulture, out var number) || number < min || number > max)
+
+        long number;
+        if (token.Type == JTokenType.Float)
+        {
+            // Preserve decimal precision when the JSON reader uses decimal for float tokens.
+            try
+            {
+                if (value.Value is decimal decimalValue)
+                {
+                    if (decimal.Truncate(decimalValue) != decimalValue)
+                        throw new ArgError(name, "must be an integer");
+                    number = (long)decimalValue;
+                }
+                else
+                {
+                    var doubleValue = (double)value;
+                    if (double.IsInfinity(doubleValue) || Math.Truncate(doubleValue) != doubleValue)
+                        throw new ArgError(name, "must be an integer");
+                    number = checked((long)doubleValue);
+                }
+            }
+            catch (OverflowException)
+            {
+                throw OutsideRange(name, min, max);
+            }
+        }
+        else if (!long.TryParse(value.ToString(CultureInfo.InvariantCulture), NumberStyles.Integer,
+                     CultureInfo.InvariantCulture, out number))
+        {
+            throw OutsideRange(name, min, max);
+        }
+
+        if (number < min || number > max)
             throw OutsideRange(name, min, max);
 
         return number;
@@ -122,7 +170,7 @@ public static class Args
         return value;
     }
 
-    private static T[]? OptionalList<T>(JObject args, string name, int maxCount,
+    private static T[]? OptionalList<T>(JObject args, string name, int minItems, int maxItems,
         Func<JToken, string, T> readItem)
     {
         var token = Present(args, name);
@@ -130,8 +178,10 @@ public static class Args
             return null;
         if (token is not JArray array)
             throw new ArgError(name, "must be an array");
-        if (array.Count > maxCount)
-            throw new ArgError(name, $"must have at most {maxCount} items");
+        if (array.Count < minItems)
+            throw new ArgError(name, $"must have at least {minItems} items");
+        if (array.Count > maxItems)
+            throw new ArgError(name, $"must have at most {maxItems} items");
 
         var items = new T[array.Count];
         for (var i = 0; i < items.Length; i++)
