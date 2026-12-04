@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import importlib.util
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -289,3 +291,69 @@ def test_module_shape_matches_the_handler_contract() -> None:
     assert set(schema["properties"]) == aigod_markers.SHOW_ARGS
     assert schema["required"] == ["kind", "color_hex"]
     assert {meta["category"] for meta in aigod_markers.COMMANDS.values()} == {"control"}
+
+
+class _BridgeWithActorTools:
+    """The fake bridge plus the actor commands other WPs add, for the live check."""
+
+    def __init__(self, client: FakeBridgeClient, world: FakeWorld) -> None:
+        self._client = client
+        self._world = world
+
+    async def call(self, name: str, args: dict[str, Any] | None = None) -> Any:
+        args = args or {}
+        if name in ("aigod_actor_get", "aigod_actor_order"):
+            actor = self._world.actor(args["actor_id"])
+            if actor is None or not actor.alive:
+                raise HubError(HubErrorCode.BAD_ARGS, f"actor {args['actor_id']} not found")
+            if name == "aigod_actor_order":
+                actor.x, actor.y = args["x"], args["y"]
+                return {"accepted": True, "reason": None}
+            return {
+                "id": actor.id,
+                "alive": True,
+                "species_id": actor.race,
+                "x": actor.x,
+                "y": actor.y,
+            }
+        return await self._client.call(name, args)
+
+
+def _load_livecheck() -> Any:
+    path = Path(__file__).resolve().parents[1] / "livecheck" / "checks" / "g12_markers.py"
+    spec = importlib.util.spec_from_file_location("g12_markers_livecheck", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+async def test_live_check_passes_against_the_fake(
+    bridge: FakeBridgeClient, fake_world: FakeWorld
+) -> None:
+    check = _load_livecheck()
+    questions: list[str] = []
+
+    async def sleep(seconds: float) -> None:
+        advance_markers(fake_world, seconds)
+
+    check._sleep = sleep
+
+    def ask(question: str) -> bool:
+        questions.append(question)
+        return True
+
+    steps = await check.run(_BridgeWithActorTools(bridge, fake_world), ask)
+
+    failed = [step for step in steps if not step[1]]
+    assert failed == []
+    names = [step[0] for step in steps]
+    for kind in ("sigil", "label", "bubble"):
+        for zoom in ("close", "far"):
+            assert f"{kind} at {zoom} zoom: seen" in names
+    assert "bubble follows the unit" in names
+    assert "oldest marker removed at 64" in names
+    assert names[-1] == "markers cleared at the end"
+    assert active_markers(fake_world) == []
+    assert check.WP_ID == "g12"
+    assert len(questions) >= 8
