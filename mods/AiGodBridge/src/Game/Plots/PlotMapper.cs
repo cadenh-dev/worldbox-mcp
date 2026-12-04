@@ -25,11 +25,17 @@ namespace AiGodBridge.Game.Plots;
 /// </summary>
 internal static class PlotMapper
 {
-    /// <summary>The contract entry, or null when the plot's data is already gone.</summary>
+    /// <summary>The contract entry, or null when the plot has no usable data.</summary>
     public static JObject? Entry(global::Plot plot)
     {
         var data = plot.data;
         if (data == null)
+            return null;
+
+        // `BaseSystemData.id` defaults to -1, so data that never went through
+        // `PlotManager.newObject` carries no id a caller could cancel. Leave it
+        // out rather than report a -1 the contract cannot use.
+        if (data.id <= 0)
             return null;
 
         var asset = plot.getAsset();

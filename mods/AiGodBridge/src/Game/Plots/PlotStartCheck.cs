@@ -33,14 +33,6 @@ internal static class PlotStartCheck
     }
 
     /// <summary>
-    /// The first failed gate, or null when every gate passes. Kept for callers
-    /// that only want the reason; the command itself reads the facts once and
-    /// checks them itself, so a gate is never probed twice.
-    /// </summary>
-    public static string? Reason(global::Actor author, global::PlotAsset asset) =>
-        PlotStartGate.Reject(Facts(author, asset));
-
-    /// <summary>
     /// `check_can_be_forced`, or true when the asset has no such delegate. The
     /// delegates in `PlotsLibrary` read `pActor.kingdom` and `pActor.city`
     /// unguarded, so a wild actor or a leaderless city throws; a throw means the
