@@ -343,6 +343,151 @@ def test_cast_area_shape_arguments_are_validated(registry, args) -> None:
         )
 
 
+# --- early-stopped pulses -------------------------------------------------------------------
+
+
+class ScriptedPowerBridge:
+    """Answers `invoke_power` from a script and forwards every other command."""
+
+    def __init__(self, bridge, script: list[dict[str, Any]]) -> None:
+        self._bridge = bridge
+        self._script = list(script)
+        self.power_calls: list[dict[str, Any]] = []
+
+    async def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+        if name != "invoke_power":
+            return await self._bridge.call(name, args)
+        self.power_calls.append(args or {})
+        return dict(self._script[len(self.power_calls) - 1])
+
+    async def health(self) -> dict[str, Any]:
+        return await self._bridge.health()
+
+
+def scripted(ctx: ToolContext, script: list[dict[str, Any]]) -> tuple[ToolContext, Any]:
+    bridge = ScriptedPowerBridge(ctx.bridge, script)
+    return ToolContext(ctx.god, ctx.container, ctx.episode, ctx.clock, bridge), bridge
+
+
+def pulses(count: int, **extra: Any) -> dict[str, Any]:
+    return {
+        "power_id": "fire",
+        "x": 1,
+        "y": 1,
+        "pulses": count,
+        "pulses_applied": count,
+        "accepted_count": count,
+        "via": "click_action",
+        **extra,
+    }
+
+
+PATH = {"power_id": "fire", "points": [{"x": 10, "y": 10}, {"x": 20, "y": 10}, {"x": 20, "y": 15}]}
+AREA = {"power_id": "rain", "shape": "rect", "x": 20, "y": 30, "w": 10, "h": 10}
+
+
+async def test_cast_passes_a_stop_through_when_present(registry, ctx) -> None:
+    stopped_ctx, _ = scripted(
+        ctx,
+        [
+            pulses(
+                30,
+                accepted_count=12,
+                pulses_applied=12,
+                stopped="error",
+                error_code="GAME_CRASH",
+                error_message="a pulse threw",
+            )
+        ],
+    )
+    args = {"power_id": "fire", "x": 5, "y": 5, "pulses": 30}
+    result = await run(registry, stopped_ctx, "cast", args)
+    assert result == {
+        "ok": True,
+        "accepted_count": 12,
+        "via": "click_action",
+        "stopped": "error",
+        "error_code": "GAME_CRASH",
+        "error_message": "a pulse threw",
+        "year": 1,
+    }
+
+
+async def test_cast_without_a_stop_has_no_stop_keys(registry, ctx) -> None:
+    result = await run(registry, ctx, "cast", {"power_id": "fire", "x": 5, "y": 5, "pulses": 3})
+    assert not {"stopped", "error_code", "error_message"} & result.keys()
+
+
+@pytest.mark.parametrize("stopped", ["turn_ended", "world_changed", "error"])
+async def test_cast_path_stops_the_sweep_at_a_stopped_segment(registry, ctx, stopped) -> None:
+    extra = {"error_code": "GAME_CRASH", "error_message": "boom"} if stopped == "error" else {}
+    stopped_ctx, bridge = scripted(
+        ctx, [pulses(20), pulses(10, accepted_count=4, stopped=stopped, **extra), pulses(10)]
+    )
+    result = await run(registry, stopped_ctx, "cast_path", PATH)
+    assert len(bridge.power_calls) == 2
+    assert result["ok"] is False
+    assert result["stopped"] == stopped
+    assert result["accepted_count"] == 24
+    assert result["completed"] == 1
+    assert result["segments"] == 2
+    assert result["error"] == {
+        "code": "GAME_CRASH" if extra else stopped.upper(),
+        "message": "boom" if extra else f"stopped: {stopped}",
+    }
+
+
+async def test_cast_path_stopped_first_segment_is_a_partial_result(registry, ctx) -> None:
+    stopped_ctx, bridge = scripted(
+        ctx, [pulses(20, accepted_count=3, stopped="world_changed"), pulses(10)]
+    )
+    result = await run(registry, stopped_ctx, "cast_path", PATH)
+    assert len(bridge.power_calls) == 1
+    assert (result["ok"], result["completed"], result["accepted_count"]) == (False, 0, 3)
+
+
+async def test_cast_path_goes_on_after_a_deadline(registry, ctx) -> None:
+    stopped_ctx, bridge = scripted(
+        ctx, [pulses(20, accepted_count=15, stopped="deadline"), pulses(10)]
+    )
+    result = await run(registry, stopped_ctx, "cast_path", PATH)
+    assert len(bridge.power_calls) == 2
+    assert result["ok"] is True
+    assert result["stopped"] == "deadline"
+    assert result["accepted_count"] == 25
+    assert "error" not in result and "completed" not in result
+
+
+@pytest.mark.parametrize("stopped", ["turn_ended", "world_changed", "error"])
+async def test_cast_area_stops_the_sweep_at_a_stopped_stamp(registry, ctx, stopped) -> None:
+    script = [{"power_id": "rain", "accepted": True, "via": "click_brush_action"}] * 2
+    script += [{**pulses(1), "stopped": stopped}, pulses(1)]
+    stopped_ctx, bridge = scripted(ctx, script)
+    result = await run(registry, stopped_ctx, "cast_area", AREA)
+    assert len(bridge.power_calls) == 3
+    assert result["ok"] is False and result["stopped"] == stopped
+    assert result["completed"] == 2 and result["stamps"] == 9
+    assert result["error"]["code"] == stopped.upper()
+
+
+async def test_cast_area_goes_on_after_a_deadline_and_reports_the_first_one(registry, ctx) -> None:
+    script = [{"power_id": "rain", "accepted": True, "via": "click_brush_action"}] * 9
+    script[2] = {**script[2], "stopped": "deadline"}
+    script[5] = {**script[5], "stopped": "deadline"}
+    stopped_ctx, bridge = scripted(ctx, script)
+    result = await run(registry, stopped_ctx, "cast_area", AREA)
+    assert len(bridge.power_calls) == 9
+    assert result["ok"] is True and result["accepted_count"] == 9
+    assert result["stopped"] == "deadline"
+
+
+async def test_a_fatal_stop_replaces_an_earlier_deadline(registry, ctx) -> None:
+    script = [pulses(20, stopped="deadline"), pulses(10, stopped="turn_ended")]
+    stopped_ctx, _ = scripted(ctx, script)
+    result = await run(registry, stopped_ctx, "cast_path", PATH)
+    assert result["stopped"] == "turn_ended" and result["ok"] is False
+
+
 # --- spawn and paint ------------------------------------------------------------------------
 
 

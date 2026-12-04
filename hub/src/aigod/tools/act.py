@@ -8,7 +8,11 @@ later tool needs it (`war_id`, `alliance_id`, `plot_id`).
 `cast_path` and `cast_area` run one `invoke_power` per segment or stamp, in order. The
 first failure raises, so the pipeline refunds the mana. A failure after the first
 success returns `ok: false` with `error`, `completed` and the total: the world already
-changed, so the call counts as acted and the mana stays spent.
+changed, so the call counts as acted and the mana stays spent. So does a call the bridge
+stops early (`stopped` of `turn_ended`, `world_changed` or `error`): the sweep ends there and
+`error` carries the bridge's `error_code` and `error_message` (or the `stopped` value).
+A `stopped: deadline` only reports `stopped`; the sweep goes on. `cast` passes `stopped`,
+`error_code` and `error_message` through when the bridge sends them.
 
 Bridge errors pass through unchanged (BAD_ARGS carries `detail.did_you_mean`). A bridge
 that lacks a command raises `HubError(INTERNAL, "bridge command missing: <name>")`.
@@ -17,7 +21,7 @@ that lacks a command raises `HubError(INTERNAL, "bridge command missing: <name>"
 from __future__ import annotations
 
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -25,13 +29,19 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from aigod.contracts.common import ContractModel
 from aigod.contracts.errors import HubError, HubErrorCode
-from aigod.tools._macros import MAX_STAMPS, PathSegment, TilePoint, area_stamps, path_segments
+from aigod.tools._macros import (
+    MAX_PULSES,
+    MAX_STAMPS,
+    PathSegment,
+    TilePoint,
+    area_stamps,
+    path_segments,
+)
 from aigod.tools._registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
 
 MAX_PATH_POINTS = 32
 MAX_SPAWN_COUNT = 50
 MAX_BRUSH_RADIUS = 50  # upstream invoke_power radius range 1..50
-MAX_PULSES = 200  # upstream invoke_power pulses range 1..200
 MAX_PAINT_RADIUS = 200  # upstream paint_tile radius range 0..200
 NAME_MAX_LENGTH = 40  # aigod_actor_set name, CONTRACTS 2.3
 MAX_TRAIT_IDS = 20
@@ -311,14 +321,37 @@ def _power_args(
     return args
 
 
+# A multi-pulse `invoke_power` can end early. These end a sweep; `deadline` (the bridge's own
+# time budget for that one call) does not: the next segment or stamp is a fresh call.
+SWEEP_STOPS = frozenset({"turn_ended", "world_changed", "error"})
+
+
+def _stopped(result: dict[str, Any]) -> str | None:
+    stopped = result.get("stopped")
+    return stopped if isinstance(stopped, str) and stopped else None
+
+
+def _stop_error(result: dict[str, Any], stopped: str) -> dict[str, str]:
+    code, message = result.get("error_code"), result.get("error_message")
+    return {
+        "code": code if isinstance(code, str) and code else stopped.upper(),
+        "message": message if isinstance(message, str) and message else f"stopped: {stopped}",
+    }
+
+
 @dataclass
 class _Sweep:
-    """Outcome of a run of `invoke_power` calls."""
+    """Outcome of a run of `invoke_power` calls.
+
+    `completed` counts calls that ran to the end; a call the bridge stopped early adds its
+    accepted pulses but is not completed.
+    """
 
     accepted: int = 0
     completed: int = 0
     via: str | None = None
-    error: HubError | None = None
+    stopped: str | None = None
+    error: dict[str, str] | None = None
 
 
 async def _sweep(ctx: ToolContext, calls: Sequence[dict[str, Any]]) -> _Sweep:
@@ -329,22 +362,29 @@ async def _sweep(ctx: ToolContext, calls: Sequence[dict[str, Any]]) -> _Sweep:
         except HubError as error:
             if sweep.completed == 0:
                 raise
-            sweep.error = error
+            sweep.error = {"code": error.code.value, "message": error.message}
             break
         sweep.accepted += _accepted(result)
-        sweep.completed += 1
         if sweep.via is None and isinstance(result.get("via"), str):
             sweep.via = result["via"]
+        stopped = _stopped(result)
+        if stopped in SWEEP_STOPS:
+            sweep.stopped = stopped
+            sweep.error = _stop_error(result, stopped)
+            break
+        sweep.completed += 1
+        if stopped is not None and sweep.stopped is None:
+            sweep.stopped = stopped
     return sweep
 
 
 async def _macro_reply(ctx: ToolContext, sweep: _Sweep, unit: str, total: int) -> ToolResult:
-    result = await _reply(ctx, sweep.accepted, via=sweep.via)
+    result = await _reply(ctx, sweep.accepted, via=sweep.via, stopped=sweep.stopped)
     result.data[unit] = total
     if sweep.error is not None:
         result.data["ok"] = False
         result.data["completed"] = sweep.completed
-        result.data["error"] = {"code": sweep.error.code.value, "message": sweep.error.message}
+        result.data["error"] = sweep.error
     return result
 
 
@@ -359,7 +399,14 @@ async def cast_power(ctx: ToolContext, raw: BaseModel) -> ToolResult:
         "invoke_power",
         _power_args(args.power_id, args.x, args.y, radius=args.radius, pulses=args.pulses, end=end),
     )
-    return await _reply(ctx, _accepted(result), via=result.get("via"))
+    return await _reply(
+        ctx,
+        _accepted(result),
+        via=result.get("via"),
+        stopped=_stopped(result),
+        error_code=result.get("error_code"),
+        error_message=result.get("error_message"),
+    )
 
 
 def _segments(args: CastPathArgs) -> list[PathSegment]:
@@ -526,10 +573,10 @@ def _spec(
     name: str,
     description: str,
     params: type[ContractModel],
-    handler: Any,
+    handler: Callable[[ToolContext, BaseModel], Awaitable[ToolResult]],
     *,
     price_key: str | None = None,
-    cost_units: Any = None,
+    cost_units: Callable[[BaseModel], int] | None = None,
 ) -> ToolSpec:
     return ToolSpec(
         name=name,
