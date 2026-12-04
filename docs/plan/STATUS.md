@@ -73,7 +73,7 @@ Last update: 2026-12-04 15:24 (new orchestrator; Claude Zach limited until 15:30
 | p06-shorts | 3 | needs-refine | Antigravity Hydrogen (high) | h13, p03 | – | – |  |
 | p07-thumbnails | 2 | needs-refine | Antigravity Hydrogen (medium) | g10, g11, c02 | – | – |  |
 | p08-music-sfx | 3 | needs-refine | Mistral Vibe Mistral Large 4 (high) | p01, h08 | – | – |  |
-| o04-charts | 3 | review | Antigravity Hydrogen (high) | o01, h12 | wp/o04-charts (c46bf16) | – | Expanded by Opus with dataviz rules; CONTRACTS 8.2 show_chart (group history, explicit roles). Built on antigravity_zach, pipelined on o01-r2 (26 charts tests; make check 2039 py, 517 C#). Kingdom names via aigod_meta_get. Kiro Gate 1 running |
+| o04-charts | 3 | review | Antigravity Hydrogen (high) | o01, h12 | wp/o04-charts (c46bf16) | – | Expanded by Opus with dataviz rules; CONTRACTS 8.2 show_chart (group history, explicit roles). Built on antigravity_zach, pipelined on o01-r2. Kiro Gate 1 PASS (2039 py, 517 C#; 26 charts tests; scope clean; colors, inks, panel, legend and label rules match the spec). Kiro gaps: no JS helper test, malformed bridge payload for names. Next: Sonnet Gate 2 |
 | o05-ticker | 2 | review | Antigravity Hydrogen (medium) | o01, h08 | wp/o05-ticker (2401b0e) | – | Expanded by Opus; CONTRACTS 11 ticker year?/god_id?. Built on antigravity_zach, pipelined on o01-r2. Kiro Gate 1 PASS (2028 py, 517 C#; contract diff TickerItem year/god_id only). Heads dock (o02, bottom 52px) overlaps the 56 px ticker band by 4 px: settle in Gate 2. Kiro gaps: default 1 s interval untested, run_ticker skip test has no asserts, ticker.js untested. Next: Sonnet Gate 2; merges after the o01 group |
 
 ## Phase 4
