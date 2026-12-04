@@ -120,6 +120,20 @@ class ImagesConfig(ContractModel):
         return value.strip() or None
 
 
+class TimectlConfig(ContractModel):
+    """`[timectl]` in `config/hub.toml` (h07; DECISIONS D-11).
+
+    `turns` enables round-robin turn-taking over the enabled gods.
+    `turn_timeout_s` is how long a god may hold the turn without acting.
+    `auto_apply_every_s` rate-limits the automatic application of
+    `request_time_change` when no director is enabled.
+    """
+
+    turns: bool = False
+    turn_timeout_s: float = Field(default=60, gt=0, allow_inf_nan=False)
+    auto_apply_every_s: float = Field(default=30, gt=0, allow_inf_nan=False)
+
+
 class HubConfig(ContractModel):
     """`config/hub.toml`."""
 
@@ -131,6 +145,7 @@ class HubConfig(ContractModel):
     obs: ObsConfig
     tts: TtsConfig
     images: ImagesConfig
+    timectl: TimectlConfig = Field(default_factory=TimectlConfig)
 
 
 class ManaPool(ContractModel):
@@ -247,16 +262,24 @@ DEFAULT_IMPORTANCE = 30
 
 StrictScore = Annotated[int, Field(strict=True, ge=0, le=100)]
 
+# The power categories of CONTRACTS.md section 3.3, and the keys `[attribution]`
+# uses. A `[power_categories]` value must be one of these.
+ATTRIBUTION_CATEGORIES: frozenset[str] = frozenset(
+    {"disaster", "spawn_monster", "diplomacy", "blessing", "curse"}
+)
+
 
 class ImportanceConfig(ContractModel):
     """`config/importance.toml`.
 
     Scores are strict ints from 0 to 100. A type missing from the file scores
-    `DEFAULT_IMPORTANCE`.
+    `DEFAULT_IMPORTANCE`. `power_categories` maps a power id glob to an
+    attribution category (CONTRACTS.md section 3.3). First match wins.
     """
 
     importance: dict[str, StrictScore]
     attribution: dict[str, list[str]]
+    power_categories: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("importance")
     @classmethod
@@ -274,6 +297,16 @@ class ImportanceConfig(ContractModel):
         for key, patterns in value.items():
             if key == "" or any(pattern == "" for pattern in patterns):
                 raise ValueError("attribution keys and patterns must not be empty")
+        return value
+
+    @field_validator("power_categories")
+    @classmethod
+    def power_categories_are_named(cls, value: dict[str, str]) -> dict[str, str]:
+        for key, category in value.items():
+            if key == "" or category == "":
+                raise ValueError("power category globs and names must not be empty")
+            if category not in ATTRIBUTION_CATEGORIES:
+                raise ValueError(f"{key} category must be one of {sorted(ATTRIBUTION_CATEGORIES)}")
         return value
 
 

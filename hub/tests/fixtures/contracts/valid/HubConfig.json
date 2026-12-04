@@ -34,5 +34,10 @@
   "images": {
     "backend": "value",
     "model": "value"
+  },
+  "timectl": {
+    "turns": false,
+    "turn_timeout_s": 60.0,
+    "auto_apply_every_s": 30.0
   }
 }

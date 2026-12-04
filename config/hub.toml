@@ -37,3 +37,9 @@ live_playback = false
 backend = "local_file"
 # openai_images only; empty = the backend default.
 model = ""
+
+# h07 time arbitration; D-11.
+[timectl]
+turns = false
+turn_timeout_s = 60
+auto_apply_every_s = 30
