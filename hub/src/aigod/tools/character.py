@@ -6,14 +6,15 @@ from typing import cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from aigod.contracts.common import Role
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.studio import CharacterSheet, CreatedWith, Voice
-from aigod.studio.characters.colors import separate_color
-from aigod.studio.characters.store import CharacterStore, validate_character_fields
+from aigod.studio.characters.colors import DEFAULT_MIN_DELTA_E, cie76_delta_e, separate_color
+from aigod.studio.characters.store import (
+    CHARACTER_ROLES,
+    CharacterStore,
+    validate_character_fields,
+)
 from aigod.tools._registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
-
-CHARACTER_ROLES: frozenset[Role] = frozenset({Role.god, Role.narrator, Role.director})
 
 _FALLBACK_VOICES: dict[str, str] = {
     "kokoro": "am_adam",
@@ -84,8 +85,14 @@ async def create_character(ctx: ToolContext, raw_args: BaseModel) -> ToolResult:
     image_backend = str(settings.get("image_backend", "local_file"))
 
     voice_id = _resolve_voice(args.voice_hint, engine=tts_engine)
-    existing_colors = [sheet.color_hex for sheet in store.list_sheets() if sheet.god_id != god_id]
-    final_color, color_adjusted = separate_color(color_hex, existing_colors)
+    other_sheets = [sheet for sheet in store.list_sheets() if sheet.god_id != god_id]
+    existing_colors = [sheet.color_hex for sheet in other_sheets]
+    conflicts = [
+        sheet.god_id
+        for sheet in other_sheets
+        if cie76_delta_e(color_hex, sheet.color_hex) < DEFAULT_MIN_DELTA_E
+    ]
+    separation = separate_color(color_hex, existing_colors)
 
     sheet = CharacterSheet(
         god_id=god_id,
@@ -94,7 +101,7 @@ async def create_character(ctx: ToolContext, raw_args: BaseModel) -> ToolResult:
         domain=clean_domain,
         personality=clean_personality,
         appearance_prompt=clean_appearance,
-        color_hex=final_color,
+        color_hex=separation.color_hex,
         voice=Voice(engine=tts_engine, voice_id=voice_id, speed=1.0, pitch=0.0),
         catchphrases=phrases,
         portraits={},
@@ -103,11 +110,29 @@ async def create_character(ctx: ToolContext, raw_args: BaseModel) -> ToolResult:
     )
     saved = store.save(sheet)
     data = saved.model_dump(mode="json")
-    if color_adjusted:
+    if separation.adjusted:
+        conflict_text = ", ".join(conflicts) if conflicts else "an existing god"
+        degrees = (
+            int(separation.shift_degrees)
+            if separation.shift_degrees.is_integer()
+            else round(separation.shift_degrees, 1)
+        )
         data["color_adjusted"] = True
+        if separation.shift_degrees != 0:
+            data["color_note"] = (
+                f"Color {color_hex} was within CIE76 delta E 25 of {conflict_text}; "
+                f"shifted hue by {degrees}° to {separation.color_hex}."
+            )
+        else:
+            data["color_note"] = (
+                f"Color {color_hex} was within CIE76 delta E 25 of {conflict_text}; "
+                f"adjusted lightness to {separation.color_hex}."
+            )
+    elif separation.note is not None:
+        conflict_text = ", ".join(conflicts) if conflicts else "an existing god"
+        data["color_adjusted"] = False
         data["color_note"] = (
-            f"Color {color_hex} was within CIE76 delta E 25 of an existing god; "
-            f"shifted hue by 40° to {final_color}."
+            f"Color {color_hex} was within CIE76 delta E 25 of {conflict_text}; {separation.note}."
         )
     return ToolResult(data)
 

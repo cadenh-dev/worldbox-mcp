@@ -5,6 +5,7 @@ from __future__ import annotations
 from aigod.studio.characters.colors import (
     DEFAULT_HUE_SHIFT_DEG,
     DEFAULT_MIN_DELTA_E,
+    ColorSeparation,
     cie76_delta_e,
     format_hex_color,
     parse_hex_color,
@@ -14,6 +15,7 @@ from aigod.studio.characters.colors import (
 )
 from aigod.studio.characters.store import (
     CHARACTER_FILENAME,
+    CHARACTER_ROLES,
     MAX_APPEARANCE_PROMPT_LENGTH,
     MAX_CATCHPHRASES,
     MAX_NAME_LENGTH,
@@ -25,6 +27,7 @@ from aigod.studio.characters.store import (
 
 __all__ = [
     "CHARACTER_FILENAME",
+    "CHARACTER_ROLES",
     "DEFAULT_HUE_SHIFT_DEG",
     "DEFAULT_MIN_DELTA_E",
     "MAX_APPEARANCE_PROMPT_LENGTH",
@@ -32,6 +35,7 @@ __all__ = [
     "MAX_NAME_LENGTH",
     "MAX_TITLE_LENGTH",
     "CharacterStore",
+    "ColorSeparation",
     "cie76_delta_e",
     "format_hex_color",
     "normalize_portrait_path",

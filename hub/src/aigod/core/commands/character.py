@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from pathlib import Path
 
 from aigod.contracts.errors import HubError, HubErrorCode
@@ -37,7 +38,7 @@ def _show(args: argparse.Namespace) -> int:
             raise HubError(HubErrorCode.NOT_FOUND, f"character not found for god: {args.god_id}")
     except HubError as exc:
         return fail(exc)
-    print(sheet.model_dump_json(indent=2))
+    print(json.dumps(sheet.model_dump(mode="json"), indent=2, ensure_ascii=True))
     return 0
 
 
@@ -56,6 +57,14 @@ def _reset(args: argparse.Namespace) -> int:
         archived = store.archive(args.god_id)
     except HubError as exc:
         return fail(exc)
+    except PermissionError:
+        return fail(
+            HubError(
+                HubErrorCode.INTERNAL,
+                f"could not archive character folder for {args.god_id}: "
+                "close programs using the folder",
+            )
+        )
     print(archived)
     return 0
 

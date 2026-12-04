@@ -120,7 +120,7 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 
 Book **text** is not stored in the game. The hub stores it (l01).
 
-- The game picks the book type and title on create; `aigod_book_create` returns them. An author whose city has no free book slot is `GAME_REJECTED` ("city N has no free book slot"). `aigod_book_set` names follow the §2.3 rule (1..40 characters after trimming, no control characters).
+- The game picks the book type and title on create; `aigod_book_create` returns them. `aigod_book_create` is `GAME_REJECTED` with a reason when the author is not civilized ("actor N is not civilized"), has no language or culture, the city has no free book slot ("city N has no free book slot"), or no book type is available for the author (most types need the kingdom's king to have a clan). A new book appears on the author's language and culture shelves at once; the city shelf refreshes later (game behavior). `aigod_book_set` names follow the §2.3 rule (1..40 characters after trimming, no control characters).
 
 ### 2.9 Camera (g10)
 | Command | Args | Result |
@@ -133,6 +133,8 @@ Book **text** is not stored in the game. The hub stores it (l01).
 | `aigod_camera_fit_world` | `duration_s=1.0` | `{started:true}` |
 
 A new `move` cancels a running move or follow.
+
+- Coordinates are tile coordinates (integer = tile center; `aigod_camera_get` returns the same space, so its result can be passed back). A point outside the map (`x` or `y` outside -0.5 .. size-0.5) is `OUT_OF_BOUNDS`.
 
 ### 2.10 UI (g11)
 | Command | Args | Result |
@@ -151,6 +153,8 @@ A new `move` cancels a running move or follow.
 |---|---|---|
 | `aigod_marker_show` | `kind: sigil\|label\|bubble`, `x?`, `y?`, `actor_id?`, `text?:str (≤120)`, `color_hex`, `duration_s:float=4 (0.5..60)`, `god_id?` | `{marker_id}` |
 | `aigod_marker_clear` | `marker_id?` (missing = clear all) | `{cleared:int}` |
+
+- `x` and `y` are tile integers (off the map: `OUT_OF_BOUNDS`). Clearing a `marker_id` that expired or never existed returns `{cleared: 0}` (idempotent, not an error). `duration_s` includes the fade in and out. Markers are cleared when a world loads.
 
 Rules: `label` and `bubble` need `text`. A marker needs either `actor_id` (follows the actor) or `x`+`y`. At most 64 markers at once; the oldest is removed first.
 
@@ -199,7 +203,7 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
 | `importance` | int 0..100 | From `config/importance.toml`; default 30 |
 
 ### 3.2 Hub event types
-`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed`, `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired`, `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet).
+`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired`, `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet).
 
 Attribution category: `params.category` when the tool sets it; otherwise h08 derives it for `cast*` tools from `power_id` with the `[power_categories]` glob table in `config/importance.toml` (power id glob → §3.3 category).
 
@@ -356,7 +360,7 @@ Every acting tool accepts an optional `intent` string (§4.1). The `human` role 
 [snapshots] every_years = 25   keep = 12   pre_destructive = true
 [obs]      enabled = false   url = "ws://127.0.0.1:4455"   password_env = "OBS_PASSWORD"
 [tts]      engine = "kokoro"   device = "auto"   live_playback = false     # device: auto | cpu | cuda
-[images]   backend = "local_file"
+[images]   backend = "local_file"   model = ""      # model: openai_images only; empty = the backend default
 [timectl]  turns = false   turn_timeout_s = 60   auto_apply_every_s = 30   # h07; D-11
 ```
 The hub runs on Windows and Linux (DECISIONS D-17). `"auto"` paths resolve per OS; an explicit path always wins, and `~` and `${ENV}` expand:
@@ -422,6 +426,7 @@ episodes/<episode_id>/
   decisions.jsonl     ActionRecord per line
   mana.jsonl          ManaEntry per line
   cues.jsonl          Cue per line
+  audio/<cue_id>.wav  speech audio (c04); a speech cue's audio is found by this path, Cue.audio_path may be null
   snapshots.json      [Snapshot]
   rules.json          triggers, prophecies, bets, prayers (current state)
   audio/<cue_id>.wav

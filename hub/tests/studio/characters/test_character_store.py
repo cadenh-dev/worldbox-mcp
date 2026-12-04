@@ -1,7 +1,13 @@
-"""Tests for `CharacterStore`, validation, and folder archiving."""
+"""Tests for `CharacterStore`, validation, concurrency, and folder archiving."""
 
 from __future__ import annotations
 
+import logging
+import os
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -10,7 +16,7 @@ from characters_support import make_sheet
 
 from aigod.contracts.common import Emotion
 from aigod.contracts.errors import HubError, HubErrorCode
-from aigod.studio.characters.store import CharacterStore
+from aigod.studio.characters.store import CharacterStore, _atomic_write_text
 
 
 def test_store_round_trip_and_version_bump(tmp_path: Path) -> None:
@@ -141,3 +147,152 @@ def test_store_archive_missing_raises_not_found(tmp_path: Path) -> None:
     with pytest.raises(HubError) as excinfo:
         store.archive("ignis")
     assert excinfo.value.code == HubErrorCode.NOT_FOUND
+
+
+def test_store_normalizes_color_hex_to_uppercase_on_save(tmp_path: Path) -> None:
+    store = CharacterStore(tmp_path / "data")
+    saved = store.save(make_sheet("ignis", color_hex="#e8572a"))
+    assert saved.color_hex == "#E8572A"
+    loaded = store.get("ignis")
+    assert loaded is not None
+    assert loaded.color_hex == "#E8572A"
+
+
+def test_list_sheets_skips_corrupt_neighbour_with_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = CharacterStore(tmp_path / "data")
+    store.save(make_sheet("ignis", color_hex="#E8572A"))
+    store.save(make_sheet("mira", color_hex="#2A8BE8"))
+    broken = store.sheet_path("broken")
+    broken.parent.mkdir(parents=True)
+    broken.write_text("{corrupt", encoding="utf-8")
+
+    with caplog.at_level(logging.WARNING, logger="aigod.studio.characters.store"):
+        listed = store.list_sheets()
+
+    assert [sheet.god_id for sheet in listed] == ["ignis", "mira"]
+    assert any("broken" in record.message for record in caplog.records)
+
+
+def test_store_concurrent_saves_do_not_lose_updates_or_fail(tmp_path: Path) -> None:
+    store = CharacterStore(tmp_path / "data")
+    store.save(make_sheet("ignis"))
+
+    workers = 20
+    barrier = threading.Barrier(workers)
+
+    def _save_once(index: int) -> int:
+        barrier.wait(timeout=5.0)
+        return store.save(make_sheet("ignis", name=f"Ignis {index}")).version
+
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        versions = list(pool.map(_save_once, range(workers)))
+
+    assert sorted(versions) == list(range(2, 22))
+    latest = store.get("ignis")
+    assert latest is not None
+    assert latest.version == 21
+    assert list(store.god_dir("ignis").glob("*.tmp")) == []
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows file-sharing lock test")
+def test_store_save_succeeds_while_windows_reader_briefly_holds_file_open(tmp_path: Path) -> None:
+    store = CharacterStore(tmp_path / "data")
+    store.save(make_sheet("ignis"))
+    target = store.sheet_path("ignis")
+
+    opened = threading.Event()
+    release_error: list[BaseException] = []
+
+    def _brief_reader() -> None:
+        try:
+            with target.open("r", encoding="utf-8") as handle:
+                opened.set()
+                time.sleep(0.06)
+                _ = handle.read()
+        except BaseException as exc:  # pragma: no cover
+            release_error.append(exc)
+
+    reader = threading.Thread(target=_brief_reader)
+    reader.start()
+    assert opened.wait(timeout=2.0)
+
+    updated = store.save(make_sheet("ignis", name="Ignis Updated"))
+    reader.join(timeout=2.0)
+
+    assert release_error == []
+    assert updated.version == 2
+    assert updated.name == "Ignis Updated"
+    assert list(store.god_dir("ignis").glob("*.tmp")) == []
+
+
+def test_atomic_write_text_cleans_temp_file_on_permanent_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "character.json"
+    attempts = 0
+
+    def _always_deny(src: Path, dst: Path) -> None:
+        nonlocal attempts
+        attempts += 1
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(os, "replace", _always_deny)
+    monkeypatch.setattr("aigod.studio.characters.store._REPLACE_BACKOFF_S", (0.0, 0.0, 0.0))
+
+    with pytest.raises(PermissionError):
+        _atomic_write_text(target, "{}\n")
+
+    assert attempts == 4
+    assert list(tmp_path.glob("*.tmp")) == []
+
+
+def test_store_get_retries_transient_os_error_and_raises_internal_on_repeat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = CharacterStore(tmp_path / "data")
+    expected = store.save(make_sheet("ignis"))
+    target = store.sheet_path("ignis")
+    original_read_text = Path.read_text
+    calls = 0
+
+    def _flaky_read_text(self: Path, *args: object, **kwargs: object) -> str:
+        nonlocal calls
+        if self == target:
+            calls += 1
+            if calls == 1:
+                raise PermissionError("transient lock")
+        return original_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _flaky_read_text)
+    monkeypatch.setattr("aigod.studio.characters.store._READ_RETRY_S", 0.0)
+    assert store.get("ignis") == expected
+    assert calls == 2
+
+    def _always_fail(self: Path, *args: object, **kwargs: object) -> str:
+        if self == target:
+            raise PermissionError("persistent lock")
+        return original_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _always_fail)
+    with pytest.raises(HubError) as excinfo:
+        store.get("ignis")
+    assert excinfo.value.code == HubErrorCode.INTERNAL
+    assert "invalid character sheet" not in excinfo.value.message
+
+
+def test_store_archive_wraps_permission_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = CharacterStore(tmp_path / "data")
+    store.save(make_sheet("ignis"))
+
+    def _deny_rename(self: Path, dst: Path) -> Path:
+        raise PermissionError("folder in use")
+
+    monkeypatch.setattr(Path, "rename", _deny_rename)
+    with pytest.raises(HubError) as excinfo:
+        store.archive("ignis")
+    assert excinfo.value.code == HubErrorCode.INTERNAL
+    assert "close programs using the folder" in excinfo.value.message

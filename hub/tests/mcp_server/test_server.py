@@ -84,7 +84,8 @@ async def test_mcp_real_socket(app_with_action, mode, caplog):
         async def god_calls():
             async with mcp_client(url, GOD_TOKEN, mode) as god:
                 tools = {tool.name: tool for tool in (await god.list_tools()).tools}
-                assert set(tools) == {"whoami", "help", "test_action", "create_character"}
+                # Other tool packages add tools; check what this role must and must not see.
+                assert {"whoami", "help", "test_action"} <= set(tools)
                 assert tools["test_action"].annotations.read_only_hint is False
                 assert tools["whoami"].annotations.read_only_hint is True
                 intent = tools["test_action"].input_schema["properties"]["intent"]
@@ -112,15 +113,15 @@ async def test_mcp_real_socket(app_with_action, mode, caplog):
 
         async def observer_calls():
             async with mcp_client(url, OBSERVER_TOKEN, mode) as observer:
-                assert {tool.name for tool in (await observer.list_tools()).tools} == {
-                    "whoami",
-                    "help",
-                }
+                observer_tools = {tool.name for tool in (await observer.list_tools()).tools}
+                assert {"whoami", "help"} <= observer_tools
+                assert "test_action" not in observer_tools
                 identity = await observer.call_tool("whoami")
                 assert identity.structured_content["god_id"] == "watcher"
                 assert identity.structured_content["role"] == "observer"
                 help_result = await observer.call_tool("help")
-                assert set(help_result.structured_content["tools"]) == {"whoami", "help"}
+                listed = set(help_result.structured_content["tools"])
+                assert {"whoami", "help"} <= listed and "test_action" not in listed
                 denied = await observer.call_tool("test_action", {"x": 3})
                 assert denied.is_error
                 assert json.loads(denied.content[0].text) == {
@@ -166,9 +167,10 @@ async def test_role_filtering_and_context_cleanup(app_with_action):
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app), base_url="http://localhost:8730"
         ) as http:
-            for token, expected in (
-                (GOD_TOKEN, {"whoami", "help", "test_action", "create_character"}),
-                (OBSERVER_TOKEN, {"whoami", "help"}),
+            # Other tool packages add tools; check what each role must and must not see.
+            for token, expected, forbidden in (
+                (GOD_TOKEN, {"whoami", "help", "test_action"}, set()),
+                (OBSERVER_TOKEN, {"whoami", "help"}, {"test_action"}),
             ):
                 response = await http.post(
                     "/mcp",
@@ -176,7 +178,9 @@ async def test_role_filtering_and_context_cleanup(app_with_action):
                     json={"jsonrpc": "2.0", "method": "tools/list", "id": 1},
                 )
                 assert response.status_code == 200
-                assert {tool["name"] for tool in response.json()["result"]["tools"]} == expected
+                names = {tool["name"] for tool in response.json()["result"]["tools"]}
+                assert expected <= names
+                assert not (forbidden & names)
                 assert current_identity.get(None) is None
 
 

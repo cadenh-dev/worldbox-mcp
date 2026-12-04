@@ -199,8 +199,103 @@ async def test_create_character_color_separation_shifts_and_informs(character_ap
     assert result.data["color_hex"] == expected_color
     assert cie76_delta_e(result.data["color_hex"], "#E8572A") >= 25.0
     assert result.data["color_adjusted"] is True
-    assert "40" in result.data["color_note"]
+    assert "40°" in result.data["color_note"]
+    assert "ignis" in result.data["color_note"]
     assert store.get("mira").color_hex == expected_color
+
+
+async def test_create_character_color_separation_reports_total_hue_shift(character_app) -> None:
+    container = character_app.container
+    store = container.get("character_store")
+    first = "#E8572A"
+    second = shift_hue(first, 40.0)
+    store.save(make_sheet("ignis", color_hex=first))
+    store.save(make_sheet("chronicler", color_hex=second))
+
+    pipeline = container.get("tool_pipeline")
+    mira = container.get("god_registry").get("mira")
+
+    chosen = "#EA5A2E"
+    result = await pipeline.call(
+        mira,
+        "create_character",
+        _valid_payload(name="Mira", color_hex=chosen),
+        via="mcp",
+    )
+    assert result.data["color_adjusted"] is True
+    assert "80°" in result.data["color_note"]
+    assert "ignis" in result.data["color_note"]
+    assert cie76_delta_e(result.data["color_hex"], first) >= 25.0
+    assert cie76_delta_e(result.data["color_hex"], second) >= 25.0
+
+
+async def test_create_character_normalizes_lowercase_color_hex_and_ignores_corrupt_neighbour(
+    character_app,
+) -> None:
+    container = character_app.container
+    store = container.get("character_store")
+    broken = store.sheet_path("broken")
+    broken.parent.mkdir(parents=True)
+    broken.write_text("{corrupt", encoding="utf-8")
+
+    pipeline = container.get("tool_pipeline")
+    ignis = container.get("god_registry").get("ignis")
+    result = await pipeline.call(
+        ignis,
+        "create_character",
+        _valid_payload(color_hex="#e8572a"),
+        via="mcp",
+    )
+    assert result.data["color_hex"] == "#E8572A"
+
+
+async def test_create_character_rejects_god_id_argument(character_app) -> None:
+    pipeline = character_app.container.get("tool_pipeline")
+    store = character_app.container.get("character_store")
+    ignis = character_app.container.get("god_registry").get("ignis")
+
+    with pytest.raises(HubError) as excinfo:
+        await pipeline.call(
+            ignis,
+            "create_character",
+            _valid_payload(god_id="mira"),
+            via="mcp",
+        )
+    assert excinfo.value.code == HubErrorCode.BAD_ARGS
+    assert not store.exists("mira")
+    assert not store.exists("ignis")
+
+
+async def test_create_character_reports_could_not_separate_note(
+    character_app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aigod.studio.characters.colors import ColorSeparation
+
+    container = character_app.container
+    store = container.get("character_store")
+    store.save(make_sheet("ignis", color_hex="#E8572A"))
+
+    monkeypatch.setattr(
+        "aigod.tools.character.separate_color",
+        lambda _color, _existing: ColorSeparation(
+            color_hex="#EA5A2E",
+            adjusted=False,
+            shift_degrees=0.0,
+            note="could not separate #EA5A2E by CIE76 delta E 25 from existing colors",
+        ),
+    )
+
+    pipeline = container.get("tool_pipeline")
+    mira = container.get("god_registry").get("mira")
+    result = await pipeline.call(
+        mira,
+        "create_character",
+        _valid_payload(name="Mira", color_hex="#EA5A2E"),
+        via="mcp",
+    )
+    assert result.data["color_adjusted"] is False
+    assert "ignis" in result.data["color_note"]
+    assert "could not separate" in result.data["color_note"].lower()
 
 
 async def test_create_character_falls_back_to_default_voice_without_c03(

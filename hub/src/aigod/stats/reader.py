@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -220,6 +220,63 @@ class StatsReader:
             record["year"] = game_year(record["timestamp"])
             results.append(record)
         return results
+
+    def count_log(
+        self,
+        asset_ids: Sequence[str],
+        from_timestamp: float,
+        to_timestamp: float,
+        kingdom_id: int | None = None,
+    ) -> dict[str, int]:
+        """Count `WorldLogMessage` rows per asset id in a timestamp window.
+
+        One `GROUP BY asset_id` query answers every asset at once, so a
+        count never pages log rows out of the database. The window is
+        `[from_timestamp, to_timestamp)` in game seconds. With
+        `kingdom_id` only rows that name that kingdom count; a row whose
+        `kingdom_id` is null never matches one. Every requested asset id
+        is a key of the result, 0 when no row matches. Blocking like
+        every method here; async callers run it with `asyncio.to_thread`.
+        """
+        if isinstance(asset_ids, (str, bytes)) or not isinstance(asset_ids, Sequence):
+            raise HubError(HubErrorCode.BAD_ARGS, "asset_ids must be a sequence of strings")
+        ids = list(dict.fromkeys(asset_ids))
+        if not ids or not all(isinstance(asset, str) and asset for asset in ids):
+            raise HubError(
+                HubErrorCode.BAD_ARGS, "asset_ids must be a non-empty sequence of strings"
+            )
+        for name, bound in (
+            ("from_timestamp", from_timestamp),
+            ("to_timestamp", to_timestamp),
+        ):
+            if isinstance(bound, bool) or not isinstance(bound, (int, float)):
+                raise HubError(HubErrorCode.BAD_ARGS, f"{name} must be a number")
+        if from_timestamp > to_timestamp:
+            raise HubError(HubErrorCode.BAD_ARGS, "from_timestamp must be <= to_timestamp")
+        if kingdom_id is not None and not _is_int(kingdom_id):
+            raise HubError(HubErrorCode.BAD_ARGS, "kingdom_id must be an integer or None")
+        with self._connect() as connection:
+            if LOG_TABLE not in self._table_names(connection):
+                raise HubError(
+                    HubErrorCode.INTERNAL,
+                    f"table {LOG_TABLE} missing from stats database",
+                )
+            placeholders = ", ".join("?" for _asset in ids)
+            sql = (
+                f'SELECT asset_id, COUNT(*) FROM "{_quote(LOG_TABLE)}" '
+                f"WHERE asset_id IN ({placeholders}) "
+                "AND timestamp >= ? AND timestamp < ?"
+            )
+            params: list[Any] = [*ids, from_timestamp, to_timestamp]
+            if kingdom_id is not None:
+                sql += " AND kingdom_id = ?"
+                params.append(kingdom_id)
+            sql += " GROUP BY asset_id"
+            rows = connection.execute(sql, params).fetchall()
+        counts = dict.fromkeys(ids, 0)
+        for asset, count in rows:
+            counts[asset] = int(count)
+        return counts
 
     def close(self) -> None:
         """Sweep the snapshot copies made by the reader's copier. Idempotent."""

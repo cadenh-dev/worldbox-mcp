@@ -5,19 +5,17 @@ from __future__ import annotations
 import asyncio
 import logging
 
-from aigod.contracts.common import Role, utc_now
+from aigod.contracts.common import utc_now
 from aigod.contracts.config import DEFAULT_IMPORTANCE, HubConfig
 from aigod.contracts.events import Attribution, Event, EventSource
 from aigod.contracts.ports import EventBus
 from aigod.core.container import ServiceContainer
-from aigod.studio.characters.store import CharacterStore
+from aigod.studio.characters.store import CHARACTER_ROLES, CharacterStore
 
 logger = logging.getLogger(__name__)
 
 # Runs after gods (20) so god_registry is populated, and before mcp_server (30).
 PRIORITY = 25
-
-CHARACTER_ROLES: frozenset[Role] = frozenset({Role.god, Role.narrator, Role.director})
 
 
 def provide(container: ServiceContainer, config: HubConfig) -> None:
@@ -36,14 +34,19 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
 
 async def publish_character_needed(container: ServiceContainer, store: CharacterStore) -> None:
     """Publish `character_needed` once at episode start for gods missing a sheet."""
-    if not container.contains("event_bus") or not container.contains("god_registry"):
+    if not container.contains("event_bus"):
+        logger.info("skipping character_needed startup check: event_bus is not available")
+        return
+    if not container.contains("god_registry"):
         return
     bus: EventBus = container.get("event_bus")
     registry = container.get("god_registry")
     missing = [
         identity.god_id
         for identity in registry.identities()
-        if identity.role in CHARACTER_ROLES and not store.exists(identity.god_id)
+        if identity.role in CHARACTER_ROLES
+        and registry.is_enabled(identity.god_id)
+        and not store.exists(identity.god_id)
     ]
     if not missing:
         return
