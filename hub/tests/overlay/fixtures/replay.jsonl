@@ -1,0 +1,6 @@
+{"seq":1,"type":"king_killed","source":"game","year":142,"game_time":51234.5,"wall_time":"2026-12-03T19:40:00Z","rec_time":10.0,"x":120,"y":80,"kingdom_ids":[12],"actor_ids":[5531],"text":"King Bob was killed","params":{},"caused_by":"ignis","attribution":"heuristic","importance":70}
+{"seq":2,"type":"city_new","source":"game","year":142,"game_time":51240.0,"wall_time":"2026-12-03T19:40:05Z","rec_time":12.0,"text":"A city was founded","params":{},"caused_by":null,"attribution":"none","importance":25}
+{"seq":3,"type":"god_spoke","source":"hub","year":142,"game_time":51300.0,"wall_time":"2026-12-03T19:41:00Z","rec_time":20.0,"text":"Ignis spoke","params":{"text":"From ash, order.","emotion":"angry","cue_id":"line-1"},"caused_by":"ignis","attribution":"direct","importance":35}
+{"cue_id":"line-2","kind":"speech","start_rec":30,"end_rec":32.5,"god_id":"mira","text":"Be still.","emotion":"pleased","audio_path":"audio/line-2.wav","params":{}}
+{"cue_id":"mark-1","kind":"marker","start_rec":31,"params":{}}
+{"seq":4,"type":"king_new","source":"game","year":143,"game_time":52000.0,"wall_time":"2026-12-03T19:42:00Z","rec_time":40.0,"text":"A new king","params":{},"caused_by":null,"attribution":"none","importance":40}

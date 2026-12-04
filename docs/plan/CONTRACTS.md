@@ -344,6 +344,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | memory (c05, c06) | `journal_write`, `journal_read`, `bible_read`, `bible_propose` | all |
 | rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god, human (list tools: all) |
 | camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean` | director, human |
+| history, charts (o04) | `show_chart` (meta, ids 1..5, field, from_year?, to_year?, title?, duration_s 3..20 = 8); tool group `history` with explicit roles | director, narrator, human |
 | snapshots (h11) | `snapshots`, `branch_from` | director, human |
 | lore (l01) | `write_book` | god, narrator, human |
 
@@ -453,7 +454,7 @@ data/
 | `speak_end` | `cue_id, god_id` |
 | `subtitle` | `text, speaker?, duration_s` |
 | `title_card` | `title, subtitle?, duration_s, style: era\|chapter\|ending` |
-| `ticker` | `items:[{text, importance}]` |
+| `ticker` | `items:[{text, importance, year?, god_id?}]` (newest first, at most 8; `year` 0 or absent = unknown; `god_id` is the event's `caused_by` when it is a god, else absent; pages color the dot from the latest `god_state`) |
 | `chart` | `chart_id, title, series:[{name, color_hex, points:[[year, value]]}], duration_s` |
 | `event` | `event: Event` |
 | `clear` | `what: all\|subtitle\|chart\|title_card` |

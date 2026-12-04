@@ -1,0 +1,133 @@
+/* Upper-right animated stat chart panel for the 1920x1080 overlay. */
+
+.chart-panel {
+  position: absolute;
+  top: 48px;
+  right: 48px;
+  width: 720px;
+  height: 405px;
+  box-sizing: border-box;
+  padding: 20px 24px 16px;
+  border-radius: 12px;
+  background: rgba(26, 26, 25, 0.9);
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.chart-panel.is-visible {
+  opacity: 1;
+}
+
+.chart-panel.is-fading-out {
+  opacity: 0;
+  transition: opacity 0.4s ease;
+}
+
+.chart-title {
+  color: #f0efec;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.25;
+  margin: 0 0 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  margin-bottom: 8px;
+}
+
+.chart-legend[hidden] {
+  display: none;
+}
+
+.chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-legend-swatch {
+  width: 12px;
+  height: 3px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.chart-legend-name {
+  color: #c3c2b7;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.chart-svg-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+}
+
+.chart-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.chart-gridline {
+  stroke: #2c2c2a;
+  stroke-width: 1;
+}
+
+.chart-baseline {
+  stroke: #383835;
+  stroke-width: 1;
+}
+
+.chart-tick-label {
+  fill: #898781;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-line {
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chart-line.is-drawn {
+  transition: stroke-dashoffset 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chart-dot {
+  opacity: 0;
+  transition: opacity 0.25s ease 1.0s;
+}
+
+.chart-dot.is-drawn {
+  opacity: 1;
+}
+
+.chart-end-label {
+  fill: #c3c2b7;
+  font-size: 12px;
+  font-weight: 600;
+  opacity: 0;
+  transition: opacity 0.25s ease 1.0s;
+}
+
+.chart-end-label.is-drawn {
+  opacity: 1;
+}
