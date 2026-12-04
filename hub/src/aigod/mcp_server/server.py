@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from base64 import b64encode
+from collections.abc import Sequence
 from contextvars import ContextVar
 from typing import Any
 
@@ -123,7 +124,7 @@ def create_server(container: ServiceContainer, pipeline: ToolPipeline) -> Server
 
 
 def _tool_response(
-    data: dict[str, Any], *, images: list[bytes] = (), is_error: bool = False
+    data: dict[str, Any], *, images: Sequence[bytes] = (), is_error: bool = False
 ) -> types.CallToolResult:
     text = types.TextContent(
         type="text", text=json.dumps(data, ensure_ascii=False, separators=(",", ":"))

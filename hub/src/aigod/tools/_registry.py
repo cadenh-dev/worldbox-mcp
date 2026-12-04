@@ -24,7 +24,7 @@ INTENT_DESCRIPTION = "Optional reason for taking this action, recorded in the de
 
 class ActionIntent(BaseModel):
     intent: str | None = Field(
-        default=None, max_length=INTENT_MAX_LENGTH, description=INTENT_DESCRIPTION
+        default=None, min_length=1, max_length=INTENT_MAX_LENGTH, description=INTENT_DESCRIPTION
     )
 
 

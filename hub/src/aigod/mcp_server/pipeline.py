@@ -9,7 +9,7 @@ from time import perf_counter
 from typing import Any
 
 from anyio import CancelScope
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from aigod.contracts.common import Role
 from aigod.contracts.errors import HubError, HubErrorCode
@@ -42,11 +42,11 @@ class ToolPipeline:
         """Authorize an authenticated identity and execute its tool call."""
         start = perf_counter()
         try:
-            via = Via(via)
-        except ValueError:
-            raise HubError(HubErrorCode.BAD_ARGS, "unknown tool call entry point") from None
-        try:
             identity = self._authenticate(identity)
+            try:
+                via = Via(via)
+            except ValueError:
+                raise HubError(HubErrorCode.BAD_ARGS, "unknown tool call entry point") from None
             registry = self._container.get("tool_registry")
             spec = registry.get(tool_name)
             if not can_use(identity.role, spec):
@@ -109,7 +109,7 @@ class ToolPipeline:
         intent = None
         arguments = {}
         cost = 0
-        recording_started = False
+        record_attempted = False
 
         try:
             args, intent = _parse_args(spec, raw_args)
@@ -126,8 +126,8 @@ class ToolPipeline:
                 await ledger.commit(reservation_id)
             mana_left = await ledger.balance(god_id) if ledger is not None else None
 
-            recording_started = True
             if log is not None:
+                record_attempted = True
                 await log.record(
                     await _action_record(
                         ctx, spec, arguments, intent, via, start, seq, cost, mana_left
@@ -149,7 +149,7 @@ class ToolPipeline:
                 if isinstance(exc, asyncio.CancelledError):
                     raise
                 error = exc if isinstance(exc, HubError) else _internal(spec.name, exc)
-                if log is not None and not recording_started:
+                if log is not None and not record_attempted:
                     try:
                         mana_left = await ledger.balance(god_id) if ledger is not None else None
                         await log.record(
@@ -168,7 +168,7 @@ def _optional(container: ServiceContainer, name: str) -> Any:
     return container.get(name) if container.contains(name) else None
 
 
-def _parse_args(spec: ToolSpec, raw_args: dict[str, Any]) -> tuple[Any, str | None]:
+def _parse_args(spec: ToolSpec, raw_args: dict[str, Any]) -> tuple[BaseModel, str | None]:
     try:
         intent = None
         if spec.acting and isinstance(raw_args, dict):
