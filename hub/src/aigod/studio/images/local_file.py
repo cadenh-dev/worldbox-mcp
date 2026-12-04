@@ -99,9 +99,6 @@ class LocalFileImages:
             return self._source_dir / f"{emotion.value}.png"
         if self._data_dir is not None and self._god_id is not None:
             return self.source_path(self._god_id, emotion)
-        candidate = Path(prompt.strip())
-        if prompt.strip().lower().endswith(".png") and candidate.is_file():
-            return candidate
         raise HubError(
             HubErrorCode.BAD_ARGS,
             "local_file backend requires source_dir, (data_dir and god_id), or portrait context",

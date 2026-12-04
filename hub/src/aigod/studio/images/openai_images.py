@@ -21,6 +21,31 @@ from aigod.studio.images._common import (
 DEFAULT_OPENAI_IMAGE_MODEL = "gpt-image-1"
 
 
+def _status_code(exc: BaseException) -> int | None:
+    """Return the HTTP status on an SDK or httpx exception, when it carries one."""
+    for attr in ("status_code", "status", "http_status"):
+        value = getattr(exc, attr, None)
+        if isinstance(value, int) and not isinstance(value, bool):
+            return value
+    response = getattr(exc, "response", None)
+    code = getattr(response, "status_code", None)
+    if isinstance(code, int) and not isinstance(code, bool):
+        return code
+    return None
+
+
+def image_call_error(exc: BaseException, *, action: str) -> HubError:
+    """Map a backend failure to a `HubError` that leaks neither the API key nor the URL.
+
+    Only the exception class name and HTTP status are reported: SDK messages and the
+    signed download URL can carry credentials.
+    """
+    status = _status_code(exc)
+    code = HubErrorCode.RATE_LIMITED if status == 429 else HubErrorCode.INTERNAL
+    reason = f"status {status}" if status is not None else type(exc).__name__
+    return HubError(code, f"openai images {action} failed ({reason})")
+
+
 class OpenAIImages:
     """`ImageBackend` backed by the OpenAI Images API (`openai` optional extra)."""
 
@@ -112,6 +137,10 @@ class OpenAIImages:
 
         try:
             response = await client.images.generate(**request_kwargs)
+        except HubError:
+            raise
+        except Exception as exc:
+            raise image_call_error(exc, action="request") from exc
         finally:
             close = getattr(client, "close", None)
             if callable(close):
@@ -136,12 +165,19 @@ class OpenAIImages:
 
         url = getattr(item, "url", None)
         if isinstance(url, str) and url:
-            async with httpx.AsyncClient(timeout=self._timeout_s, trust_env=False) as http:
-                resp = await http.get(url)
-                resp.raise_for_status()
-                return await asyncio.to_thread(ensure_png_bytes, resp.content)
+            return await self._download(url)
 
         raise HubError(
             HubErrorCode.INTERNAL,
             "openai images response contained neither b64_json nor url",
         )
+
+    async def _download(self, url: str) -> bytes:
+        """Fetch a generated image from `url`, reporting failures without the URL."""
+        try:
+            async with httpx.AsyncClient(timeout=self._timeout_s, trust_env=False) as http:
+                response = await http.get(url)
+                response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise image_call_error(exc, action="url download") from exc
+        return await asyncio.to_thread(ensure_png_bytes, response.content)

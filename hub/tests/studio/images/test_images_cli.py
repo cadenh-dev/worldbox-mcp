@@ -127,3 +127,47 @@ def test_cli_portraits_explicit_dir_and_backend_overrides(tmp_path: Path) -> Non
     assert saved is not None
     assert saved.created_with.image_backend == "solid_color"
     assert (store.god_dir("ignis") / "portraits" / "neutral.png").is_file()
+
+
+def test_cli_portraits_seed_flag_records_the_seed(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    config_dir = repo / "config"
+    write_hub_toml(config_dir, backend="solid_color")
+    store = CharacterStore(repo / "data")
+    store.save(make_sheet("ignis"))
+
+    exit_code = cli.main(["portraits", "ignis", "--seed", "4242", "--config-dir", str(config_dir)])
+    assert exit_code == 0
+    saved = store.get("ignis")
+    assert saved is not None
+    assert saved.created_with.seed == 4242
+
+    # --force without --seed draws a fresh seed and records it.
+    forced_code = cli.main(["portraits", "ignis", "--force", "--config-dir", str(config_dir)])
+    assert forced_code == 0
+    forced = store.get("ignis")
+    assert forced is not None
+    assert isinstance(forced.created_with.seed, int)
+    assert forced.created_with.seed != 4242
+
+
+def test_cli_portraits_force_passes_with_a_corrupt_episode_json(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    repo = tmp_path / "repo"
+    config_dir = repo / "config"
+    write_hub_toml(config_dir, backend="solid_color")
+    store = CharacterStore(repo / "data")
+    store.save(make_sheet("ignis"))
+
+    broken = Episode.create(repo / "episodes", "broken")
+    (broken.path / "episode.json").write_text("{not json", encoding="utf-8")
+    capsys.readouterr()
+
+    # An unreadable episode is skipped, so the guard does not raise and --force works.
+    exit_code = cli.main(["portraits", "ignis", "--force", "--config-dir", str(config_dir)])
+    assert exit_code == 0
+    assert "ERROR" not in capsys.readouterr().err
+    saved = store.get("ignis")
+    assert saved is not None
+    assert saved.version == 2

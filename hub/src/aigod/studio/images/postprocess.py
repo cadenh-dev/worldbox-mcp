@@ -44,7 +44,7 @@ def postprocess_portrait(
     try:
         with Image.open(io.BytesIO(png_bytes)) as opened:
             rgba = opened.convert("RGBA")
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError) as exc:
         raise HubError(HubErrorCode.BAD_ARGS, f"invalid portrait image: {exc}") from exc
 
     fitted = ImageOps.contain(rgba, (size, size), method=Image.Resampling.LANCZOS)

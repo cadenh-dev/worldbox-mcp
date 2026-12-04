@@ -61,10 +61,18 @@ def _portraits(args: argparse.Namespace) -> int:
                 store=store,
                 episodes_dir=episodes_dir,
                 force=args.force,
+                seed=args.seed,
             )
         )
     except HubError as exc:
         return fail(exc)
+    except OSError as exc:
+        return fail(
+            HubError(
+                HubErrorCode.INTERNAL,
+                f"could not read or write portrait files: {exc.strerror or exc}",
+            )
+        )
 
     god_dir = store.god_dir(updated.god_id)
     for emotion in PORTRAIT_EMOTIONS:
@@ -75,13 +83,19 @@ def _portraits(args: argparse.Namespace) -> int:
 
 
 def register(subparsers: argparse._SubParsersAction) -> None:
-    """Register `portraits <god_id> [--force]`."""
+    """Register `portraits <god_id> [--force] [--seed N]`."""
     parser = subparsers.add_parser("portraits", help="generate or cache god expression portraits")
     parser.add_argument("god_id", help="god id")
     parser.add_argument(
         "--force",
         action="store_true",
         help="regenerate portraits even if they exist or an episode is active",
+    )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="image seed for all four expressions (default: derived, or random with --force)",
     )
     parser.add_argument(
         "--style",

@@ -10,10 +10,12 @@ import types
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
-from images_support import make_png_bytes
+from images_support import make_huge_png_bytes, make_png_bytes
 from PIL import Image
 
+import aigod.studio.images.openai_images as openai_images_module
 from aigod.contracts.common import Emotion
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.ports import ImageBackend
@@ -144,7 +146,7 @@ async def test_local_file_backend_rejects_non_png_format_and_oversize_bytes(tmp_
 async def test_openai_images_import_guard_missing_key_and_redaction(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    secret_key = "sk-test-secret-never-leak-999"
+    secret_key = "FAKE-KEY-NOT-REAL"
     backend = OpenAIImages(model=DEFAULT_OPENAI_IMAGE_MODEL, api_key=secret_key)
     assert secret_key not in repr(backend)
     assert secret_key not in str(backend)
@@ -187,7 +189,7 @@ async def test_openai_images_fake_client_calls_images_generate(
     fake_openai = types.ModuleType("openai")
     fake_openai.AsyncOpenAI = _FakeAsyncOpenAI  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "openai", fake_openai)
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-env-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "FAKE-KEY-NOT-REAL")
 
     backend = OpenAIImages(model="gpt-image-1")
     out = await backend.generate("fire deity, calm", 1024, 1024, seed=1234)
@@ -215,3 +217,125 @@ async def test_openai_images_optional_extra() -> None:
     assert isinstance(backend, ImageBackend)
     assert backend.backend_name == "openai_images"
     assert Emotion.neutral.value == "neutral"
+
+
+def _install_fake_openai(monkeypatch: pytest.MonkeyPatch, exc: BaseException) -> None:
+    """Install a fake `openai` module whose `images.generate` raises `exc`."""
+
+    class _FailingImages:
+        async def generate(self, **kwargs: Any) -> Any:
+            raise exc
+
+    class _FakeAsyncOpenAI:
+        def __init__(self, **kwargs: Any) -> None:
+            self.images = _FailingImages()
+
+        async def close(self) -> None:
+            return None
+
+    module = types.ModuleType("openai")
+    module.AsyncOpenAI = _FakeAsyncOpenAI  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "openai", module)
+
+
+def _install_fake_openai_url(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
+    """Install a fake `openai` module that answers with an image URL."""
+
+    class _UrlImages:
+        async def generate(self, **kwargs: Any) -> Any:
+            return types.SimpleNamespace(data=[types.SimpleNamespace(b64_json=None, url=url)])
+
+    class _FakeAsyncOpenAI:
+        def __init__(self, **kwargs: Any) -> None:
+            self.images = _UrlImages()
+
+        async def close(self) -> None:
+            return None
+
+    module = types.ModuleType("openai")
+    module.AsyncOpenAI = _FakeAsyncOpenAI  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "openai", module)
+
+
+def _patch_http_client(monkeypatch: pytest.MonkeyPatch, response: httpx.Response) -> None:
+    """Replace `httpx.AsyncClient` so the URL download never touches the network."""
+
+    class _FakeClient:
+        async def __aenter__(self) -> _FakeClient:
+            return self
+
+        async def __aexit__(self, *args: object) -> bool:
+            return False
+
+        async def get(self, url: str) -> httpx.Response:
+            return response
+
+    def _factory(**kwargs: Any) -> _FakeClient:
+        return _FakeClient()
+
+    monkeypatch.setattr(openai_images_module.httpx, "AsyncClient", _factory)
+
+
+async def test_openai_images_maps_sdk_failures_to_sanitized_hub_errors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _RateLimited(Exception):
+        status_code = 429
+
+    class _ServerError(Exception):
+        status_code = 500
+
+    monkeypatch.setenv("OPENAI_API_KEY", "FAKE-KEY-NOT-REAL")
+    cases: list[tuple[BaseException, HubErrorCode]] = [
+        (_RateLimited("too many requests for FAKE-KEY-NOT-REAL"), HubErrorCode.RATE_LIMITED),
+        (_ServerError("server exploded"), HubErrorCode.INTERNAL),
+        (RuntimeError("auth failed for FAKE-KEY-NOT-REAL"), HubErrorCode.INTERNAL),
+    ]
+    for error, expected in cases:
+        _install_fake_openai(monkeypatch, error)
+        with pytest.raises(HubError) as caught:
+            await OpenAIImages(model="gpt-image-1").generate("deity portrait", 1024, 1024)
+        assert caught.value.code == expected
+        assert "FAKE-KEY-NOT-REAL" not in caught.value.message
+        assert "sk-" not in caught.value.message
+        assert caught.value.__cause__ is error
+
+
+async def test_openai_images_downloads_a_url_response(monkeypatch: pytest.MonkeyPatch) -> None:
+    sample_png = make_png_bytes(256, 256)
+    url = "https://images.example.invalid/signed.png?token=FAKE-KEY-NOT-REAL"
+    _install_fake_openai_url(monkeypatch, url)
+    _patch_http_client(
+        monkeypatch, httpx.Response(200, content=sample_png, request=httpx.Request("GET", url))
+    )
+    monkeypatch.setenv("OPENAI_API_KEY", "FAKE-KEY-NOT-REAL")
+
+    out = await OpenAIImages(model="dall-e-3").generate("fire deity, calm", 1024, 1024)
+    assert out == sample_png
+
+
+async def test_openai_images_url_download_failure_is_sanitized(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = "https://images.example.invalid/signed.png?token=FAKE-KEY-NOT-REAL"
+    _install_fake_openai_url(monkeypatch, url)
+    _patch_http_client(monkeypatch, httpx.Response(429, request=httpx.Request("GET", url)))
+    monkeypatch.setenv("OPENAI_API_KEY", "FAKE-KEY-NOT-REAL")
+
+    with pytest.raises(HubError) as caught:
+        await OpenAIImages(model="dall-e-3").generate("fire deity, calm", 1024, 1024)
+    assert caught.value.code == HubErrorCode.RATE_LIMITED
+    assert "FAKE-KEY-NOT-REAL" not in caught.value.message
+    assert "signed.png" not in caught.value.message
+
+
+async def test_local_file_backend_rejects_a_decompression_bomb_header(tmp_path: Path) -> None:
+    src_dir = tmp_path / "src"
+    src_dir.mkdir()
+    (src_dir / "neutral.png").write_bytes(make_huge_png_bytes())
+
+    backend = LocalFileImages(source_dir=src_dir)
+    with pytest.raises(HubError) as caught:
+        await backend.generate("calm", 256, 256)
+    assert caught.value.code == HubErrorCode.BAD_ARGS
+    assert "invalid image data" in caught.value.message

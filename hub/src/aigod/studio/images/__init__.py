@@ -18,11 +18,15 @@ from aigod.studio.images._common import (
 from aigod.studio.images.local_file import DEFAULT_MIN_SOURCE_DIMENSION, LocalFileImages
 from aigod.studio.images.openai_images import DEFAULT_OPENAI_IMAGE_MODEL, OpenAIImages
 from aigod.studio.images.portraits import (
+    ACTIVE_EPISODE_WINDOW_S,
     build_portrait_prompt,
     derive_seed,
     ensure_portraits,
+    episode_activity_wall,
     find_active_episodes,
     is_episode_active,
+    newest_episode_dir,
+    random_seed,
 )
 from aigod.studio.images.postprocess import postprocess_portrait
 from aigod.studio.images.solid_color import SolidColorImages
@@ -68,6 +72,7 @@ def create_image_backend(
 
 
 __all__ = [
+    "ACTIVE_EPISODE_WINDOW_S",
     "DEFAULT_MIN_SOURCE_DIMENSION",
     "DEFAULT_OPENAI_IMAGE_MODEL",
     "DEFAULT_PORTRAIT_STYLE",
@@ -84,7 +89,10 @@ __all__ = [
     "create_image_backend",
     "derive_seed",
     "ensure_portraits",
+    "episode_activity_wall",
     "find_active_episodes",
     "is_episode_active",
+    "newest_episode_dir",
     "postprocess_portrait",
+    "random_seed",
 ]

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import re
+import secrets
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -25,6 +28,14 @@ from aigod.studio.images.postprocess import postprocess_portrait
 
 if TYPE_CHECKING:
     from aigod.core.container import ServiceContainer
+
+# A live episode keeps writing to its folder. An episode folder that has not been
+# touched for this long belongs to a run that ended or crashed, so it never blocks
+# portrait generation.
+ACTIVE_EPISODE_WINDOW_S = 15 * 60
+
+_EPISODE_ID_RE = re.compile(r"^\d{8}-\d{6}-")
+_EPISODE_ACTIVITY_FILES = ("episode.json", "events.jsonl", "decisions.jsonl", "cues.jsonl")
 
 
 def build_portrait_prompt(
@@ -50,31 +61,98 @@ def derive_seed(god_id: str, appearance_prompt: str = "") -> int:
     return max(1, value)
 
 
-def find_active_episodes(episodes_dir: str | Path) -> list[Episode]:
-    """Return episodes under `episodes_dir` whose `ended_wall` is still `None`."""
-    return [ep for ep in Episode.list(episodes_dir) if ep.record.ended_wall is None]
+def random_seed() -> int:
+    """Return a fresh positive 31-bit seed, so `--force` draws a different image."""
+    return secrets.randbelow(2**31 - 1) + 1
+
+
+def newest_episode_dir(episodes_dir: str | Path) -> Path | None:
+    """Return the newest episode folder under `episodes_dir`, or `None`.
+
+    Episode ids start with `YYYYMMDD-HHMMSS`, so the folder name sorts by start time.
+    """
+    root = Path(episodes_dir)
+    try:
+        if not root.is_dir():
+            return None
+        folders = [
+            child
+            for child in root.iterdir()
+            if child.is_dir() and _EPISODE_ID_RE.match(child.name) is not None
+        ]
+    except OSError:
+        return None
+    if not folders:
+        return None
+    return max(folders, key=lambda folder: folder.name)
+
+
+def episode_activity_wall(folder: str | Path) -> float | None:
+    """Return the newest mtime among the episode's activity files, or `None`."""
+    folder = Path(folder)
+    newest: float | None = None
+    for name in _EPISODE_ACTIVITY_FILES:
+        try:
+            mtime = (folder / name).stat().st_mtime
+        except OSError:
+            continue
+        if newest is None or mtime > newest:
+            newest = mtime
+    return newest
+
+
+def find_active_episodes(
+    episodes_dir: str | Path,
+    *,
+    now: float | None = None,
+    window_s: float = ACTIVE_EPISODE_WINDOW_S,
+) -> list[Episode]:
+    """Return the newest episode while it is still active, else an empty list.
+
+    The newest episode is active when its `ended_wall` is `None` and one of its
+    activity files changed within `window_s` seconds of `now` (wall clock). An
+    unreadable episode is skipped, never raised: a stale or corrupt folder must not
+    block portrait generation.
+    """
+    folder = newest_episode_dir(episodes_dir)
+    if folder is None:
+        return []
+    try:
+        episode = Episode.open(folder)
+    except (HubError, OSError, UnicodeDecodeError):
+        return []
+    if episode.record.ended_wall is not None:
+        return []
+    activity = episode_activity_wall(folder)
+    if activity is None:
+        return []
+    reference = time.time() if now is None else now
+    if reference - activity > window_s:
+        return []
+    return [episode]
 
 
 def is_episode_active(
     episodes_dir: str | Path | None = None,
     *,
     container: ServiceContainer | None = None,
+    now: float | None = None,
+    window_s: float = ACTIVE_EPISODE_WINDOW_S,
 ) -> bool:
     """Return True when an episode is currently active.
 
-    An episode is considered active when either:
-    1. `container` holds an `episode` port whose `record.ended_wall` is `None`.
-    2. `episodes_dir` contains any episode folder whose `episode.json` has
-       `ended_wall` equal to `None`.
+    An `episode` port in `container` counts while its `record.ended_wall` is `None`:
+    that object belongs to a running hub. On disk, only the newest episode folder
+    counts, and only under `find_active_episodes`'s recency rule.
     """
     if container is not None and container.contains("episode"):
         episode = container.get("episode")
         record = getattr(episode, "record", None)
         if record is not None and getattr(record, "ended_wall", None) is None:
             return True
-    if episodes_dir is not None and find_active_episodes(episodes_dir):
-        return True
-    return False
+    if episodes_dir is None:
+        return False
+    return bool(find_active_episodes(episodes_dir, now=now, window_s=window_s))
 
 
 def _resolve_store(store: CharacterStore | None, data_dir: str | Path | None) -> CharacterStore:
@@ -127,14 +205,16 @@ async def ensure_portraits(
 
     If all four portrait files already exist and `force` is False, returns the
     sheet unchanged without calling `backend.generate` or bumping `version`.
-    Refuses with `GAME_REJECTED` during an active episode unless `force` is True.
+    Refuses with `GAME_REJECTED` during an active episode unless `force` is True,
+    which skips the episode check entirely. The sheet is re-read after generation,
+    so edits made while the backend ran are kept.
     """
     if seed is not None and (isinstance(seed, bool) or not isinstance(seed, int)):
         raise HubError(HubErrorCode.BAD_ARGS, "seed must be an integer or None")
 
     resolved_store = _resolve_store(store, data_dir)
     god_dir = resolved_store.god_dir(sheet.god_id)
-    latest = resolved_store.get(sheet.god_id)
+    latest = await asyncio.to_thread(resolved_store.get, sheet.god_id)
     existing_portraits = (
         sheet.portraits if sheet.portraits else (latest.portraits if latest is not None else {})
     )
@@ -142,22 +222,25 @@ async def ensure_portraits(
     if not force and _all_portraits_exist(god_dir, existing_portraits):
         return latest if (not sheet.portraits and latest is not None) else sheet
 
-    active = (
-        episode_active
-        if episode_active is not None
-        else is_episode_active(episodes_dir, container=container)
-    )
-    if active and not force:
-        raise HubError(
-            HubErrorCode.GAME_REJECTED,
-            "cannot generate portraits during an active episode; pass --force from the CLI",
+    if not force:
+        active = (
+            episode_active
+            if episode_active is not None
+            else is_episode_active(episodes_dir, container=container)
         )
+        if active:
+            raise HubError(
+                HubErrorCode.GAME_REJECTED,
+                "cannot generate portraits during an active episode; pass --force from the CLI",
+            )
 
     supports_seed = bool(getattr(backend, "supports_seed", True))
     if supports_seed:
         if seed is not None:
             chosen_seed: int | None = seed
-        elif sheet.created_with.seed is not None and not force:
+        elif force:
+            chosen_seed = random_seed()
+        elif sheet.created_with.seed is not None:
             chosen_seed = sheet.created_with.seed
         else:
             chosen_seed = derive_seed(sheet.god_id, sheet.appearance_prompt)
@@ -195,14 +278,13 @@ async def ensure_portraits(
 
     backend_name = _backend_name(backend)
     model_name = _backend_model(backend, backend_name)
-    updated = sheet.model_copy(
-        update={
-            "portraits": portrait_paths,
-            "created_with": CreatedWith(
-                image_backend=backend_name,
-                model=model_name,
-                seed=chosen_seed,
-            ),
-        }
+    created_with = CreatedWith(
+        image_backend=backend_name,
+        model=model_name,
+        seed=chosen_seed,
     )
-    return resolved_store.save(updated)
+    # Re-read the sheet: a character edit made while the backend ran must survive.
+    fresh = await asyncio.to_thread(resolved_store.get, sheet.god_id)
+    base = fresh if fresh is not None else sheet
+    updated = base.model_copy(update={"portraits": portrait_paths, "created_with": created_with})
+    return await asyncio.to_thread(resolved_store.save, updated)

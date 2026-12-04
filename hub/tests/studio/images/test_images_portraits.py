@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import io
+import os
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from images_support import make_png_bytes, make_sheet
+from images_support import make_huge_png_bytes, make_png_bytes, make_sheet
 from PIL import Image
 
 from aigod.contracts.common import Emotion
 from aigod.contracts.errors import HubError, HubErrorCode
+from aigod.contracts.studio import CharacterSheet
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
 from aigod.studio.characters.store import CharacterStore
 from aigod.studio.images import (
+    ACTIVE_EPISODE_WINDOW_S,
     DEFAULT_PORTRAIT_STYLE,
     EMOTION_SUFFIXES,
     PORTRAIT_EMOTIONS,
@@ -23,9 +27,12 @@ from aigod.studio.images import (
     LocalFileImages,
     SolidColorImages,
     build_portrait_prompt,
+    derive_seed,
     ensure_portraits,
+    episode_activity_wall,
     find_active_episodes,
     is_episode_active,
+    newest_episode_dir,
     postprocess_portrait,
 )
 
@@ -45,6 +52,27 @@ class _SpyBackend:
     ) -> bytes:
         self.calls.append((prompt, width, height, seed))
         return make_png_bytes(512, 640, transparent_margin=True)
+
+
+class _EditingBackend(_SpyBackend):
+    """`ImageBackend` double that edits the character sheet while it generates."""
+
+    def __init__(self, store: CharacterStore, god_id: str, catchphrases: list[str]) -> None:
+        super().__init__()
+        self._store = store
+        self._god_id = god_id
+        self._catchphrases = catchphrases
+        self._edited = False
+
+    async def generate(
+        self, prompt: str, width: int, height: int, seed: int | None = None
+    ) -> bytes:
+        if not self._edited:
+            self._edited = True
+            current: CharacterSheet | None = self._store.get(self._god_id)
+            assert current is not None
+            self._store.save(current.model_copy(update={"catchphrases": self._catchphrases}))
+        return await super().generate(prompt, width, height, seed)
 
 
 def test_build_portrait_prompt_uses_o01_style_and_emotion_suffixes() -> None:
@@ -80,6 +108,13 @@ def test_postprocess_portrait_square_1024_transparent_and_glow() -> None:
         ]
         assert glow_pixels
         assert any(px[0] > 200 and px[1] < 120 and px[2] < 80 for px in glow_pixels)
+
+
+def test_postprocess_portrait_rejects_a_decompression_bomb() -> None:
+    with pytest.raises(HubError) as exc:
+        postprocess_portrait(make_huge_png_bytes(), "#E8572A")
+    assert exc.value.code == HubErrorCode.BAD_ARGS
+    assert "invalid portrait image" in exc.value.message
 
 
 async def test_ensure_portraits_solid_color_creates_four_and_second_call_is_noop(
@@ -197,7 +232,15 @@ async def test_ensure_portraits_local_file_copies_and_does_not_partial_write_on_
     assert set(updated.portraits) == set(PORTRAIT_EMOTIONS)
 
 
-async def test_episode_detection_blocks_generation_unless_forced(tmp_path: Path) -> None:
+def _backdate(folder: Path, seconds: float) -> None:
+    """Set the mtime of every file in `folder` to `seconds` ago."""
+    past = time.time() - seconds
+    for path in folder.iterdir():
+        if path.is_file():
+            os.utime(path, (past, past))
+
+
+async def test_episode_guard_blocks_generation_during_a_fresh_episode(tmp_path: Path) -> None:
     data_dir = tmp_path / "data"
     episodes_dir = tmp_path / "episodes"
     store = CharacterStore(data_dir)
@@ -207,17 +250,11 @@ async def test_episode_detection_blocks_generation_unless_forced(tmp_path: Path)
     # No episodes dir yet -> inactive.
     assert is_episode_active(episodes_dir) is False
 
-    # Ended episode -> inactive.
-    ended = Episode.create(episodes_dir, "done")
-    ended.record.ended_wall = datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)
-    ended.save()
-    assert find_active_episodes(episodes_dir) == []
-    assert is_episode_active(episodes_dir) is False
-
-    # Active episode on disk (`ended_wall` is None) -> blocks generation.
-    active = Episode.create(episodes_dir, "live")
+    live = Episode.create(episodes_dir, "live")
+    assert live.record.ended_wall is None
+    assert newest_episode_dir(episodes_dir) == live.path
     assert [ep.record.episode_id for ep in find_active_episodes(episodes_dir)] == [
-        active.record.episode_id
+        live.record.episode_id
     ]
     assert is_episode_active(episodes_dir) is True
 
@@ -226,20 +263,151 @@ async def test_episode_detection_blocks_generation_unless_forced(tmp_path: Path)
     assert exc.value.code == HubErrorCode.GAME_REJECTED
     assert not (store.god_dir("ignis") / "portraits").exists()
 
-    # In-process ServiceContainer holding an active episode also blocks generation.
+    # An in-process ServiceContainer holding an active episode blocks generation too.
     container = ServiceContainer()
-    container.set("episode", active)
+    container.set("episode", live)
     assert is_episode_active(container=container) is True
     with pytest.raises(HubError) as container_exc:
         await ensure_portraits(sheet, backend, store=store, container=container)
     assert container_exc.value.code == HubErrorCode.GAME_REJECTED
 
-    # `force=True` overrides the episode check.
+
+async def test_episode_guard_ignores_an_episode_backdated_by_an_hour(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    episodes_dir = tmp_path / "episodes"
+    store = CharacterStore(data_dir)
+    sheet = store.save(make_sheet("ignis"))
+
+    stale = Episode.create(episodes_dir, "stale")
+    assert stale.record.ended_wall is None
+    _backdate(stale.path, 3600)
+
+    # Still the newest episode folder, but nothing in it moved for an hour.
+    assert newest_episode_dir(episodes_dir) == stale.path
+    assert episode_activity_wall(stale.path) == pytest.approx(time.time() - 3600, abs=60)
+    assert ACTIVE_EPISODE_WINDOW_S == 15 * 60
+    assert find_active_episodes(episodes_dir) == []
+    assert is_episode_active(episodes_dir) is False
+
+    updated = await ensure_portraits(
+        sheet, SolidColorImages(), store=store, episodes_dir=episodes_dir
+    )
+    assert updated.version == 2
+    assert set(updated.portraits) == set(PORTRAIT_EMOTIONS)
+
+
+async def test_episode_guard_only_inspects_the_newest_episode_folder(tmp_path: Path) -> None:
+    episodes_dir = tmp_path / "episodes"
+
+    older = Episode.create(episodes_dir, "alpha")
+    newest = Episode.create(episodes_dir, "zulu")
+    assert newest_episode_dir(episodes_dir) == newest.path
+    assert is_episode_active(episodes_dir) is True
+
+    # Ending the newest episode quiets the guard even though the older one is open.
+    newest.record.ended_wall = datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)
+    newest.save()
+    assert older.record.ended_wall is None
+    assert find_active_episodes(episodes_dir) == []
+    assert is_episode_active(episodes_dir) is False
+
+
+@pytest.mark.parametrize(
+    "payload",
+    ["{not json", "{}", '{"episode_id": "bogus"}'],
+    ids=["bad_json", "missing_fields", "missing_wall_time"],
+)
+async def test_episode_guard_skips_an_unreadable_episode_and_force_still_passes(
+    tmp_path: Path, payload: str
+) -> None:
+    data_dir = tmp_path / "data"
+    episodes_dir = tmp_path / "episodes"
+    store = CharacterStore(data_dir)
+    sheet = store.save(make_sheet("ignis"))
+
+    broken = Episode.create(episodes_dir, "broken")
+    (broken.path / "episode.json").write_text(payload, encoding="utf-8")
+
+    # Unreadable episodes are skipped, never raised.
+    assert find_active_episodes(episodes_dir) == []
+    assert is_episode_active(episodes_dir) is False
+
+    updated = await ensure_portraits(
+        sheet, SolidColorImages(), store=store, episodes_dir=episodes_dir
+    )
+    assert updated.version == 2
+
+    # `--force` skips the guard entirely, so a corrupt episode.json cannot raise either.
+    forced = await ensure_portraits(
+        updated, SolidColorImages(), store=store, episodes_dir=episodes_dir, force=True
+    )
+    assert forced.version == 3
+
+
+async def test_episode_guard_force_passes_and_records_a_seed(tmp_path: Path) -> None:
+    data_dir = tmp_path / "data"
+    episodes_dir = tmp_path / "episodes"
+    store = CharacterStore(data_dir)
+    sheet = store.save(make_sheet("ignis"))
+    backend = SolidColorImages()
+
+    live = Episode.create(episodes_dir, "live")
+    assert live.record.ended_wall is None
+    assert is_episode_active(episodes_dir) is True
+
     forced = await ensure_portraits(
         sheet, backend, store=store, episodes_dir=episodes_dir, force=True
     )
     assert forced.version == 2
+    assert isinstance(forced.created_with.seed, int)
 
-    # When all 4 portraits already exist during an active episode, ensure_portraits is a no-op.
+    # Once all four exist, even an active episode is a no-op without --force.
     noop = await ensure_portraits(forced, backend, store=store, episodes_dir=episodes_dir)
     assert noop == forced
+
+
+async def test_ensure_portraits_keeps_edits_made_while_the_backend_ran(tmp_path: Path) -> None:
+    store = CharacterStore(tmp_path / "data")
+    sheet = store.save(make_sheet("ignis"))
+    backend = _EditingBackend(store, "ignis", ["Rise, and burn bright."])
+
+    updated = await ensure_portraits(sheet, backend, store=store)
+
+    # The edit made during generation survives the portrait save.
+    assert updated.catchphrases == ["Rise, and burn bright."]
+    assert set(updated.portraits) == set(PORTRAIT_EMOTIONS)
+    assert updated.created_with.image_backend == "spy"
+    reloaded = store.get("ignis")
+    assert reloaded == updated
+    assert updated.version == 3
+
+
+async def test_force_uses_a_fresh_random_seed_and_keeps_it_in_created_with(
+    tmp_path: Path,
+) -> None:
+    store = CharacterStore(tmp_path / "data")
+    sheet = store.save(make_sheet("mira", appearance_prompt="silver moon goddess"))
+    spy = _SpyBackend()
+
+    first = await ensure_portraits(sheet, spy, store=store)
+    # A first draw stays deterministic, so a retry reproduces the same portraits.
+    assert first.created_with.seed == derive_seed("mira", "silver moon goddess")
+
+    forced_a = await ensure_portraits(first, spy, store=store, force=True)
+    forced_b = await ensure_portraits(forced_a, spy, store=store, force=True)
+
+    seeds = [
+        first.created_with.seed,
+        forced_a.created_with.seed,
+        forced_b.created_with.seed,
+    ]
+    assert all(isinstance(seed, int) for seed in seeds)
+    assert all(1 <= seed < 2**31 for seed in seeds)
+    assert len(set(seeds)) == 3
+    # Every emotion of one draw shares the recorded seed.
+    assert [call[3] for call in spy.calls[4:8]] == [forced_a.created_with.seed] * 4
+
+    # An explicit seed wins over the random one.
+    explicit = await ensure_portraits(forced_b, spy, store=store, force=True, seed=4242)
+    assert explicit.created_with.seed == 4242
+    assert [call[3] for call in spy.calls[12:]] == [4242] * 4

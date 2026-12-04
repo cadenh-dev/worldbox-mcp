@@ -122,7 +122,7 @@ def read_png_dimensions(raw: bytes, *, require_png: bool = True) -> tuple[int, i
             img.verify()
         with Image.open(io.BytesIO(raw)) as img:
             size = img.size
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError) as exc:
         raise HubError(HubErrorCode.BAD_ARGS, f"invalid image data: {exc}") from exc
     if require_png and fmt != "PNG":
         raise HubError(HubErrorCode.BAD_ARGS, f"expected PNG image, got {fmt or 'unknown'}")
@@ -145,7 +145,7 @@ def ensure_png_bytes(raw: bytes) -> bytes:
             buf = io.BytesIO()
             rgba.save(buf, format="PNG")
             return buf.getvalue()
-    except (UnidentifiedImageError, OSError, ValueError) as exc:
+    except (Image.DecompressionBombError, UnidentifiedImageError, OSError, ValueError) as exc:
         raise HubError(HubErrorCode.BAD_ARGS, f"invalid image data: {exc}") from exc
 
 
