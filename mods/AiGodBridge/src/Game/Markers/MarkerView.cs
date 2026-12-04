@@ -34,6 +34,7 @@ internal sealed class MarkerView
 
     private float _width;
     private float _height;
+    private int _textureGeneration;
     private bool _active = true;
 
     public MarkerView(MarkerKind kind, Transform canvas, int layer)
@@ -81,6 +82,28 @@ internal sealed class MarkerView
             return;
         _active = active;
         Root.SetActive(active);
+    }
+
+    public void RefreshSprites()
+    {
+        if (Kind == MarkerKind.Label)
+            return;
+        MarkerTextures.EnsureBuilt();
+        if (_textureGeneration == MarkerTextures.Generation)
+            return;
+        _textureGeneration = MarkerTextures.Generation;
+        if (Kind == MarkerKind.Sigil)
+        {
+            _ring!.GetComponent<Image>().sprite = MarkerTextures.Ring;
+            _waveImage!.sprite = MarkerTextures.Ring;
+            _glow!.GetComponent<Image>().sprite = MarkerTextures.Glow;
+        }
+        else
+        {
+            _borderImage!.sprite = _fillImage!.sprite = MarkerTextures.Box;
+            _tailBorder!.GetComponent<Image>().sprite = MarkerTextures.Tail;
+            _tailFill!.GetComponent<Image>().sprite = MarkerTextures.Tail;
+        }
     }
 
     public void Configure(MarkerRequest request, Font font)

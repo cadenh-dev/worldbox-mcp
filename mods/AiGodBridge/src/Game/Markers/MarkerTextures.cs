@@ -58,12 +58,16 @@ internal static class MarkerTextures
         }
     }
 
-    private static void EnsureBuilt()
+    public static int Generation { get; private set; }
+
+    public static void EnsureBuilt()
     {
         // Unity's null check: the sprite is gone if something unloaded its texture.
-        if (_ring != null && _glow != null && _box != null && _tail != null)
+        if (_ring != null && _glow != null && _box != null && _tail != null
+            && Textures[0] != null && Textures[1] != null && Textures[2] != null && Textures[3] != null)
             return;
 
+        Generation++;
         UnityEngine.Object.Destroy(_ring);
         UnityEngine.Object.Destroy(_glow);
         UnityEngine.Object.Destroy(_box);

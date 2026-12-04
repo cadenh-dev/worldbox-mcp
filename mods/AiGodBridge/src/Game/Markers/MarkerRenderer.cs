@@ -104,6 +104,7 @@ public sealed class MarkerRenderer : MonoBehaviour
             if (!visible)
                 continue;
 
+            view.RefreshSprites();
             view.SetViewportOrigin((viewport.position - canvasOrigin) / scale);
             var elapsed = now - marker.StartedAt;
             var alpha = marker.AlphaAt(now);

@@ -96,7 +96,8 @@ public sealed class MarkerStoreTests
     {
         var store = new MarkerStore();
         var id = store.Add(Request(1), 0);
-        Assert.Equal(1, store.Expire(5));
+        Assert.Equal(0, store.Clear(5, id));
+        Assert.False(store.Contains(id));
         var version = store.Version;
         Assert.Equal(0, store.Clear(5, id));
         Assert.Equal(version, store.Version);
