@@ -1,0 +1,14 @@
+{
+  "books": [
+    {
+      "id": 1,
+      "name": "value",
+      "type_id": "value",
+      "author_name": "value",
+      "language_name": null,
+      "religion_name": null,
+      "times_read": 0
+    }
+  ],
+  "has_more": true
+}

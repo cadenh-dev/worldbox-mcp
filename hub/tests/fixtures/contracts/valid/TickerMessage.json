@@ -1,0 +1,9 @@
+{
+  "type": "ticker",
+  "items": [
+    {
+      "text": "value",
+      "importance": 0
+    }
+  ]
+}

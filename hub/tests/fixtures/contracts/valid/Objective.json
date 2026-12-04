@@ -1,0 +1,9 @@
+{
+  "id": "value",
+  "god": "value",
+  "predicate": {
+    "event": {}
+  },
+  "check": "at_end",
+  "points": 1
+}

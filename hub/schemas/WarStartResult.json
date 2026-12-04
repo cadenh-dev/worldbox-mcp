@@ -1,0 +1,15 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_war_start` result.",
+  "properties": {
+    "war_id": {
+      "title": "War Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "war_id"
+  ],
+  "title": "WarStartResult",
+  "type": "object"
+}

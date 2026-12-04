@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_camera_shake` result.",
+  "properties": {
+    "started": {
+      "const": true,
+      "title": "Started",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "started"
+  ],
+  "title": "CameraShakeResult",
+  "type": "object"
+}

@@ -1,0 +1,39 @@
+{
+  "additionalProperties": false,
+  "description": "One line on a chart. Each point is `[year, value]`.",
+  "properties": {
+    "color_hex": {
+      "title": "Color Hex",
+      "type": "string"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "points": {
+      "items": {
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "type": "integer"
+          },
+          {
+            "type": "number"
+          }
+        ],
+        "type": "array"
+      },
+      "title": "Points",
+      "type": "array"
+    }
+  },
+  "required": [
+    "name",
+    "color_hex",
+    "points"
+  ],
+  "title": "ChartSeries",
+  "type": "object"
+}

@@ -1,0 +1,149 @@
+{
+  "$defs": {
+    "ManaPool": {
+      "additionalProperties": false,
+      "description": "Starting mana for a god. Absent on roles that do not spend mana.",
+      "properties": {
+        "max": {
+          "minimum": 0,
+          "title": "Max",
+          "type": "integer"
+        },
+        "regen_per_year": {
+          "minimum": 0,
+          "title": "Regen Per Year",
+          "type": "integer"
+        },
+        "start": {
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "start",
+        "max",
+        "regen_per_year"
+      ],
+      "title": "ManaPool",
+      "type": "object"
+    },
+    "Role": {
+      "description": "Who is calling the hub. See CONTRACTS.md section 8.1.",
+      "enum": [
+        "god",
+        "director",
+        "narrator",
+        "observer",
+        "human"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "RunnerConfig": {
+      "additionalProperties": false,
+      "description": "Optional model loop for any role.",
+      "properties": {
+        "budget_usd": {
+          "minimum": 0,
+          "title": "Budget Usd",
+          "type": "number"
+        },
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "major_model": {
+          "minLength": 1,
+          "title": "Major Model",
+          "type": "string"
+        },
+        "routine_model": {
+          "minLength": 1,
+          "title": "Routine Model",
+          "type": "string"
+        },
+        "think_every_s": {
+          "exclusiveMinimum": 0,
+          "title": "Think Every S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "enabled",
+        "routine_model",
+        "major_model",
+        "budget_usd",
+        "think_every_s"
+      ],
+      "title": "RunnerConfig",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One `[[god]]` entry.\n\n`patron_kingdom` and `mana` are optional and default to null, including for\n`role = \"god\"`. Other roles omit both. `runner` is optional for every role.",
+  "properties": {
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "mana": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ManaPool"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "patron_kingdom": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Patron Kingdom"
+    },
+    "persona": {
+      "minLength": 1,
+      "title": "Persona",
+      "type": "string"
+    },
+    "role": {
+      "$ref": "#/$defs/Role"
+    },
+    "runner": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunnerConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "token_env": {
+      "minLength": 1,
+      "title": "Token Env",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "role",
+    "token_env",
+    "persona"
+  ],
+  "title": "GodConfig",
+  "type": "object"
+}

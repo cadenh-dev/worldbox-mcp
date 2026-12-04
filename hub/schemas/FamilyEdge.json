@@ -1,0 +1,20 @@
+{
+  "additionalProperties": false,
+  "description": "Parent to child link.",
+  "properties": {
+    "child_id": {
+      "title": "Child Id",
+      "type": "integer"
+    },
+    "parent_id": {
+      "title": "Parent Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "parent_id",
+    "child_id"
+  ],
+  "title": "FamilyEdge",
+  "type": "object"
+}

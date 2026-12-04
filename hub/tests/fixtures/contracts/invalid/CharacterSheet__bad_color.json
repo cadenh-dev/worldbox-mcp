@@ -1,0 +1,14 @@
+{
+  "god_id": "ignis",
+  "name": "Ignis",
+  "title": "Architect of Ash",
+  "domain": "fire",
+  "personality": "proud",
+  "appearance_prompt": "bust portrait",
+  "color_hex": "red",
+  "voice": {"engine": "kokoro", "voice_id": "am_adam"},
+  "catchphrases": [],
+  "portraits": {},
+  "created_with": {"image_backend": "local_file", "model": "none"},
+  "version": 1
+}

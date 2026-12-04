@@ -1,0 +1,16 @@
+{
+  "episode_id": "20261203-194000-last-pantheon",
+  "scenario_id": null,
+  "started_wall": "2026-12-03T19:40:00Z",
+  "ended_wall": null,
+  "gods": [
+    "ignis"
+  ],
+  "world": {
+    "value": "value"
+  },
+  "recording": {
+    "file": null,
+    "started_wall": null
+  }
+}

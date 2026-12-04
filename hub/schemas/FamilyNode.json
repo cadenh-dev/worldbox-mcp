@@ -1,0 +1,43 @@
+{
+  "additionalProperties": false,
+  "description": "One person in a family tree.",
+  "properties": {
+    "actor_id": {
+      "title": "Actor Id",
+      "type": "integer"
+    },
+    "alive": {
+      "title": "Alive",
+      "type": "boolean"
+    },
+    "is_king": {
+      "title": "Is King",
+      "type": "boolean"
+    },
+    "kingdom_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Kingdom Id"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    }
+  },
+  "required": [
+    "actor_id",
+    "name",
+    "alive",
+    "is_king"
+  ],
+  "title": "FamilyNode",
+  "type": "object"
+}

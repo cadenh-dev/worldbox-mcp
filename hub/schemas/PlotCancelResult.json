@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_plot_cancel` result.",
+  "properties": {
+    "cancelled": {
+      "const": true,
+      "title": "Cancelled",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "cancelled"
+  ],
+  "title": "PlotCancelResult",
+  "type": "object"
+}

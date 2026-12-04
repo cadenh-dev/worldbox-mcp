@@ -1,0 +1,20 @@
+{
+  "additionalProperties": false,
+  "description": "Tile the camera should favor while a line plays.",
+  "properties": {
+    "x": {
+      "title": "X",
+      "type": "integer"
+    },
+    "y": {
+      "title": "Y",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "x",
+    "y"
+  ],
+  "title": "Focus",
+  "type": "object"
+}

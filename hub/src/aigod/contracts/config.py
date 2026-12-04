@@ -1,0 +1,286 @@
+"""Config file shapes. CONTRACTS.md section 9, plus the scenario file in section 6.6.
+
+These models parse data. They do not read files.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Annotated, Literal
+
+from pydantic import Field, field_validator, model_validator
+
+from aigod.contracts.common import (
+    ContractModel,
+    GodId,
+    PatronKingdom,
+    Role,
+    check_god_id,
+)
+from aigod.contracts.rules import Predicate
+
+
+class TierName(StrEnum):
+    """Mana cost band."""
+
+    free = "free"
+    minor = "minor"
+    moderate = "moderate"
+    major = "major"
+    cataclysm = "cataclysm"
+
+
+class ObjectiveCheck(StrEnum):
+    """When a scenario objective is scored."""
+
+    at_end = "at_end"
+    always = "always"
+
+
+class HubServer(ContractModel):
+    """`[hub]` in `config/hub.toml`."""
+
+    host: str = Field(min_length=1)
+    port: int = Field(ge=1, le=65535)
+    episodes_dir: str = Field(min_length=1)
+    data_dir: str = Field(min_length=1)
+
+
+class BridgeConfig(ContractModel):
+    """`[bridge]` in `config/hub.toml`."""
+
+    url: str = Field(min_length=1)
+    token_env: str = Field(min_length=1)
+
+
+class GamePaths(ContractModel):
+    """`[game]` in `config/hub.toml`."""
+
+    dir: str = Field(min_length=1)
+    stats_db: str = Field(min_length=1)
+
+
+class EventsConfig(ContractModel):
+    """`[events]` in `config/hub.toml`."""
+
+    poll_interval_s: float = Field(gt=0)
+
+
+class SnapshotsConfig(ContractModel):
+    """`[snapshots]` in `config/hub.toml`."""
+
+    every_years: int = Field(ge=1)
+    keep: int = Field(ge=0)
+    pre_destructive: bool
+
+
+class ObsConfig(ContractModel):
+    """`[obs]` in `config/hub.toml`."""
+
+    enabled: bool
+    url: str = Field(min_length=1)
+    password_env: str = Field(min_length=1)
+
+
+class TtsConfig(ContractModel):
+    """`[tts]` in `config/hub.toml`."""
+
+    engine: str = Field(min_length=1)
+    live_playback: bool
+
+
+class ImagesConfig(ContractModel):
+    """`[images]` in `config/hub.toml`."""
+
+    backend: str = Field(min_length=1)
+
+
+class HubConfig(ContractModel):
+    """`config/hub.toml`."""
+
+    hub: HubServer
+    bridge: BridgeConfig
+    game: GamePaths
+    events: EventsConfig
+    snapshots: SnapshotsConfig
+    obs: ObsConfig
+    tts: TtsConfig
+    images: ImagesConfig
+
+
+class ManaPool(ContractModel):
+    """Starting mana for a god. Absent on roles that do not spend mana."""
+
+    start: int = Field(ge=0)
+    max: int = Field(ge=0)
+    regen_per_year: int = Field(ge=0)
+
+    @model_validator(mode="after")
+    def start_fits_in_max(self) -> ManaPool:
+        if self.start > self.max:
+            raise ValueError("start exceeds max")
+        return self
+
+
+class RunnerConfig(ContractModel):
+    """Optional model loop for any role."""
+
+    enabled: bool
+    routine_model: str = Field(min_length=1)
+    major_model: str = Field(min_length=1)
+    budget_usd: float = Field(ge=0)
+    think_every_s: float = Field(gt=0)
+
+
+class GodConfig(ContractModel):
+    """One `[[god]]` entry.
+
+    `patron_kingdom` and `mana` are optional and default to null, including for
+    `role = "god"`. Other roles omit both. `runner` is optional for every role.
+    """
+
+    id: GodId
+    role: Role
+    token_env: str = Field(min_length=1)
+    persona: str = Field(min_length=1)
+    patron_kingdom: PatronKingdom = None
+    mana: ManaPool | None = None
+    runner: RunnerConfig | None = None
+
+    @model_validator(mode="after")
+    def patron_and_mana_only_for_gods(self) -> GodConfig:
+        if self.role != Role.god and (self.patron_kingdom is not None or self.mana is not None):
+            raise ValueError("patron_kingdom and mana apply only to role god")
+        return self
+
+
+class GodsFile(ContractModel):
+    """`config/gods.toml`. The example file is `config/gods.example.toml`."""
+
+    god: list[GodConfig] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def ids_are_unique(self) -> GodsFile:
+        seen: set[str] = set()
+        for entry in self.god:
+            if entry.id in seen:
+                raise ValueError(f"duplicate god id: {entry.id}")
+            seen.add(entry.id)
+        return self
+
+
+class TierCosts(ContractModel):
+    """Mana cost of each tier."""
+
+    free: int = Field(ge=0)
+    minor: int = Field(ge=0)
+    moderate: int = Field(ge=0)
+    major: int = Field(ge=0)
+    cataclysm: int = Field(ge=0)
+
+
+class BalanceModifiers(ContractModel):
+    """Extra mana math applied on top of the tier cost."""
+
+    radius_cost_per_unit: int = Field(ge=0)
+    pulses_cost_per_10: int = Field(ge=0)
+    patron_discount: float = Field(ge=0)
+    rival_patron_multiplier: float = Field(ge=0)
+
+
+class Cooldowns(ContractModel):
+    """Real seconds a god must wait before using a tier again."""
+
+    cataclysm: int = Field(ge=0)
+    major: int = Field(ge=0)
+
+
+class DestructivePowers(ContractModel):
+    """Power id globs that force a pre-action snapshot."""
+
+    powers: list[str]
+
+
+class BalanceConfig(ContractModel):
+    """`config/balance.toml`."""
+
+    tiers: TierCosts
+    power_tiers: dict[str, TierName]
+    tool_tiers: dict[str, TierName]
+    modifiers: BalanceModifiers
+    cooldowns_s: Cooldowns
+    destructive: DestructivePowers
+
+
+class ImportanceConfig(ContractModel):
+    """`config/importance.toml`."""
+
+    importance: dict[str, int]
+    attribution: dict[str, list[str]]
+
+    @field_validator("importance")
+    @classmethod
+    def scores_are_in_range(cls, value: dict[str, int]) -> dict[str, int]:
+        for key, score in value.items():
+            if key == "":
+                raise ValueError("importance type must not be empty")
+            if not isinstance(score, int) or isinstance(score, bool) or not 0 <= score <= 100:
+                raise ValueError(f"{key} importance must be an int from 0 to 100")
+        return value
+
+    @field_validator("attribution")
+    @classmethod
+    def patterns_are_non_empty(cls, value: dict[str, list[str]]) -> dict[str, list[str]]:
+        for key, patterns in value.items():
+            if key == "" or any(pattern == "" for pattern in patterns):
+                raise ValueError("attribution keys and patterns must not be empty")
+        return value
+
+
+class GenerateWorld(ContractModel):
+    """Scenario world built from a template."""
+
+    mode: Literal["generate"]
+    template: str = Field(min_length=1)
+    size: str = Field(min_length=1)
+    seed: int
+
+
+class LoadWorld(ContractModel):
+    """Scenario world loaded from a save name."""
+
+    mode: Literal["load"]
+    save: str = Field(min_length=1)
+
+
+WorldSetup = Annotated[GenerateWorld | LoadWorld, Field(discriminator="mode")]
+
+
+class Objective(ContractModel):
+    """One scored goal. `god` is a god id or `*` for each god."""
+
+    id: str = Field(min_length=1)
+    god: str = Field(min_length=1)
+    predicate: Predicate
+    check: ObjectiveCheck
+    points: int
+
+    @field_validator("god")
+    @classmethod
+    def god_id_or_star(cls, value: str) -> str:
+        if value == "*":
+            return value
+        return check_god_id(value)
+
+
+class ScenarioConfig(ContractModel):
+    """`config/scenarios/<id>.toml`."""
+
+    id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    world: WorldSetup
+    speed: str = Field(min_length=1)
+    max_years: int = Field(ge=1)
+    gods: list[GodId] = Field(min_length=1)
+    director: GodId | None = None
+    objectives: list[Objective] = Field(default_factory=list)

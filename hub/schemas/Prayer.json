@@ -1,0 +1,113 @@
+{
+  "$defs": {
+    "PrayerNeed": {
+      "description": "What a city is asking for.",
+      "enum": [
+        "famine",
+        "plague",
+        "war",
+        "monsters",
+        "disaster"
+      ],
+      "title": "PrayerNeed",
+      "type": "string"
+    },
+    "PrayerState": {
+      "description": "Lifecycle of a prayer.",
+      "enum": [
+        "open",
+        "answered",
+        "ignored",
+        "expired"
+      ],
+      "title": "PrayerState",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A kingdom asking its patron for help.",
+  "properties": {
+    "answered_by": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Answered By"
+    },
+    "city_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "City Id"
+    },
+    "created_year": {
+      "title": "Created Year",
+      "type": "integer"
+    },
+    "expires_year": {
+      "title": "Expires Year",
+      "type": "integer"
+    },
+    "kingdom_id": {
+      "title": "Kingdom Id",
+      "type": "integer"
+    },
+    "need": {
+      "$ref": "#/$defs/PrayerNeed"
+    },
+    "patron_god_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Patron God Id"
+    },
+    "prayer_id": {
+      "minLength": 1,
+      "title": "Prayer Id",
+      "type": "string"
+    },
+    "severity": {
+      "maximum": 5,
+      "minimum": 1,
+      "title": "Severity",
+      "type": "integer"
+    },
+    "state": {
+      "$ref": "#/$defs/PrayerState"
+    },
+    "text": {
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "prayer_id",
+    "kingdom_id",
+    "need",
+    "severity",
+    "text",
+    "created_year",
+    "expires_year",
+    "state"
+  ],
+  "title": "Prayer",
+  "type": "object"
+}

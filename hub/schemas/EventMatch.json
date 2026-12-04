@@ -1,0 +1,7 @@
+{
+  "additionalProperties": true,
+  "description": "Keys are `Event` fields or `params.<name>`. Values are the match.",
+  "properties": {},
+  "title": "EventMatch",
+  "type": "object"
+}

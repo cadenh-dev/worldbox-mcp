@@ -1,0 +1,34 @@
+{
+  "additionalProperties": false,
+  "description": "Extra mana math applied on top of the tier cost.",
+  "properties": {
+    "patron_discount": {
+      "minimum": 0,
+      "title": "Patron Discount",
+      "type": "number"
+    },
+    "pulses_cost_per_10": {
+      "minimum": 0,
+      "title": "Pulses Cost Per 10",
+      "type": "integer"
+    },
+    "radius_cost_per_unit": {
+      "minimum": 0,
+      "title": "Radius Cost Per Unit",
+      "type": "integer"
+    },
+    "rival_patron_multiplier": {
+      "minimum": 0,
+      "title": "Rival Patron Multiplier",
+      "type": "number"
+    }
+  },
+  "required": [
+    "radius_cost_per_unit",
+    "pulses_cost_per_10",
+    "patron_discount",
+    "rival_patron_multiplier"
+  ],
+  "title": "BalanceModifiers",
+  "type": "object"
+}

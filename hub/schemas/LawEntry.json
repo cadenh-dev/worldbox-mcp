@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "description": "One world law.",
+  "properties": {
+    "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+    },
+    "id": {
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "enabled"
+  ],
+  "title": "LawEntry",
+  "type": "object"
+}

@@ -1,0 +1,17 @@
+{
+  "wars": [
+    {
+      "id": 1,
+      "name": "value",
+      "type_id": "value",
+      "attackers": [
+        1
+      ],
+      "defenders": [
+        1
+      ],
+      "started_year": 1
+    }
+  ],
+  "has_more": true
+}

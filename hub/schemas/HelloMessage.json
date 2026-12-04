@@ -1,0 +1,38 @@
+{
+  "$defs": {
+    "OverlayPage": {
+      "description": "Page that sent `hello`.",
+      "enum": [
+        "overlay",
+        "dashboard",
+        "tree"
+      ],
+      "title": "OverlayPage",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "First message from a page. The hub checks `token`.",
+  "properties": {
+    "page": {
+      "$ref": "#/$defs/OverlayPage"
+    },
+    "token": {
+      "minLength": 1,
+      "title": "Token",
+      "type": "string"
+    },
+    "type": {
+      "const": "hello",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "page",
+    "token"
+  ],
+  "title": "HelloMessage",
+  "type": "object"
+}

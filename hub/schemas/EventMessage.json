@@ -1,0 +1,172 @@
+{
+  "$defs": {
+    "Attribution": {
+      "description": "How `caused_by` was chosen. See DECISIONS D-16.",
+      "enum": [
+        "direct",
+        "heuristic",
+        "none"
+      ],
+      "title": "Attribution",
+      "type": "string"
+    },
+    "Event": {
+      "additionalProperties": false,
+      "description": "One normalized event, as stored in `events.jsonl`.",
+      "properties": {
+        "actor_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Actor Ids",
+          "type": "array"
+        },
+        "attribution": {
+          "$ref": "#/$defs/Attribution"
+        },
+        "caused_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caused By"
+        },
+        "game_time": {
+          "title": "Game Time",
+          "type": "number"
+        },
+        "importance": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Importance",
+          "type": "integer"
+        },
+        "kingdom_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Kingdom Ids",
+          "type": "array"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "rec_time": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rec Time"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/EventSource"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "type": {
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        },
+        "wall_time": {
+          "format": "date-time",
+          "title": "Wall Time",
+          "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "year": {
+          "title": "Year",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seq",
+        "type",
+        "source",
+        "year",
+        "game_time",
+        "wall_time",
+        "text",
+        "params",
+        "attribution",
+        "importance"
+      ],
+      "title": "Event",
+      "type": "object"
+    },
+    "EventSource": {
+      "description": "Where a normalized event came from.",
+      "enum": [
+        "game",
+        "hub",
+        "rules",
+        "audience",
+        "stats"
+      ],
+      "title": "EventSource",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Push one normalized event to the page.",
+  "properties": {
+    "event": {
+      "$ref": "#/$defs/Event"
+    },
+    "type": {
+      "const": "event",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "event"
+  ],
+  "title": "EventMessage",
+  "type": "object"
+}

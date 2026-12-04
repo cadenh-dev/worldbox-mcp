@@ -1,0 +1,99 @@
+{
+  "$defs": {
+    "EpisodeRecording": {
+      "additionalProperties": false,
+      "description": "Recording block inside `episode.json`.",
+      "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File"
+        },
+        "started_wall": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Started Wall"
+        }
+      },
+      "title": "EpisodeRecording",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`episode.json` as returned inside dashboard state.",
+  "properties": {
+    "ended_wall": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ended Wall"
+    },
+    "episode_id": {
+      "title": "Episode Id",
+      "type": "string"
+    },
+    "gods": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Gods",
+      "type": "array"
+    },
+    "recording": {
+      "$ref": "#/$defs/EpisodeRecording"
+    },
+    "scenario_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Scenario Id"
+    },
+    "started_wall": {
+      "format": "date-time",
+      "title": "Started Wall",
+      "type": "string"
+    },
+    "world": {
+      "additionalProperties": true,
+      "title": "World",
+      "type": "object"
+    }
+  },
+  "required": [
+    "episode_id",
+    "started_wall",
+    "gods",
+    "world",
+    "recording"
+  ],
+  "title": "EpisodeRecord",
+  "type": "object"
+}

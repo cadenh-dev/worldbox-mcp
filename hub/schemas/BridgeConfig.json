@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "`[bridge]` in `config/hub.toml`.",
+  "properties": {
+    "token_env": {
+      "minLength": 1,
+      "title": "Token Env",
+      "type": "string"
+    },
+    "url": {
+      "minLength": 1,
+      "title": "Url",
+      "type": "string"
+    }
+  },
+  "required": [
+    "url",
+    "token_env"
+  ],
+  "title": "BridgeConfig",
+  "type": "object"
+}

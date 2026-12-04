@@ -1,0 +1,48 @@
+{
+  "additionalProperties": false,
+  "description": "One war in a list.",
+  "properties": {
+    "attackers": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Attackers",
+      "type": "array"
+    },
+    "defenders": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Defenders",
+      "type": "array"
+    },
+    "id": {
+      "title": "Id",
+      "type": "integer"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "started_year": {
+      "title": "Started Year",
+      "type": "integer"
+    },
+    "type_id": {
+      "minLength": 1,
+      "title": "Type Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "type_id",
+    "attackers",
+    "defenders",
+    "started_year"
+  ],
+  "title": "WarSummary",
+  "type": "object"
+}

@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "Real seconds a god must wait before using a tier again.",
+  "properties": {
+    "cataclysm": {
+      "minimum": 0,
+      "title": "Cataclysm",
+      "type": "integer"
+    },
+    "major": {
+      "minimum": 0,
+      "title": "Major",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "cataclysm",
+    "major"
+  ],
+  "title": "Cooldowns",
+  "type": "object"
+}

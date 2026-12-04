@@ -1,0 +1,45 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_map_grid` result. One character per cell, majority value wins.",
+  "properties": {
+    "cell": {
+      "maximum": 32,
+      "minimum": 2,
+      "title": "Cell",
+      "type": "integer"
+    },
+    "height": {
+      "minimum": 1,
+      "title": "Height",
+      "type": "integer"
+    },
+    "legend": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Legend",
+      "type": "object"
+    },
+    "rows": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Rows",
+      "type": "array"
+    },
+    "width": {
+      "minimum": 1,
+      "title": "Width",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "width",
+    "height",
+    "cell",
+    "rows",
+    "legend"
+  ],
+  "title": "MapGrid",
+  "type": "object"
+}

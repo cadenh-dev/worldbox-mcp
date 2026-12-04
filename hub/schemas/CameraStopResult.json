@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_camera_stop` result.",
+  "properties": {
+    "stopped": {
+      "const": true,
+      "title": "Stopped",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "stopped"
+  ],
+  "title": "CameraStopResult",
+  "type": "object"
+}

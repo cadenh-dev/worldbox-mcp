@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_age_set` result.",
+  "properties": {
+    "current_id": {
+      "minLength": 1,
+      "title": "Current Id",
+      "type": "string"
+    },
+    "next_id": {
+      "minLength": 1,
+      "title": "Next Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "current_id",
+    "next_id"
+  ],
+  "title": "AgeChangeResult",
+  "type": "object"
+}

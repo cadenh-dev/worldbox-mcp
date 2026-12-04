@@ -1,0 +1,225 @@
+{
+  "$defs": {
+    "EquipmentItem": {
+      "additionalProperties": false,
+      "description": "One worn item.",
+      "properties": {
+        "item_id": {
+          "minLength": 1,
+          "title": "Item Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "slot": {
+          "minLength": 1,
+          "title": "Slot",
+          "type": "string"
+        }
+      },
+      "required": [
+        "slot",
+        "item_id",
+        "name"
+      ],
+      "title": "EquipmentItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Full actor record returned by get and set.",
+  "properties": {
+    "age": {
+      "minimum": 0,
+      "title": "Age",
+      "type": "integer"
+    },
+    "alive": {
+      "title": "Alive",
+      "type": "boolean"
+    },
+    "city_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "City Id"
+    },
+    "clan_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Clan Id"
+    },
+    "culture_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Culture Id"
+    },
+    "equipment": {
+      "items": {
+        "$ref": "#/$defs/EquipmentItem"
+      },
+      "title": "Equipment",
+      "type": "array"
+    },
+    "family_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Family Id"
+    },
+    "health": {
+      "minimum": 0,
+      "title": "Health",
+      "type": "integer"
+    },
+    "id": {
+      "title": "Id",
+      "type": "integer"
+    },
+    "is_city_leader": {
+      "title": "Is City Leader",
+      "type": "boolean"
+    },
+    "is_favorite": {
+      "title": "Is Favorite",
+      "type": "boolean"
+    },
+    "is_king": {
+      "title": "Is King",
+      "type": "boolean"
+    },
+    "kills": {
+      "minimum": 0,
+      "title": "Kills",
+      "type": "integer"
+    },
+    "kingdom_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Kingdom Id"
+    },
+    "language_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Language Id"
+    },
+    "level": {
+      "minimum": 0,
+      "title": "Level",
+      "type": "integer"
+    },
+    "max_health": {
+      "minimum": 0,
+      "title": "Max Health",
+      "type": "integer"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "parent_ids": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Parent Ids",
+      "type": "array"
+    },
+    "religion_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Religion Id"
+    },
+    "species_id": {
+      "minLength": 1,
+      "title": "Species Id",
+      "type": "string"
+    },
+    "traits": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Traits",
+      "type": "array"
+    },
+    "x": {
+      "title": "X",
+      "type": "integer"
+    },
+    "y": {
+      "title": "Y",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "species_id",
+    "alive",
+    "x",
+    "y",
+    "age",
+    "level",
+    "health",
+    "max_health",
+    "kills",
+    "parent_ids",
+    "is_king",
+    "is_city_leader",
+    "is_favorite",
+    "traits",
+    "equipment"
+  ],
+  "title": "ActorDetail",
+  "type": "object"
+}

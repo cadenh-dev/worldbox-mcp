@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_marker_clear` result.",
+  "properties": {
+    "cleared": {
+      "minimum": 0,
+      "title": "Cleared",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "cleared"
+  ],
+  "title": "MarkerClearResult",
+  "type": "object"
+}

@@ -1,0 +1,19 @@
+{
+  "events": [
+    {
+      "seq": 1,
+      "asset_id": "value",
+      "game_time": 1.0,
+      "year": 1,
+      "special1": null,
+      "special2": null,
+      "special3": null,
+      "unit_id": null,
+      "kingdom_id": null,
+      "x": null,
+      "y": null
+    }
+  ],
+  "next_cursor": 0,
+  "dropped": 0
+}

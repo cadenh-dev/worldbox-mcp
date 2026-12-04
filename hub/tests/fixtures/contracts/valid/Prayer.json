@@ -1,0 +1,13 @@
+{
+  "prayer_id": "value",
+  "kingdom_id": 1,
+  "city_id": null,
+  "need": "famine",
+  "severity": 1,
+  "text": "value",
+  "patron_god_id": null,
+  "created_year": 1,
+  "expires_year": 1,
+  "state": "open",
+  "answered_by": null
+}

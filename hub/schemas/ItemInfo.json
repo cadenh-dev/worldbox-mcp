@@ -1,0 +1,28 @@
+{
+  "additionalProperties": false,
+  "description": "One item in the catalog.",
+  "properties": {
+    "id": {
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "slot": {
+      "minLength": 1,
+      "title": "Slot",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "slot",
+    "name"
+  ],
+  "title": "ItemInfo",
+  "type": "object"
+}

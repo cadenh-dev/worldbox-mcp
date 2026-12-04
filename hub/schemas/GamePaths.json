@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "`[game]` in `config/hub.toml`.",
+  "properties": {
+    "dir": {
+      "minLength": 1,
+      "title": "Dir",
+      "type": "string"
+    },
+    "stats_db": {
+      "minLength": 1,
+      "title": "Stats Db",
+      "type": "string"
+    }
+  },
+  "required": [
+    "dir",
+    "stats_db"
+  ],
+  "title": "GamePaths",
+  "type": "object"
+}

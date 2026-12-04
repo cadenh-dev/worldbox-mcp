@@ -1,0 +1,68 @@
+{
+  "additionalProperties": false,
+  "description": "Clock block in `GET /api/state`.",
+  "properties": {
+    "age_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Age Id"
+    },
+    "game_time": {
+      "title": "Game Time",
+      "type": "number"
+    },
+    "paused": {
+      "title": "Paused",
+      "type": "boolean"
+    },
+    "rec_time": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Rec Time"
+    },
+    "speed_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Speed Id"
+    },
+    "wall_time": {
+      "format": "date-time",
+      "title": "Wall Time",
+      "type": "string"
+    },
+    "year": {
+      "title": "Year",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "year",
+    "game_time",
+    "wall_time",
+    "paused"
+  ],
+  "title": "ApiTime",
+  "type": "object"
+}

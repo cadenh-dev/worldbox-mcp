@@ -1,0 +1,30 @@
+{
+  "$defs": {
+    "ControlAction": {
+      "description": "`POST /api/control` action.",
+      "enum": [
+        "pause",
+        "resume",
+        "speed",
+        "kill_god",
+        "revive_god",
+        "approve",
+        "reject"
+      ],
+      "title": "ControlAction",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`POST /api/control` body.",
+  "properties": {
+    "action": {
+      "$ref": "#/$defs/ControlAction"
+    }
+  },
+  "required": [
+    "action"
+  ],
+  "title": "ControlRequest",
+  "type": "object"
+}

@@ -1,0 +1,33 @@
+{
+  "additionalProperties": false,
+  "description": "TTS settings stored on a character sheet.",
+  "properties": {
+    "engine": {
+      "minLength": 1,
+      "title": "Engine",
+      "type": "string"
+    },
+    "pitch": {
+      "default": 0.0,
+      "title": "Pitch",
+      "type": "number"
+    },
+    "speed": {
+      "default": 1.0,
+      "exclusiveMinimum": 0,
+      "title": "Speed",
+      "type": "number"
+    },
+    "voice_id": {
+      "minLength": 1,
+      "title": "Voice Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "engine",
+    "voice_id"
+  ],
+  "title": "Voice",
+  "type": "object"
+}

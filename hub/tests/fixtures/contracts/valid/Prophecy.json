@@ -1,0 +1,12 @@
+{
+  "prophecy_id": "value",
+  "god_id": "ignis",
+  "text": "value",
+  "condition": {
+    "event": {}
+  },
+  "deadline_year": 1,
+  "stake": 0,
+  "state": "open",
+  "resolved_year": null
+}

@@ -1,0 +1,13 @@
+{
+  "tiers": {"free": 0, "minor": 5, "moderate": 20, "major": 50, "cataclysm": 120},
+  "power_tiers": {"meteorite*": "legendary"},
+  "tool_tiers": {},
+  "modifiers": {
+    "radius_cost_per_unit": 2,
+    "pulses_cost_per_10": 1,
+    "patron_discount": 0.5,
+    "rival_patron_multiplier": 2.0
+  },
+  "cooldowns_s": {"cataclysm": 120, "major": 30},
+  "destructive": {"powers": []}
+}

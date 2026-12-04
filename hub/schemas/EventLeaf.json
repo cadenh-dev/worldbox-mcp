@@ -1,0 +1,23 @@
+{
+  "$defs": {
+    "EventMatch": {
+      "additionalProperties": true,
+      "description": "Keys are `Event` fields or `params.<name>`. Values are the match.",
+      "properties": {},
+      "title": "EventMatch",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Match a new `Event`.",
+  "properties": {
+    "event": {
+      "$ref": "#/$defs/EventMatch"
+    }
+  },
+  "required": [
+    "event"
+  ],
+  "title": "EventLeaf",
+  "type": "object"
+}

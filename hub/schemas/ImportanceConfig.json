@@ -1,0 +1,29 @@
+{
+  "additionalProperties": false,
+  "description": "`config/importance.toml`.",
+  "properties": {
+    "attribution": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Attribution",
+      "type": "object"
+    },
+    "importance": {
+      "additionalProperties": {
+        "type": "integer"
+      },
+      "title": "Importance",
+      "type": "object"
+    }
+  },
+  "required": [
+    "importance",
+    "attribution"
+  ],
+  "title": "ImportanceConfig",
+  "type": "object"
+}

@@ -1,0 +1,11 @@
+{
+  "alliances": [
+    {
+      "id": 1,
+      "name": "value",
+      "kingdom_ids": [
+        1
+      ]
+    }
+  ]
+}

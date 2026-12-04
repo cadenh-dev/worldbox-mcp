@@ -1,0 +1,43 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_camera_get` result.",
+  "properties": {
+    "follow_actor_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Follow Actor Id"
+    },
+    "moving": {
+      "title": "Moving",
+      "type": "boolean"
+    },
+    "x": {
+      "title": "X",
+      "type": "number"
+    },
+    "y": {
+      "title": "Y",
+      "type": "number"
+    },
+    "zoom": {
+      "exclusiveMinimum": 0,
+      "title": "Zoom",
+      "type": "number"
+    }
+  },
+  "required": [
+    "x",
+    "y",
+    "zoom",
+    "moving"
+  ],
+  "title": "CameraState",
+  "type": "object"
+}

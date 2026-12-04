@@ -1,0 +1,75 @@
+{
+  "$defs": {
+    "SnapshotReason": {
+      "description": "Why a save was taken.",
+      "enum": [
+        "periodic",
+        "pre_destructive",
+        "manual",
+        "branch_point"
+      ],
+      "title": "SnapshotReason",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One entry in `snapshots.json`. `save_name` is `aigod_<episode_id>_<nnnn>`.",
+  "properties": {
+    "reason": {
+      "$ref": "#/$defs/SnapshotReason"
+    },
+    "rec_time": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Rec Time"
+    },
+    "save_name": {
+      "title": "Save Name",
+      "type": "string"
+    },
+    "snapshot_id": {
+      "minLength": 1,
+      "title": "Snapshot Id",
+      "type": "string"
+    },
+    "trigger_seq": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Trigger Seq"
+    },
+    "wall_time": {
+      "format": "date-time",
+      "title": "Wall Time",
+      "type": "string"
+    },
+    "year": {
+      "title": "Year",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "snapshot_id",
+    "save_name",
+    "year",
+    "wall_time",
+    "reason"
+  ],
+  "title": "Snapshot",
+  "type": "object"
+}

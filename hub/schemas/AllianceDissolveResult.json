@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_alliance_dissolve` result.",
+  "properties": {
+    "dissolved": {
+      "const": true,
+      "title": "Dissolved",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "dissolved"
+  ],
+  "title": "AllianceDissolveResult",
+  "type": "object"
+}

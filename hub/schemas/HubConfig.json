@@ -1,0 +1,230 @@
+{
+  "$defs": {
+    "BridgeConfig": {
+      "additionalProperties": false,
+      "description": "`[bridge]` in `config/hub.toml`.",
+      "properties": {
+        "token_env": {
+          "minLength": 1,
+          "title": "Token Env",
+          "type": "string"
+        },
+        "url": {
+          "minLength": 1,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "token_env"
+      ],
+      "title": "BridgeConfig",
+      "type": "object"
+    },
+    "EventsConfig": {
+      "additionalProperties": false,
+      "description": "`[events]` in `config/hub.toml`.",
+      "properties": {
+        "poll_interval_s": {
+          "exclusiveMinimum": 0,
+          "title": "Poll Interval S",
+          "type": "number"
+        }
+      },
+      "required": [
+        "poll_interval_s"
+      ],
+      "title": "EventsConfig",
+      "type": "object"
+    },
+    "GamePaths": {
+      "additionalProperties": false,
+      "description": "`[game]` in `config/hub.toml`.",
+      "properties": {
+        "dir": {
+          "minLength": 1,
+          "title": "Dir",
+          "type": "string"
+        },
+        "stats_db": {
+          "minLength": 1,
+          "title": "Stats Db",
+          "type": "string"
+        }
+      },
+      "required": [
+        "dir",
+        "stats_db"
+      ],
+      "title": "GamePaths",
+      "type": "object"
+    },
+    "HubServer": {
+      "additionalProperties": false,
+      "description": "`[hub]` in `config/hub.toml`.",
+      "properties": {
+        "data_dir": {
+          "minLength": 1,
+          "title": "Data Dir",
+          "type": "string"
+        },
+        "episodes_dir": {
+          "minLength": 1,
+          "title": "Episodes Dir",
+          "type": "string"
+        },
+        "host": {
+          "minLength": 1,
+          "title": "Host",
+          "type": "string"
+        },
+        "port": {
+          "maximum": 65535,
+          "minimum": 1,
+          "title": "Port",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "host",
+        "port",
+        "episodes_dir",
+        "data_dir"
+      ],
+      "title": "HubServer",
+      "type": "object"
+    },
+    "ImagesConfig": {
+      "additionalProperties": false,
+      "description": "`[images]` in `config/hub.toml`.",
+      "properties": {
+        "backend": {
+          "minLength": 1,
+          "title": "Backend",
+          "type": "string"
+        }
+      },
+      "required": [
+        "backend"
+      ],
+      "title": "ImagesConfig",
+      "type": "object"
+    },
+    "ObsConfig": {
+      "additionalProperties": false,
+      "description": "`[obs]` in `config/hub.toml`.",
+      "properties": {
+        "enabled": {
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "password_env": {
+          "minLength": 1,
+          "title": "Password Env",
+          "type": "string"
+        },
+        "url": {
+          "minLength": 1,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "enabled",
+        "url",
+        "password_env"
+      ],
+      "title": "ObsConfig",
+      "type": "object"
+    },
+    "SnapshotsConfig": {
+      "additionalProperties": false,
+      "description": "`[snapshots]` in `config/hub.toml`.",
+      "properties": {
+        "every_years": {
+          "minimum": 1,
+          "title": "Every Years",
+          "type": "integer"
+        },
+        "keep": {
+          "minimum": 0,
+          "title": "Keep",
+          "type": "integer"
+        },
+        "pre_destructive": {
+          "title": "Pre Destructive",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "every_years",
+        "keep",
+        "pre_destructive"
+      ],
+      "title": "SnapshotsConfig",
+      "type": "object"
+    },
+    "TtsConfig": {
+      "additionalProperties": false,
+      "description": "`[tts]` in `config/hub.toml`.",
+      "properties": {
+        "engine": {
+          "minLength": 1,
+          "title": "Engine",
+          "type": "string"
+        },
+        "live_playback": {
+          "title": "Live Playback",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "engine",
+        "live_playback"
+      ],
+      "title": "TtsConfig",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`config/hub.toml`.",
+  "properties": {
+    "bridge": {
+      "$ref": "#/$defs/BridgeConfig"
+    },
+    "events": {
+      "$ref": "#/$defs/EventsConfig"
+    },
+    "game": {
+      "$ref": "#/$defs/GamePaths"
+    },
+    "hub": {
+      "$ref": "#/$defs/HubServer"
+    },
+    "images": {
+      "$ref": "#/$defs/ImagesConfig"
+    },
+    "obs": {
+      "$ref": "#/$defs/ObsConfig"
+    },
+    "snapshots": {
+      "$ref": "#/$defs/SnapshotsConfig"
+    },
+    "tts": {
+      "$ref": "#/$defs/TtsConfig"
+    }
+  },
+  "required": [
+    "hub",
+    "bridge",
+    "game",
+    "events",
+    "snapshots",
+    "obs",
+    "tts",
+    "images"
+  ],
+  "title": "HubConfig",
+  "type": "object"
+}

@@ -1,0 +1,40 @@
+{
+  "additionalProperties": false,
+  "description": "Mana cost of each tier.",
+  "properties": {
+    "cataclysm": {
+      "minimum": 0,
+      "title": "Cataclysm",
+      "type": "integer"
+    },
+    "free": {
+      "minimum": 0,
+      "title": "Free",
+      "type": "integer"
+    },
+    "major": {
+      "minimum": 0,
+      "title": "Major",
+      "type": "integer"
+    },
+    "minor": {
+      "minimum": 0,
+      "title": "Minor",
+      "type": "integer"
+    },
+    "moderate": {
+      "minimum": 0,
+      "title": "Moderate",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "free",
+    "minor",
+    "moderate",
+    "major",
+    "cataclysm"
+  ],
+  "title": "TierCosts",
+  "type": "object"
+}

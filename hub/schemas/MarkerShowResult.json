@@ -1,0 +1,15 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_marker_show` result.",
+  "properties": {
+    "marker_id": {
+      "title": "Marker Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "marker_id"
+  ],
+  "title": "MarkerShowResult",
+  "type": "object"
+}

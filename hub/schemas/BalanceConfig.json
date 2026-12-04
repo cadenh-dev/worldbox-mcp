@@ -1,0 +1,170 @@
+{
+  "$defs": {
+    "BalanceModifiers": {
+      "additionalProperties": false,
+      "description": "Extra mana math applied on top of the tier cost.",
+      "properties": {
+        "patron_discount": {
+          "minimum": 0,
+          "title": "Patron Discount",
+          "type": "number"
+        },
+        "pulses_cost_per_10": {
+          "minimum": 0,
+          "title": "Pulses Cost Per 10",
+          "type": "integer"
+        },
+        "radius_cost_per_unit": {
+          "minimum": 0,
+          "title": "Radius Cost Per Unit",
+          "type": "integer"
+        },
+        "rival_patron_multiplier": {
+          "minimum": 0,
+          "title": "Rival Patron Multiplier",
+          "type": "number"
+        }
+      },
+      "required": [
+        "radius_cost_per_unit",
+        "pulses_cost_per_10",
+        "patron_discount",
+        "rival_patron_multiplier"
+      ],
+      "title": "BalanceModifiers",
+      "type": "object"
+    },
+    "Cooldowns": {
+      "additionalProperties": false,
+      "description": "Real seconds a god must wait before using a tier again.",
+      "properties": {
+        "cataclysm": {
+          "minimum": 0,
+          "title": "Cataclysm",
+          "type": "integer"
+        },
+        "major": {
+          "minimum": 0,
+          "title": "Major",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cataclysm",
+        "major"
+      ],
+      "title": "Cooldowns",
+      "type": "object"
+    },
+    "DestructivePowers": {
+      "additionalProperties": false,
+      "description": "Power id globs that force a pre-action snapshot.",
+      "properties": {
+        "powers": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Powers",
+          "type": "array"
+        }
+      },
+      "required": [
+        "powers"
+      ],
+      "title": "DestructivePowers",
+      "type": "object"
+    },
+    "TierCosts": {
+      "additionalProperties": false,
+      "description": "Mana cost of each tier.",
+      "properties": {
+        "cataclysm": {
+          "minimum": 0,
+          "title": "Cataclysm",
+          "type": "integer"
+        },
+        "free": {
+          "minimum": 0,
+          "title": "Free",
+          "type": "integer"
+        },
+        "major": {
+          "minimum": 0,
+          "title": "Major",
+          "type": "integer"
+        },
+        "minor": {
+          "minimum": 0,
+          "title": "Minor",
+          "type": "integer"
+        },
+        "moderate": {
+          "minimum": 0,
+          "title": "Moderate",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "free",
+        "minor",
+        "moderate",
+        "major",
+        "cataclysm"
+      ],
+      "title": "TierCosts",
+      "type": "object"
+    },
+    "TierName": {
+      "description": "Mana cost band.",
+      "enum": [
+        "free",
+        "minor",
+        "moderate",
+        "major",
+        "cataclysm"
+      ],
+      "title": "TierName",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`config/balance.toml`.",
+  "properties": {
+    "cooldowns_s": {
+      "$ref": "#/$defs/Cooldowns"
+    },
+    "destructive": {
+      "$ref": "#/$defs/DestructivePowers"
+    },
+    "modifiers": {
+      "$ref": "#/$defs/BalanceModifiers"
+    },
+    "power_tiers": {
+      "additionalProperties": {
+        "$ref": "#/$defs/TierName"
+      },
+      "title": "Power Tiers",
+      "type": "object"
+    },
+    "tiers": {
+      "$ref": "#/$defs/TierCosts"
+    },
+    "tool_tiers": {
+      "additionalProperties": {
+        "$ref": "#/$defs/TierName"
+      },
+      "title": "Tool Tiers",
+      "type": "object"
+    }
+  },
+  "required": [
+    "tiers",
+    "power_tiers",
+    "tool_tiers",
+    "modifiers",
+    "cooldowns_s",
+    "destructive"
+  ],
+  "title": "BalanceConfig",
+  "type": "object"
+}

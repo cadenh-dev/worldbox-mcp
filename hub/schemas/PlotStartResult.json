@@ -1,0 +1,15 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_plot_start` result.",
+  "properties": {
+    "plot_id": {
+      "title": "Plot Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "plot_id"
+  ],
+  "title": "PlotStartResult",
+  "type": "object"
+}

@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_camera_fit_world` result.",
+  "properties": {
+    "started": {
+      "const": true,
+      "title": "Started",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "started"
+  ],
+  "title": "CameraFitResult",
+  "type": "object"
+}

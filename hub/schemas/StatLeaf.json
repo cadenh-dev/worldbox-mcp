@@ -1,0 +1,94 @@
+{
+  "$defs": {
+    "CompareOp": {
+      "description": "Comparison used by `stat` and `year` leaves.",
+      "enum": [
+        "<",
+        "<=",
+        "==",
+        ">=",
+        ">",
+        "!="
+      ],
+      "title": "CompareOp",
+      "type": "string"
+    },
+    "MetaType": {
+      "description": "Meta-object kind for `aigod_meta_*` and stat predicates.",
+      "enum": [
+        "religion",
+        "culture",
+        "language",
+        "clan",
+        "family",
+        "subspecies",
+        "alliance",
+        "army",
+        "kingdom",
+        "city"
+      ],
+      "title": "MetaType",
+      "type": "string"
+    },
+    "StatCheck": {
+      "additionalProperties": false,
+      "description": "Compare the latest stats row for one meta object.",
+      "properties": {
+        "field": {
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Id"
+        },
+        "meta": {
+          "$ref": "#/$defs/MetaType"
+        },
+        "op": {
+          "$ref": "#/$defs/CompareOp"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "meta",
+        "id",
+        "field",
+        "op",
+        "value"
+      ],
+      "title": "StatCheck",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Match a stats row.",
+  "properties": {
+    "stat": {
+      "$ref": "#/$defs/StatCheck"
+    }
+  },
+  "required": [
+    "stat"
+  ],
+  "title": "StatLeaf",
+  "type": "object"
+}

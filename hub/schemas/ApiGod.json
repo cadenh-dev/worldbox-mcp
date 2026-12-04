@@ -1,0 +1,68 @@
+{
+  "$defs": {
+    "Role": {
+      "description": "Who is calling the hub. See CONTRACTS.md section 8.1.",
+      "enum": [
+        "god",
+        "director",
+        "narrator",
+        "observer",
+        "human"
+      ],
+      "title": "Role",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One god in `GET /api/state`.",
+  "properties": {
+    "color_hex": {
+      "title": "Color Hex",
+      "type": "string"
+    },
+    "god_id": {
+      "title": "God Id",
+      "type": "string"
+    },
+    "mana": {
+      "minimum": 0,
+      "title": "Mana",
+      "type": "integer"
+    },
+    "mana_max": {
+      "minimum": 0,
+      "title": "Mana Max",
+      "type": "integer"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "patron_kingdom_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Patron Kingdom Id"
+    },
+    "role": {
+      "$ref": "#/$defs/Role"
+    }
+  },
+  "required": [
+    "god_id",
+    "name",
+    "role",
+    "color_hex",
+    "mana",
+    "mana_max"
+  ],
+  "title": "ApiGod",
+  "type": "object"
+}

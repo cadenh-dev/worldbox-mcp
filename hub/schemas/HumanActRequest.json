@@ -1,0 +1,35 @@
+{
+  "additionalProperties": false,
+  "description": "`POST /api/human/act` body. The call runs as the `human` role.",
+  "properties": {
+    "args": {
+      "additionalProperties": true,
+      "title": "Args",
+      "type": "object"
+    },
+    "intent": {
+      "anyOf": [
+        {
+          "maxLength": 300,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Intent"
+    },
+    "tool": {
+      "minLength": 1,
+      "title": "Tool",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tool",
+    "args"
+  ],
+  "title": "HumanActRequest",
+  "type": "object"
+}

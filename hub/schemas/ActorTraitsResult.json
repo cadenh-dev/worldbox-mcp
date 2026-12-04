@@ -1,0 +1,66 @@
+{
+  "$defs": {
+    "TraitRejection": {
+      "additionalProperties": false,
+      "description": "A trait the game refused to add or remove.",
+      "properties": {
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "reason": {
+          "minLength": 1,
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "reason"
+      ],
+      "title": "TraitRejection",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`aigod_actor_traits` result.",
+  "properties": {
+    "added": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Added",
+      "type": "array"
+    },
+    "rejected": {
+      "items": {
+        "$ref": "#/$defs/TraitRejection"
+      },
+      "title": "Rejected",
+      "type": "array"
+    },
+    "removed": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Removed",
+      "type": "array"
+    },
+    "traits": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Traits",
+      "type": "array"
+    }
+  },
+  "required": [
+    "traits",
+    "added",
+    "removed",
+    "rejected"
+  ],
+  "title": "ActorTraitsResult",
+  "type": "object"
+}

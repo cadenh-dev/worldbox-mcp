@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "description": "Tool call made when a trigger fires.",
+  "properties": {
+    "args": {
+      "additionalProperties": true,
+      "title": "Args",
+      "type": "object"
+    },
+    "tool": {
+      "minLength": 1,
+      "title": "Tool",
+      "type": "string"
+    }
+  },
+  "required": [
+    "tool"
+  ],
+  "title": "TriggerThen",
+  "type": "object"
+}

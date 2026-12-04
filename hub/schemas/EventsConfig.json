@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "`[events]` in `config/hub.toml`.",
+  "properties": {
+    "poll_interval_s": {
+      "exclusiveMinimum": 0,
+      "title": "Poll Interval S",
+      "type": "number"
+    }
+  },
+  "required": [
+    "poll_interval_s"
+  ],
+  "title": "EventsConfig",
+  "type": "object"
+}

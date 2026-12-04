@@ -1,0 +1,35 @@
+{
+  "additionalProperties": false,
+  "description": "`[hub]` in `config/hub.toml`.",
+  "properties": {
+    "data_dir": {
+      "minLength": 1,
+      "title": "Data Dir",
+      "type": "string"
+    },
+    "episodes_dir": {
+      "minLength": 1,
+      "title": "Episodes Dir",
+      "type": "string"
+    },
+    "host": {
+      "minLength": 1,
+      "title": "Host",
+      "type": "string"
+    },
+    "port": {
+      "maximum": 65535,
+      "minimum": 1,
+      "title": "Port",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "host",
+    "port",
+    "episodes_dir",
+    "data_dir"
+  ],
+  "title": "HubServer",
+  "type": "object"
+}

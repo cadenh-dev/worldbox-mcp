@@ -1,0 +1,17 @@
+{
+  "traits": [
+    "value"
+  ],
+  "added": [
+    "value"
+  ],
+  "removed": [
+    "value"
+  ],
+  "rejected": [
+    {
+      "id": "value",
+      "reason": "value"
+    }
+  ]
+}

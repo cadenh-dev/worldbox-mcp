@@ -1,0 +1,67 @@
+{
+  "$defs": {
+    "MetaType": {
+      "description": "Meta-object kind for `aigod_meta_*` and stat predicates.",
+      "enum": [
+        "religion",
+        "culture",
+        "language",
+        "clan",
+        "family",
+        "subspecies",
+        "alliance",
+        "army",
+        "kingdom",
+        "city"
+      ],
+      "title": "MetaType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Short meta-object record. Also the result of kingdom and city renames.",
+  "properties": {
+    "color_hex": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Color Hex"
+    },
+    "created_year": {
+      "title": "Created Year",
+      "type": "integer"
+    },
+    "id": {
+      "title": "Id",
+      "type": "integer"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "population": {
+      "minimum": 0,
+      "title": "Population",
+      "type": "integer"
+    },
+    "type": {
+      "$ref": "#/$defs/MetaType"
+    }
+  },
+  "required": [
+    "type",
+    "id",
+    "name",
+    "population",
+    "created_year"
+  ],
+  "title": "MetaSummary",
+  "type": "object"
+}

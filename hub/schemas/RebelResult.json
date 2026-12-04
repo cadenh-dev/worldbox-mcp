@@ -1,0 +1,20 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_city_rebel` result. `new_kingdom_id` is null when no kingdom formed.",
+  "properties": {
+    "new_kingdom_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "New Kingdom Id"
+    }
+  },
+  "title": "RebelResult",
+  "type": "object"
+}

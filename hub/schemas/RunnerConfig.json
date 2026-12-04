@@ -1,0 +1,39 @@
+{
+  "additionalProperties": false,
+  "description": "Optional model loop for any role.",
+  "properties": {
+    "budget_usd": {
+      "minimum": 0,
+      "title": "Budget Usd",
+      "type": "number"
+    },
+    "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+    },
+    "major_model": {
+      "minLength": 1,
+      "title": "Major Model",
+      "type": "string"
+    },
+    "routine_model": {
+      "minLength": 1,
+      "title": "Routine Model",
+      "type": "string"
+    },
+    "think_every_s": {
+      "exclusiveMinimum": 0,
+      "title": "Think Every S",
+      "type": "number"
+    }
+  },
+  "required": [
+    "enabled",
+    "routine_model",
+    "major_model",
+    "budget_usd",
+    "think_every_s"
+  ],
+  "title": "RunnerConfig",
+  "type": "object"
+}

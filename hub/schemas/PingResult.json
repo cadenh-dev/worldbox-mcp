@@ -1,0 +1,39 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_ping` result. `year` is absent when no world is loaded.",
+  "properties": {
+    "game_version": {
+      "minLength": 1,
+      "title": "Game Version",
+      "type": "string"
+    },
+    "plugin_version": {
+      "minLength": 1,
+      "title": "Plugin Version",
+      "type": "string"
+    },
+    "world_loaded": {
+      "title": "World Loaded",
+      "type": "boolean"
+    },
+    "year": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Year"
+    }
+  },
+  "required": [
+    "plugin_version",
+    "game_version",
+    "world_loaded"
+  ],
+  "title": "PingResult",
+  "type": "object"
+}

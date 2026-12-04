@@ -1,0 +1,410 @@
+{
+  "$defs": {
+    "AllLeaf": {
+      "additionalProperties": false,
+      "description": "Every child predicate is true.",
+      "properties": {
+        "all": {
+          "items": {
+            "$ref": "#/$defs/Predicate"
+          },
+          "minItems": 1,
+          "title": "All",
+          "type": "array"
+        }
+      },
+      "required": [
+        "all"
+      ],
+      "title": "AllLeaf",
+      "type": "object"
+    },
+    "AnyLeaf": {
+      "additionalProperties": false,
+      "description": "At least one child predicate is true.",
+      "properties": {
+        "any": {
+          "items": {
+            "$ref": "#/$defs/Predicate"
+          },
+          "minItems": 1,
+          "title": "Any",
+          "type": "array"
+        }
+      },
+      "required": [
+        "any"
+      ],
+      "title": "AnyLeaf",
+      "type": "object"
+    },
+    "AtYear": {
+      "additionalProperties": false,
+      "description": "Fire when the game reaches this year.",
+      "properties": {
+        "at_year": {
+          "title": "At Year",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "at_year"
+      ],
+      "title": "AtYear",
+      "type": "object"
+    },
+    "CompareOp": {
+      "description": "Comparison used by `stat` and `year` leaves.",
+      "enum": [
+        "<",
+        "<=",
+        "==",
+        ">=",
+        ">",
+        "!="
+      ],
+      "title": "CompareOp",
+      "type": "string"
+    },
+    "EventLeaf": {
+      "additionalProperties": false,
+      "description": "Match a new `Event`.",
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/EventMatch"
+        }
+      },
+      "required": [
+        "event"
+      ],
+      "title": "EventLeaf",
+      "type": "object"
+    },
+    "EventMatch": {
+      "additionalProperties": true,
+      "description": "Keys are `Event` fields or `params.<name>`. Values are the match.",
+      "properties": {},
+      "title": "EventMatch",
+      "type": "object"
+    },
+    "ExistsCheck": {
+      "additionalProperties": false,
+      "description": "The meta object exists. `id` may be a kingdom id or a `$placeholder`.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Id"
+        },
+        "meta": {
+          "$ref": "#/$defs/MetaType"
+        }
+      },
+      "required": [
+        "meta",
+        "id"
+      ],
+      "title": "ExistsCheck",
+      "type": "object"
+    },
+    "ExistsLeaf": {
+      "additionalProperties": false,
+      "description": "Match object existence.",
+      "properties": {
+        "exists": {
+          "$ref": "#/$defs/ExistsCheck"
+        }
+      },
+      "required": [
+        "exists"
+      ],
+      "title": "ExistsLeaf",
+      "type": "object"
+    },
+    "InYears": {
+      "additionalProperties": false,
+      "description": "Fire this many years after the trigger is armed.",
+      "properties": {
+        "in_years": {
+          "minimum": 0,
+          "title": "In Years",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "in_years"
+      ],
+      "title": "InYears",
+      "type": "object"
+    },
+    "MetaType": {
+      "description": "Meta-object kind for `aigod_meta_*` and stat predicates.",
+      "enum": [
+        "religion",
+        "culture",
+        "language",
+        "clan",
+        "family",
+        "subspecies",
+        "alliance",
+        "army",
+        "kingdom",
+        "city"
+      ],
+      "title": "MetaType",
+      "type": "string"
+    },
+    "NotLeaf": {
+      "additionalProperties": false,
+      "description": "The child predicate is false.",
+      "properties": {
+        "not": {
+          "$ref": "#/$defs/Predicate"
+        }
+      },
+      "required": [
+        "not"
+      ],
+      "title": "NotLeaf",
+      "type": "object"
+    },
+    "Predicate": {
+      "description": "One predicate object. The root is the leaf or combinator, not a wrapper.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/EventLeaf"
+        },
+        {
+          "$ref": "#/$defs/StatLeaf"
+        },
+        {
+          "$ref": "#/$defs/YearLeaf"
+        },
+        {
+          "$ref": "#/$defs/ExistsLeaf"
+        },
+        {
+          "$ref": "#/$defs/AllLeaf"
+        },
+        {
+          "$ref": "#/$defs/AnyLeaf"
+        },
+        {
+          "$ref": "#/$defs/NotLeaf"
+        }
+      ],
+      "title": "Predicate"
+    },
+    "Repeat": {
+      "description": "Whether a trigger arms again after it fires.",
+      "enum": [
+        "once",
+        "every"
+      ],
+      "title": "Repeat",
+      "type": "string"
+    },
+    "StatCheck": {
+      "additionalProperties": false,
+      "description": "Compare the latest stats row for one meta object.",
+      "properties": {
+        "field": {
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Id"
+        },
+        "meta": {
+          "$ref": "#/$defs/MetaType"
+        },
+        "op": {
+          "$ref": "#/$defs/CompareOp"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "meta",
+        "id",
+        "field",
+        "op",
+        "value"
+      ],
+      "title": "StatCheck",
+      "type": "object"
+    },
+    "StatLeaf": {
+      "additionalProperties": false,
+      "description": "Match a stats row.",
+      "properties": {
+        "stat": {
+          "$ref": "#/$defs/StatCheck"
+        }
+      },
+      "required": [
+        "stat"
+      ],
+      "title": "StatLeaf",
+      "type": "object"
+    },
+    "TriggerState": {
+      "description": "Lifecycle of a trigger.",
+      "enum": [
+        "armed",
+        "fired",
+        "expired",
+        "cancelled"
+      ],
+      "title": "TriggerState",
+      "type": "string"
+    },
+    "TriggerThen": {
+      "additionalProperties": false,
+      "description": "Tool call made when a trigger fires.",
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "title": "Args",
+          "type": "object"
+        },
+        "tool": {
+          "minLength": 1,
+          "title": "Tool",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool"
+      ],
+      "title": "TriggerThen",
+      "type": "object"
+    },
+    "YearCheck": {
+      "additionalProperties": false,
+      "description": "Compare the current game year.",
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/CompareOp"
+        },
+        "value": {
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "op",
+        "value"
+      ],
+      "title": "YearCheck",
+      "type": "object"
+    },
+    "YearLeaf": {
+      "additionalProperties": false,
+      "description": "Match the current year.",
+      "properties": {
+        "year": {
+          "$ref": "#/$defs/YearCheck"
+        }
+      },
+      "required": [
+        "year"
+      ],
+      "title": "YearLeaf",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A god's armed reaction. Mana is charged when it fires.",
+  "properties": {
+    "expires_year": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Expires Year"
+    },
+    "god_id": {
+      "title": "God Id",
+      "type": "string"
+    },
+    "mana_on_fire": {
+      "default": true,
+      "title": "Mana On Fire",
+      "type": "boolean"
+    },
+    "max_fires": {
+      "default": 1,
+      "minimum": 1,
+      "title": "Max Fires",
+      "type": "integer"
+    },
+    "repeat": {
+      "$ref": "#/$defs/Repeat"
+    },
+    "rule_id": {
+      "minLength": 1,
+      "title": "Rule Id",
+      "type": "string"
+    },
+    "state": {
+      "$ref": "#/$defs/TriggerState"
+    },
+    "then": {
+      "$ref": "#/$defs/TriggerThen"
+    },
+    "when": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AtYear"
+        },
+        {
+          "$ref": "#/$defs/InYears"
+        },
+        {
+          "$ref": "#/$defs/Predicate"
+        }
+      ],
+      "title": "When"
+    }
+  },
+  "required": [
+    "rule_id",
+    "god_id",
+    "when",
+    "then",
+    "repeat",
+    "state"
+  ],
+  "title": "TriggerRule",
+  "type": "object"
+}

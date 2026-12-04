@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "description": "`[obs]` in `config/hub.toml`.",
+  "properties": {
+    "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+    },
+    "password_env": {
+      "minLength": 1,
+      "title": "Password Env",
+      "type": "string"
+    },
+    "url": {
+      "minLength": 1,
+      "title": "Url",
+      "type": "string"
+    }
+  },
+  "required": [
+    "enabled",
+    "url",
+    "password_env"
+  ],
+  "title": "ObsConfig",
+  "type": "object"
+}

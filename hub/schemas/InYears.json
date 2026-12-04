@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "Fire this many years after the trigger is armed.",
+  "properties": {
+    "in_years": {
+      "minimum": 0,
+      "title": "In Years",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "in_years"
+  ],
+  "title": "InYears",
+  "type": "object"
+}

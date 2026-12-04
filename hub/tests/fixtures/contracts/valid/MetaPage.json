@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "type": "religion",
+      "id": 1,
+      "name": "value",
+      "population": 0,
+      "created_year": 1,
+      "color_hex": null
+    }
+  ],
+  "has_more": true
+}

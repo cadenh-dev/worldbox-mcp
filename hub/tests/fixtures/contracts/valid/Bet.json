@@ -1,0 +1,12 @@
+{
+  "bet_id": "value",
+  "proposer": "ignis",
+  "acceptor": null,
+  "claim_text": "value",
+  "condition": {
+    "event": {}
+  },
+  "deadline_year": 1,
+  "stake": 0,
+  "state": "proposed"
+}

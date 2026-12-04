@@ -1,0 +1,27 @@
+{
+  "decisions": [
+    {
+      "seq": 1,
+      "god_id": "ignis",
+      "role": "god",
+      "tool": "value",
+      "args": {
+        "value": "value"
+      },
+      "intent": null,
+      "ok": true,
+      "error_code": null,
+      "cost": 0,
+      "mana_after": 0,
+      "year": null,
+      "wall_time": "2026-12-03T19:40:00Z",
+      "rec_time": null,
+      "latency_ms": 0,
+      "via": "mcp",
+      "model": null,
+      "tokens_in": null,
+      "tokens_out": null,
+      "usd": null
+    }
+  ]
+}
