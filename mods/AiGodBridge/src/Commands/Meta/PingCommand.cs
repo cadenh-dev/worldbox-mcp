@@ -16,13 +16,15 @@ internal sealed class PingCommand : AiGodCommandBase
 
     public override object Execute(JObject args)
     {
-        var loaded = WorldGuard.LoadedWorld() != null;
-        return new
+        var world = WorldGuard.LoadedWorld();
+        return new JObject
         {
-            plugin_version = AiGodBridgePlugin.Version,
-            game_version = Application.version,
-            world_loaded = loaded,
-            year = loaded ? Date.getCurrentYear() : (int?)null,
+            ["plugin_version"] = AiGodBridgePlugin.Version,
+            ["game_version"] = Application.version,
+            ["world_loaded"] = world != null,
+            ["year"] = world != null
+                ? new JValue(global::Date.getYear(world.getCurWorldTime()))
+                : JValue.CreateNull(),
         };
     }
 }

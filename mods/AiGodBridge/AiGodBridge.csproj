@@ -12,9 +12,7 @@
     <!-- No default globs: with the test project's bin/ output under tests/, the default
          item globs would add its Newtonsoft.Json as a candidate reference. -->
     <EnableDefaultItems>false</EnableDefaultItems>
-    <!-- true = copy the DLL into the game on build. Set false to skip it, e.g. while the
-         game runs and holds the DLL: dotnet build -p:DeployToWorldBox=false -->
-    <DeployToWorldBox Condition="'$(DeployToWorldBox)' == ''">true</DeployToWorldBox>
+    <DeployToWorldBox Condition="'$(DeployToWorldBox)' == ''">false</DeployToWorldBox>
     <!-- WorldBox install root. Override with: dotnet build -p:WorldBoxDir=/path/to/worldbox -->
     <WorldBoxDir Condition="'$(WorldBoxDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\worldbox</WorldBoxDir>
     <ManagedDir>$(WorldBoxDir)/worldbox_Data/Managed</ManagedDir>
@@ -30,6 +28,7 @@
     <Reference Include="Assembly-CSharp" HintPath="$(ManagedDir)/Assembly-CSharp.dll" Private="false" Publicize="true" />
     <Reference Include="UnityEngine" HintPath="$(ManagedDir)/UnityEngine.dll" Private="false" />
     <Reference Include="UnityEngine.CoreModule" HintPath="$(ManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="UnityEngine.InputLegacyModule" HintPath="$(ManagedDir)/UnityEngine.InputLegacyModule.dll" Private="false" />
     <Reference Include="UnityEngine.UI" HintPath="$(ManagedDir)/UnityEngine.UI.dll" Private="false" />
     <Reference Include="UnityEngine.UIModule" HintPath="$(ManagedDir)/UnityEngine.UIModule.dll" Private="false" />
     <Reference Include="UnityEngine.TextRenderingModule" HintPath="$(ManagedDir)/UnityEngine.TextRenderingModule.dll" Private="false" />
@@ -45,10 +44,9 @@
     <Compile Include="src/**/*.cs" />
   </ItemGroup>
 
-  <!-- Copy the built plugin into the game's BepInEx/plugins folder. A plain build deploys;
-       build with -p:DeployToWorldBox=false to skip it. -->
+  <!-- Copy the plugin into BepInEx/plugins only when deployment is requested. -->
   <Target Name="DeployToWorldBox" AfterTargets="Build"
-          Condition="Exists('$(WorldBoxDir)/BepInEx/plugins') And '$(DeployToWorldBox)' != 'false'">
+          Condition="Exists('$(WorldBoxDir)/BepInEx/plugins') And '$(DeployToWorldBox)' == 'true'">
     <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(WorldBoxDir)/BepInEx/plugins" />
     <Message Importance="high" Text="Deployed $(TargetFileName) to $(WorldBoxDir)/BepInEx/plugins" />
   </Target>

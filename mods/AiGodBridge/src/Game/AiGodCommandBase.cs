@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 using AiGodBridge.Core;
@@ -10,12 +11,19 @@ namespace AiGodBridge.Game;
 
 public abstract class AiGodCommandBase : ICommand
 {
+    private JObject? _argsSchema;
+
     public abstract string Name { get; }
     public abstract string Description { get; }
+    // Built during registration. Schema must not read game state.
     public abstract JObject Schema { get; }
-    public JObject ArgsSchema => Schema;
-    public virtual CommandCategory Category => CommandCategory.Read;
+    public JObject ArgsSchema => _argsSchema
+        ?? throw new InvalidOperationException("Command schema has not been initialized.");
+    public abstract CommandCategory Category { get; }
     public virtual bool RequiresMainThread => true;
+
+    internal void InitializeSchema() => _argsSchema = Schema
+        ?? throw new InvalidOperationException("Command schema is null.");
 
     public abstract object Execute(JObject args);
 
@@ -23,6 +31,7 @@ public abstract class AiGodCommandBase : ICommand
     {
         try
         {
+            // Single-token mode ignores RequestContext.
             // Upstream dispatches this synchronous call to Unity's main thread by default.
             return Task.FromResult<object?>(Execute(args));
         }

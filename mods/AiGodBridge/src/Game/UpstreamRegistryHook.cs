@@ -1,7 +1,6 @@
 using System;
 using System.Linq;
 using System.Reflection;
-using AiGodBridge.Core;
 using BepInEx.Bootstrap;
 using BepInEx.Logging;
 using WorldBoxBridge.Commands;
@@ -70,6 +69,7 @@ internal sealed class UpstreamRegistryHook
         }
     }
 
+    // Registration can race upstream's HTTP listener at boot.
     public HookResult Register(ICommand command)
     {
         try
@@ -97,6 +97,11 @@ internal sealed class UpstreamRegistryHook
         catch (ReflectionTypeLoadException error)
         {
             log.LogError($"Could not load all AiGodBridge types: {error.ToString()}");
+            foreach (var loaderError in error.LoaderExceptions)
+            {
+                if (loaderError != null)
+                    log.LogError(loaderError.ToString());
+            }
             return error.Types.OfType<Type>().ToArray();
         }
         catch (Exception error)
@@ -109,7 +114,7 @@ internal sealed class UpstreamRegistryHook
     public static bool IsStartup(Type type) => IsImplementation<IAiGodStartup>(type);
 
     public static bool IsCommand(Type type) =>
-        IsImplementation<ICommand>(type) && type.IsDefined(typeof(AiGodCommandAttribute), false);
+        type.IsClass && !type.IsAbstract && typeof(ICommand).IsAssignableFrom(type);
 
     public static IAiGodStartup CreateStartup(Type type) => (IAiGodStartup)Activator.CreateInstance(type)!;
 
