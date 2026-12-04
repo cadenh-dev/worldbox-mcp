@@ -271,10 +271,13 @@ def get_ui_state(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def screenshot(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
-    """Synthetic framebuffer capture, downscaled and encoded like the game's."""
+    """Synthetic framebuffer capture, downscaled and encoded like the game's.
+
+    `ScreenCapture` works on the main menu too, so this command needs no world.
+    The fake's framebuffer is the world at `SCREENSHOT_PIXELS_PER_TILE` when a
+    world is loaded, and a 1920x1080 stand-in for the game window when it is not.
+    """
     reject_unknown(args, {"max_dimension", "format", "quality"})
-    if not world.is_playable:
-        raise FakeBridgeError("GAME_REJECTED", "no world loaded")
     max_dimension = opt_int(args, "max_dimension", default=SCREENSHOT_MAX_DIMENSION, minimum=0)
     assert max_dimension is not None
     # `ScreenshotScaler.ClampQuality` clamps instead of rejecting.
@@ -298,8 +301,8 @@ def screenshot(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
                 "BAD_ARGS", f"format '{raw_format}' is not supported; use 'jpg' or 'png'."
             )
 
-    source_width = world.width * SCREENSHOT_PIXELS_PER_TILE
-    source_height = world.height * SCREENSHOT_PIXELS_PER_TILE
+    source_width = world.width * SCREENSHOT_PIXELS_PER_TILE if world.is_playable else 1920
+    source_height = world.height * SCREENSHOT_PIXELS_PER_TILE if world.is_playable else 1080
     width, height = _fit(source_width, source_height, max_dimension)
     background = SCREENSHOT_COLORS[world.seed % len(SCREENSHOT_COLORS)]
     image = Image.new("RGB", (width, height), background)

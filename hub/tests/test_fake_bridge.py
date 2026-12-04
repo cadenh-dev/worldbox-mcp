@@ -807,6 +807,15 @@ async def test_screenshot_png_omits_the_quality_key(app: Starlette) -> None:
     assert "quality" not in body["result"]
 
 
+async def test_screenshot_works_without_a_world(app: Starlette, fake_world: FakeWorld) -> None:
+    """`ScreenCapture` reads the game window, which exists before a world does."""
+    fake_world.world_loaded = False
+    status, body = await post(app, "screenshot", {"max_dimension": 64})
+    assert status == 200
+    assert body["result"]["source_width"] == 1920
+    assert body["result"]["width"] == 64
+
+
 async def test_screenshot_format_is_normalised_and_quality_clamped(app: Starlette) -> None:
     """`ScreenshotScaler.NormalizeFormat` / `ClampQuality`."""
     _, jpeg = await post(app, "screenshot", {"format": "JPEG", "max_dimension": 32})
@@ -1537,7 +1546,6 @@ async def test_commands_that_need_a_world_reject_without_one(
     # A save needs a world loaded; a load does not read the current one.
     for name, args in (
         ("save_world", {"folder": "x"}),
-        ("screenshot", {}),
         ("aigod_world_time", {}),
         ("paint_tile", {"x": 1, "y": 1, "tile_id": "sand"}),
         ("generate_world", {}),
