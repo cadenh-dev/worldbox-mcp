@@ -4,7 +4,7 @@
 The commands share one trait catalog: the ids, groups and opposites below are a subset of
 WorldBox 0.51.2's `ActorTraitLibrary` (the game has 116 actor traits; the fake keeps the
 ones whose opposites the tests exercise plus a few plain ones). A test that needs another
-trait adds it to `ACTOR_TRAITS` before calling a handler.
+trait can extend the trait catalog in its own world.ext.
 
 The fake behaves like the real commands: `aigod_actor_get` returns every `ActorDetail`
 key, `aigod_actor_set` renames and toggles the favorite flag, `aigod_actor_traits` refuses
@@ -16,6 +16,8 @@ Trait state lives on `FakeWorld.Actor.traits` so it survives between calls and s
 
 from __future__ import annotations
 
+import copy
+import unicodedata
 from dataclasses import dataclass
 from typing import Any
 
@@ -140,7 +142,7 @@ TRAIT_KINDS: tuple[str, ...] = (
 ITEM_SLOTS: tuple[str, ...] = ("weapon", "helmet", "armor", "boots", "ring", "amulet")
 
 # A subset of WorldBox 0.51.2's `ItemLibrary`, with the slot each asset goes in.
-ITEMS: list[dict[str, str]] = [
+ITEMS: list[dict[str, Any]] = [
     {"id": "sword_iron", "slot": "weapon", "name": "Iron Sword"},
     {"id": "sword_steel", "slot": "weapon", "name": "Steel Sword"},
     {"id": "spear_bronze", "slot": "weapon", "name": "Bronze Spear"},
@@ -160,19 +162,21 @@ ITEMS: list[dict[str, str]] = [
 
 def _world_traits(world: FakeWorld) -> dict[str, TraitAsset]:
     """The actor trait catalog. A test may swap it for a larger one."""
-    catalog = world.ext.get("actors_trait_catalog")
-    return catalog if isinstance(catalog, dict) else ACTOR_TRAITS
+    if "actors_trait_catalog" not in world.ext:
+        world.ext.setdefault("actors_trait_catalog", copy.deepcopy(ACTOR_TRAITS))
+    return world.ext["actors_trait_catalog"]
 
 
-def _item_catalog(world: FakeWorld) -> list[dict[str, str]]:
+def _item_catalog(world: FakeWorld) -> list[dict[str, Any]]:
     """The item catalog. A test may swap it."""
-    catalog = world.ext.get("actors_item_catalog")
-    return catalog if isinstance(catalog, list) else ITEMS
+    if "actors_item_catalog" not in world.ext:
+        world.ext.setdefault("actors_item_catalog", copy.deepcopy(ITEMS))
+    return world.ext["actors_item_catalog"]
 
 
 def _require_actor(world: FakeWorld, actor_id: int) -> Actor:
     actor = world.actor(actor_id)
-    if actor is None:
+    if actor is None or not actor.alive:
         raise FakeBridgeError("BAD_ARGS", f"actor {actor_id} not found")
     return actor
 
@@ -195,6 +199,8 @@ def _name(raw: object) -> str:
     """The contract's 1..40 name after trimming."""
     if not isinstance(raw, str):
         raise FakeBridgeError("BAD_ARGS", "name must be a string")
+    if any(unicodedata.category(char) == "Cc" for char in raw):
+        raise FakeBridgeError("BAD_ARGS", "name contains a control character")
     trimmed = raw.strip()
     if not NAME_MIN <= len(trimmed) <= NAME_MAX:
         raise FakeBridgeError(
@@ -254,7 +260,7 @@ def aigod_actor_set(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     actor = _require_actor(world, req_int(args, "actor_id", minimum=0))
     # Validate both arguments before the first change.
     name = _name(args["name"]) if args.get("name") is not None else None
-    favorite = opt_bool(args, "favorite", default=None)
+    favorite = opt_bool(args, "favorite") if args.get("favorite") is not None else None
     if name is not None:
         actor.name = name
     if favorite is not None:
@@ -277,6 +283,7 @@ def aigod_actor_traits(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]
             _reject_unknown_trait(trait_id, known)
 
     before = set(actor.traits)
+    strong_mind = "strong_minded" in before or actor.id in world.ext.get("actors_strong_mind", ())
     after = set(before)
     rejected: list[dict[str, str]] = []
 
@@ -289,7 +296,7 @@ def aigod_actor_traits(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]
             # The game refuses a trait the actor already has.
             rejected.append({"id": trait_id, "reason": "game refused"})
             continue
-        if trait.affects_mind and "strong_minded" in after:
+        if trait.affects_mind and strong_mind:
             rejected.append({"id": trait_id, "reason": "game refused"})
             continue
         after.difference_update(trait.opposites)
@@ -349,6 +356,7 @@ def aigod_items_list(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     rows = [
         {"id": item["id"], "slot": item["slot"], "name": item["name"]}
         for item in _item_catalog(world)
+        if item.get("show_in_meta_editor", True)
     ]
     rows.sort(key=lambda row: row["id"])
     return {"items": rows}

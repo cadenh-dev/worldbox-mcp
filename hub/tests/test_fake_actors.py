@@ -240,7 +240,7 @@ async def test_actor_set_changes_only_the_arguments_it_got(
     assert result["is_favorite"] is False
 
 
-@pytest.mark.parametrize("name", ["", "   ", "x" * 41])
+@pytest.mark.parametrize("name", ["", "   ", "x" * 41, "Ann\r", "A\nn", "\tAnn", "A\x85n"])
 async def test_actor_set_rejects_an_invalid_name(
     bridge: FakeBridgeClient, fake_world: FakeWorld, name: str
 ) -> None:
@@ -374,6 +374,28 @@ async def test_actor_traits_refuses_a_mind_trait_for_a_strong_mind(
     model = ActorTraitsResult.model_validate(result)
     assert "madness" not in model.traits
     assert [(item.id, item.reason) for item in model.rejected] == [("madness", "game refused")]
+
+
+@pytest.mark.parametrize(
+    ("initial", "remove", "add", "clan_tag", "remaining", "rejected"),
+    [
+        (["strong_minded"], ["strong_minded"], ["madness"], False, [], ["madness"]),
+        ([], [], ["strong_minded", "madness"], False, ["madness"], []),
+        (["quick"], [], ["madness", "quick", "madness"], True, ["quick"], ["madness", "quick"]),
+    ],
+)
+async def test_start_of_call_strong_mind(
+    bridge, fake_world, initial, remove, add, clan_tag, remaining, rejected
+):
+    actor = a_plain_actor(fake_world)
+    actor.traits = initial
+    if clan_tag:
+        fake_world.ext["actors_strong_mind"] = {actor.id}
+    result = await bridge.call(
+        "aigod_actor_traits", {"actor_id": actor.id, "remove": remove, "add": add}
+    )
+    assert result["traits"] == remaining
+    assert result["rejected"] == [{"id": key, "reason": "game refused"} for key in rejected]
 
 
 async def test_actor_traits_unknown_id_rejects_the_whole_call(
@@ -569,6 +591,31 @@ def test_traits_catalog_has_opposites_that_are_known_traits() -> None:
     for trait in aigod_actors.ACTOR_TRAITS.values():
         for opposite in trait.opposites:
             assert opposite in aigod_actors.ACTOR_TRAITS, f"{trait.id} -> {opposite}"
+
+
+def test_catalog_changes_are_local_to_a_world():
+    first, second = make_world(), make_world()
+    args = {"kind": "actor"}
+    aigod_actors.aigod_traits_list(first, args)
+    aigod_actors.aigod_items_list(first, {})
+    first.ext["actors_trait_catalog"].pop("strong")
+    first.ext["actors_item_catalog"][0]["show_in_meta_editor"] = False
+    hidden = first.ext["actors_item_catalog"][0]["id"]
+    for world, expected in [(first, False), (second, True)]:
+        traits = aigod_actors.aigod_traits_list(world, args)["traits"]
+        items = aigod_actors.aigod_items_list(world, {})["items"]
+        assert ("strong" in [row["id"] for row in traits]) is expected
+        assert (hidden in [row["id"] for row in items]) is expected
+        assert {"actors_trait_catalog", "actors_item_catalog"}.isdisjoint(world.saved_ext_keys)
+
+
+async def test_get_rejects_dead_actor(bridge, fake_world):
+    actor = a_plain_actor(fake_world)
+    actor.alive = False
+    with pytest.raises(HubError) as caught:
+        await bridge.call("aigod_actor_get", {"actor_id": actor.id})
+    assert caught.value.code is HubErrorCode.BAD_ARGS
+    assert caught.value.message == f"actor {actor.id} not found"
 
 
 def test_item_slots_are_contract_slots() -> None:
