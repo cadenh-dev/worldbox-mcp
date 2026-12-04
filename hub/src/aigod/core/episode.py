@@ -145,23 +145,25 @@ class JsonlReader[ModelT: BaseModel]:
     def __iter__(self) -> Iterator[ModelT]:
         if not self._path.is_file():
             raise HubError(HubErrorCode.NOT_FOUND, f"jsonl file not found: {self._path}")
-        texts = [
-            line.strip()
-            for line in self._path.read_text(encoding="utf-8").splitlines()
-            if line.strip() != ""
-        ]
-        for index, text in enumerate(texts):
-            try:
-                yield self._model.model_validate_json(text)
-            except (json.JSONDecodeError, ValidationError) as exc:
-                if index == len(texts) - 1:
+        with self._path.open("rb") as handle:
+            # Binary iteration splits on LF. Stripping also handles CRLF and blank lines.
+            # Lines are decoded one at a time, so a torn multi-byte character at the
+            # end of the log is a torn record like any other.
+            lines = filter(None, (line.strip() for line in handle))
+            for raw in lines:
+                try:
+                    record = self._model.model_validate_json(raw.decode("utf-8"))
+                except (UnicodeDecodeError, json.JSONDecodeError, ValidationError) as exc:
+                    # An invalid record is recoverable only at the end of the log.
+                    if next(lines, None) is not None:
+                        raise
                     logger.warning(
                         "skipping invalid trailing jsonl line in %s: %s",
                         self._path,
                         exc,
                     )
                     return
-                raise
+                yield record
 
 
 def _as_utc(moment: datetime) -> datetime:
