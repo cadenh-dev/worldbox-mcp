@@ -368,6 +368,7 @@ Every acting tool accepts an optional `intent` string (§4.1). The `human` role 
 [tts]      engine = "kokoro"   device = "auto"   live_playback = false     # device: auto | cpu | cuda
 [images]   backend = "local_file"   model = ""      # model: openai_images only; empty = the backend default
 [timectl]  turns = false   turn_timeout_s = 60   auto_apply_every_s = 30   # h07; D-11
+[runner]   episode_budget_usd = 0.0   models_file = "models.toml"   # h14; optional section (default: absent). The runner refuses to start any god loop unless episode_budget_usd > 0 and every enabled runner god has budget_usd > 0 and no CHOOSE_MODEL placeholder; models_file is relative to the config folder
 ```
 The hub runs on Windows and Linux (DECISIONS D-17). `"auto"` paths resolve per OS; an explicit path always wins, and `~` and `${ENV}` expand:
 - `game.dir = "auto"`: the first folder that contains `worldbox_Data` among the Steam libraries listed in `libraryfolders.vdf` (Steam root on Windows from `HKCU\Software\Valve\Steam\SteamPath`, default `C:/Program Files (x86)/Steam`; on Linux `~/.local/share/Steam`, then `~/.steam/steam`), each plus `steamapps/common/worldbox`. Not found: the hub still starts; commands that need the game folder fail with a clear message.
