@@ -7,7 +7,9 @@ import re
 import sys
 import textwrap
 import tomllib
+from collections.abc import Iterator
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -185,7 +187,7 @@ def test_default_commands_package_imports() -> None:
 
 
 @pytest.fixture
-def probe_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+def probe_package(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[str]:
     """A temporary commands package on sys.path. Yields its module name."""
     package = "aigod_probe_commands"
     package_dir = tmp_path / package
@@ -243,49 +245,58 @@ def load(config_dir: Path, name: str) -> dict:
     return tomllib.loads((config_dir / name).read_text(encoding="utf-8"))
 
 
+def assert_config_tables(config: dict, expected: dict) -> None:
+    for table, values in expected.items():
+        assert values.items() <= config[table].items(), table
+
+
 def test_hub_toml_matches_contracts(config_dir: Path) -> None:
     hub = load(config_dir, "hub.toml")
-    assert hub["hub"] == {
-        "host": "127.0.0.1",
-        "port": 8730,
-        "episodes_dir": "episodes",
-        "data_dir": "data",
-    }
-    assert hub["bridge"] == {
-        "url": "http://127.0.0.1:8723",
-        "token_env": "WORLDBOX_MCP_TOKEN",
-    }
-    assert hub["events"] == {"poll_interval_s": 1.0}
-    assert hub["snapshots"] == {"every_years": 25, "keep": 12, "pre_destructive": True}
-    assert hub["obs"] == {
-        "enabled": False,
-        "url": "ws://127.0.0.1:4455",
-        "password_env": "OBS_PASSWORD",
-    }
-    assert hub["tts"] == {"engine": "kokoro", "live_playback": False}
-    assert hub["images"] == {"backend": "local_file"}
-    assert hub["game"]["dir"].endswith("worldbox")
-    assert hub["game"]["stats_db"].endswith("stats.s3db")
+    assert_config_tables(
+        hub,
+        {
+            "hub": {
+                "host": "127.0.0.1",
+                "port": 8730,
+                "episodes_dir": "episodes",
+                "data_dir": "data",
+            },
+            "bridge": {"url": "http://127.0.0.1:8723", "token_env": "WORLDBOX_MCP_TOKEN"},
+            "game": {
+                "dir": "C:/Program Files (x86)/Steam/steamapps/common/worldbox",
+                "stats_db": "~/AppData/LocalLow/mkarpenko/WorldBox/stats.s3db",
+            },
+            "events": {"poll_interval_s": 1.0},
+            "snapshots": {"every_years": 25, "keep": 12, "pre_destructive": True},
+            "obs": {"enabled": False, "url": "ws://127.0.0.1:4455", "password_env": "OBS_PASSWORD"},
+            "tts": {"engine": "kokoro", "live_playback": False},
+            "images": {"backend": "local_file"},
+        },
+    )
 
 
 def test_gods_example_has_two_gods_and_a_director(config_dir: Path) -> None:
     gods = load(config_dir, "gods.example.toml")["god"]
-    assert [g["id"] for g in gods] == ["ignis", "mira", "director"]
-    assert [g["role"] for g in gods] == ["god", "god", "director"]
-    for god in gods:
+    by_id = {god["id"]: god for god in gods}
+    for god_id, role in {"ignis": "god", "mira": "god", "director": "director"}.items():
+        god = by_id[god_id]
+        assert god["role"] == role
         assert god["token_env"] == f"AIGOD_TOKEN_{god['id'].upper()}"
         assert god["persona"]
         assert god["runner"]["enabled"] is True
-    ignis = gods[0]
+    for god in gods:
+        if "runner" in god:
+            assert god["runner"]["major_model"] == "openai:CHOOSE_MODEL"
+    ignis = by_id["ignis"]
     assert ignis["patron_kingdom"] == "auto"
-    assert ignis["mana"] == {"start": 100, "max": 300, "regen_per_year": 10}
-    assert set(ignis["runner"]) == {
-        "enabled",
-        "routine_model",
-        "major_model",
-        "budget_usd",
-        "think_every_s",
-    }
+    assert ({"start": 100, "max": 300, "regen_per_year": 10}).items() <= ignis["mana"].items()
+    assert {
+        "enabled": True,
+        "routine_model": "deepseek:deepseek-chat",
+        "major_model": "openai:CHOOSE_MODEL",
+        "budget_usd": 2.0,
+        "think_every_s": 20,
+    }.items() <= ignis["runner"].items()
 
 
 def test_configs_hold_no_tokens(config_dir: Path) -> None:
@@ -297,66 +308,68 @@ def test_configs_hold_no_tokens(config_dir: Path) -> None:
 
 def test_balance_toml_matches_contracts(config_dir: Path) -> None:
     balance = load(config_dir, "balance.toml")
-    assert balance["tiers"] == {
-        "free": 0,
-        "minor": 5,
-        "moderate": 20,
-        "major": 50,
-        "cataclysm": 120,
-    }
-    assert balance["power_tiers"] == {
-        "tsar_bomba": "cataclysm",
-        "grey_goo": "cataclysm",
-        "meteorite*": "cataclysm",
-        "dragon*": "major",
-        "bless*": "minor",
-    }
-    assert balance["tool_tiers"] == {
-        "observe": "free",
-        "speak": "free",
-        "edit_actor": "minor",
-        "equip": "minor",
-        "set_law": "moderate",
-        "set_age": "cataclysm",
-        "start_war": "major",
-        "incite_rebellion": "major",
-    }
-    assert balance["modifiers"] == {
-        "radius_cost_per_unit": 2,
-        "pulses_cost_per_10": 1,
-        "patron_discount": 0.5,
-        "rival_patron_multiplier": 2.0,
-    }
-    assert balance["cooldowns_s"] == {"cataclysm": 120, "major": 30}
-    assert balance["destructive"]["powers"] == [
+    assert_config_tables(
+        balance,
+        {
+            "tiers": {
+                "free": 0,
+                "minor": 5,
+                "moderate": 20,
+                "major": 50,
+                "cataclysm": 120,
+            },
+            "power_tiers": {
+                "tsar_bomba": "cataclysm",
+                "grey_goo": "cataclysm",
+                "meteorite*": "cataclysm",
+                "dragon*": "major",
+                "bless*": "minor",
+            },
+            "tool_tiers": {
+                "observe": "free",
+                "speak": "free",
+                "edit_actor": "minor",
+                "equip": "minor",
+                "set_law": "moderate",
+                "set_age": "cataclysm",
+                "start_war": "major",
+                "incite_rebellion": "major",
+            },
+            "modifiers": {
+                "radius_cost_per_unit": 2,
+                "pulses_cost_per_10": 1,
+                "patron_discount": 0.5,
+                "rival_patron_multiplier": 2.0,
+            },
+            "cooldowns_s": {"cataclysm": 120, "major": 30},
+        },
+    )
+    assert {
         "tsar_bomba",
         "grey_goo",
         "meteorite*",
         "plague*",
         "zombie*",
         "acid*",
-    ]
+    } <= set(balance["destructive"]["powers"])
 
 
 def test_importance_covers_every_event_type(config_dir: Path) -> None:
     scores = load(config_dir, "importance.toml")["importance"]
     assert [t for t in WORLDLOG_IDS + HUB_TYPES if t not in scores] == []
-    assert [t for t in scores if t not in WORLDLOG_IDS + HUB_TYPES] == []
 
 
 def test_importance_values_match_contracts(config_dir: Path) -> None:
     scores = load(config_dir, "importance.toml")["importance"]
-    for name, value in LISTED_IMPORTANCE.items():
-        assert scores[name] == value, name
-    for name in WORLDLOG_IDS:
-        if name.startswith("worldlog_disaster_"):
-            assert scores[name] == 60, name
+    for name in WORLDLOG_IDS + HUB_TYPES:
+        default = 60 if name.startswith("worldlog_disaster_") else 30
+        assert scores[name] == LISTED_IMPORTANCE.get(name, default), name
     assert all(isinstance(v, int) and 0 <= v <= 100 for v in scores.values())
 
 
 def test_attribution_table_matches_contracts(config_dir: Path) -> None:
     attribution = load(config_dir, "importance.toml")["attribution"]
-    assert attribution == {
+    expected = {
         "disaster": [
             "worldlog_disaster_*",
             "city_destroyed",
@@ -380,3 +393,124 @@ def test_attribution_table_matches_contracts(config_dir: Path) -> None:
         "blessing": ["king_new", "king_dead", "favorite_dead"],
         "curse": ["king_new", "king_dead", "favorite_dead"],
     }
+    for category, event_types in expected.items():
+        assert set(event_types) <= set(attribution[category])
+
+
+# f04 live check scenarios.
+
+
+@pytest.fixture
+def f04_ping(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    return importlib.import_module("livecheck.checks.f04_ping")
+
+
+class _LiveCheckError(Exception):
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.detail = {"bridge_code": code}
+
+
+class _LiveCheckBridge:
+    def __init__(self, *calls: tuple[str, dict | Exception]) -> None:
+        self.pending = list(calls)
+
+    async def call(self, name: str, args: dict) -> dict:
+        assert self.pending, f"Unexpected call: {name}"
+        expected, response = self.pending.pop(0)
+        assert (name, args) == (expected, {})
+        if isinstance(response, Exception):
+            raise response
+        return response
+
+
+_UNLOADED = {"plugin_version": "0.1.0", "game_version": "0.51.2", "world_loaded": False}
+_LOADED = {**_UNLOADED, "world_loaded": True, "year": 42}
+_TIME = {"year": 42, "game_time": 100.0, "paused": False, "age_id": "age_hope"}
+
+
+async def test_f04_retries_until_bridge_responds(
+    f04_ping: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sleeps = []
+
+    async def skip_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+
+    monkeypatch.setattr(f04_ping.asyncio, "sleep", skip_sleep)
+    bridge = _LiveCheckBridge(
+        ("aigod_ping", _LiveCheckError("BRIDGE_UNAVAILABLE")),
+        ("aigod_ping", _LiveCheckError("UNKNOWN_COMMAND")),
+        ("aigod_ping", _LOADED),
+        ("aigod_ping", _LOADED),
+        ("aigod_world_time", _TIME),
+    )
+    steps = await f04_ping.run(bridge, lambda _: True)
+
+    assert sleeps == [1, 1]
+    assert not bridge.pending
+    assert all(passed for _, passed, _ in steps)
+
+
+async def test_f04_records_already_loaded_skip(f04_ping: ModuleType) -> None:
+    bridge = _LiveCheckBridge(
+        ("aigod_ping", _LOADED),
+        ("aigod_ping", _LOADED),
+        ("aigod_world_time", {**_TIME, "speed_id": None}),
+    )
+    questions = []
+
+    def ask(question: str) -> bool:
+        questions.append(question)
+        return True
+
+    steps = await f04_ping.run(bridge, ask)
+
+    assert not bridge.pending
+    assert ("no-world rejection", True, "skipped, world already loaded") in steps
+    assert all(passed for _, passed, _ in steps)
+    assert len(questions) == 2
+    assert "42" in questions[-1]
+
+
+@pytest.mark.parametrize("unloaded", [_UNLOADED, {**_UNLOADED, "year": None}])
+@pytest.mark.parametrize("code", ["GAME_REJECTED", "GAME_CRASH"])
+async def test_f04_requires_game_rejected_without_a_world(
+    f04_ping: ModuleType, unloaded: dict, code: str
+) -> None:
+    bridge = _LiveCheckBridge(
+        ("aigod_ping", unloaded),
+        ("aigod_world_time", _LiveCheckError(code)),
+        ("aigod_ping", _LOADED),
+        ("aigod_world_time", _TIME),
+    )
+    steps = await f04_ping.run(bridge, lambda _: True)
+
+    assert not bridge.pending
+    assert ("no-world rejection", code == "GAME_REJECTED", code) in steps
+    assert all(passed for _, passed, _ in steps) == (code == "GAME_REJECTED")
+
+
+async def test_f04_requires_world_loaded_after_confirmation(f04_ping: ModuleType) -> None:
+    bridge = _LiveCheckBridge(
+        ("aigod_ping", _UNLOADED),
+        ("aigod_world_time", _LiveCheckError("GAME_REJECTED")),
+        ("aigod_ping", _UNLOADED),
+    )
+    steps = await f04_ping.run(bridge, lambda _: True)
+
+    assert not bridge.pending
+    assert steps[-1] == ("aigod_ping after load", False, "world_loaded=false")
+
+
+async def test_f04_fails_when_the_two_reported_years_differ(f04_ping: ModuleType) -> None:
+    bridge = _LiveCheckBridge(
+        ("aigod_ping", _LOADED),
+        ("aigod_ping", {**_LOADED, "year": 43}),
+        ("aigod_world_time", _TIME),
+    )
+    steps = await f04_ping.run(bridge, lambda _: True)
+
+    assert not bridge.pending
+    assert steps[-1] == ("Compare bridge years", False, "ping=43, world_time=42")

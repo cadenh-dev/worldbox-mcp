@@ -17,8 +17,10 @@ public sealed class SchemaBuilderTests
             .Str("label", 40, required: false, minLength: 1)
             .Str("note", 80, required: false)
             .Enum("mode", new[] { "fast", "slow" })
-            .IntList("ids", 1, 10, 2, required: false)
-            .StrList("names", 12, 3, required: false)
+            .IntList("ids", 1, 10, maxItems: 2, required: false, minItems: 1)
+            .LongList("long_ids", 0, long.MaxValue, maxItems: 20, minItems: 2)
+            .StrList("names", 12, maxItems: 3, required: false, minItems: 0)
+            .StrList("aliases", 12, 3, required: false)
             .Build();
 
         var expected = JObject.Parse(@"{
@@ -31,12 +33,16 @@ public sealed class SchemaBuilderTests
                 ""label"": {""type"": ""string"", ""minLength"": 1, ""maxLength"": 40},
                 ""note"": {""type"": ""string"", ""maxLength"": 80},
                 ""mode"": {""type"": ""string"", ""enum"": [""fast"", ""slow""]},
-                ""ids"": {""type"": ""array"", ""maxItems"": 2,
+                ""ids"": {""type"": ""array"", ""minItems"": 1, ""maxItems"": 2,
                     ""items"": {""type"": ""integer"", ""minimum"": 1, ""maximum"": 10}},
-                ""names"": {""type"": ""array"", ""maxItems"": 3,
+                ""long_ids"": {""type"": ""array"", ""minItems"": 2, ""maxItems"": 20,
+                    ""items"": {""type"": ""integer"", ""minimum"": 0, ""maximum"": 9223372036854775807}},
+                ""names"": {""type"": ""array"", ""minItems"": 0, ""maxItems"": 3,
+                    ""items"": {""type"": ""string"", ""maxLength"": 12}},
+                ""aliases"": {""type"": ""array"", ""maxItems"": 3,
                     ""items"": {""type"": ""string"", ""maxLength"": 12}}
             },
-            ""required"": [""count"", ""id"", ""factor"", ""mode""],
+            ""required"": [""count"", ""id"", ""factor"", ""mode"", ""long_ids""],
             ""additionalProperties"": false
         }");
 
