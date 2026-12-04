@@ -16,6 +16,7 @@ from aigod.contracts.overlay import OverlayMessage
 from aigod.contracts.ports import (
     BridgePort,
     Clock,
+    DecisionLog,
     EventBus,
     ImageBackend,
     LlmClient,
@@ -24,8 +25,11 @@ from aigod.contracts.ports import (
     ManaLedger,
     ObsPort,
     OverlaySink,
+    PromptPack,
+    PromptPacks,
     ServiceContainer,
     TtsEngine,
+    TurnGate,
 )
 
 
@@ -60,7 +64,15 @@ class _Bus:
 
 
 class _Mana:
-    def price(self, god: str, tool: str, args: dict[str, Any]) -> int:
+    def price(
+        self,
+        god: str,
+        tool: str,
+        args: dict[str, Any],
+        *,
+        price_key: str | None = None,
+        units: int = 1,
+    ) -> int:
         return 0
 
     async def reserve(self, god: str, amount: int, tool: str, ref_seq: int | None = None) -> str:
@@ -164,7 +176,12 @@ def _return_name(func: object) -> str:
 
 def test_mana_and_image_signatures() -> None:
     """`isinstance` on a Protocol does not check parameter lists."""
-    assert _names(ManaLedger.price) == ["self", "god", "tool", "args"]
+    assert _names(ManaLedger.price) == ["self", "god", "tool", "args", "price_key", "units"]
+    price = inspect.signature(ManaLedger.price).parameters
+    assert price["price_key"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert price["price_key"].default is None
+    assert price["units"].kind is inspect.Parameter.KEYWORD_ONLY
+    assert price["units"].default == 1
     assert _return_name(ManaLedger.price) == "int"
     reserve = inspect.signature(ManaLedger.reserve)
     assert _names(ManaLedger.reserve) == ["self", "god", "amount", "tool", "ref_seq"]
@@ -242,3 +259,46 @@ def test_llm_response_rejects_non_finite_numbers() -> None:
             LlmResponse(content="x", model="m", tokens_in=bad, tokens_out=0)
         with pytest.raises(ValidationError):
             LlmResponse(content="x", model="m", tokens_in=0, tokens_out=bad)
+
+
+class _Gate:
+    async def check(self, identity: Any, spec: Any) -> None:
+        return None
+
+    def settled(self, identity: Any, spec: Any, ok: bool) -> None:
+        return None
+
+
+class _Log:
+    def next_seq(self) -> int:
+        return 1
+
+    async def record(self, action: Any) -> None:
+        return None
+
+
+class _Packs:
+    def list_for(self, identity: Any) -> list[PromptPack]:
+        return [{"id": "gardener", "title": "Gardener", "description": "Grows things."}]
+
+    def render(self, pack_id: str, identity: Any, balance: int | None) -> str:
+        return pack_id
+
+
+def test_pipeline_ports_match_contracts() -> None:
+    assert isinstance(_Gate(), TurnGate)
+    assert isinstance(_Log(), DecisionLog)
+    assert isinstance(_Packs(), PromptPacks)
+    assert _names(TurnGate.check) == ["self", "identity", "spec"]
+    assert inspect.iscoroutinefunction(TurnGate.check)
+    assert _names(TurnGate.settled) == ["self", "identity", "spec", "ok"]
+    assert not inspect.iscoroutinefunction(TurnGate.settled)
+    assert _names(DecisionLog.next_seq) == ["self"]
+    assert not inspect.iscoroutinefunction(DecisionLog.next_seq)
+    assert _names(DecisionLog.record) == ["self", "action"]
+    assert inspect.iscoroutinefunction(DecisionLog.record)
+    assert _names(PromptPacks.list_for) == ["self", "identity"]
+    assert _names(PromptPacks.render) == ["self", "pack_id", "identity", "balance"]
+    assert not inspect.iscoroutinefunction(PromptPacks.list_for)
+    assert not inspect.iscoroutinefunction(PromptPacks.render)
+    assert set(PromptPack.__annotations__) == {"id", "title", "description"}
