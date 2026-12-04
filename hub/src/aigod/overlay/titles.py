@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 
 from aigod.contracts.events import Event, HubEventType
 from aigod.contracts.overlay import OverlayMessage, TitleCardMessage, TitleStyle
@@ -18,6 +19,7 @@ CHAPTER_DURATION_S = 5.0
 _TITLE_EVENT_TYPES = frozenset(
     {HubEventType.age_changed.value, HubEventType.prophecy_declared.value}
 )
+_AGE_ID_RE = re.compile(r"^age_[a-z0-9_]+$", re.IGNORECASE)
 
 
 def is_title_event(event: object) -> bool:
@@ -49,9 +51,16 @@ async def forward_titles(
         async for event in stream:
             if not is_title_event(event):
                 continue
-            message = build_title_card(event, registry=registry)
-            if message is not None:
-                await hub.send(message)
+            try:
+                message = build_title_card(event, registry=registry)
+                if message is not None:
+                    await hub.send(message)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception(
+                    "failed to forward title card for event %s", getattr(event, "seq", "?")
+                )
     finally:
         aclose = getattr(stream, "aclose", None)
         if callable(aclose):
@@ -72,8 +81,12 @@ async def run_titles(container: ServiceContainer, hub: OverlaySink) -> None:
 
 
 def _age_changed_card(event: Event) -> TitleCardMessage:
-    raw = _first_str(event.params, ("age", "age_name", "age_id", "to", "name")) or event.text
-    title = _format_age_title(raw)
+    age_id = _first_str(event.params, ("age_id",))
+    if age_id is not None:
+        title = _format_age_title(age_id)
+    else:
+        fallback = event.text.strip()
+        title = _format_age_title(fallback) if _is_age_id(fallback) else fallback
     subtitle = f"Year {event.year}" if event.year > 0 else None
     return TitleCardMessage(
         type="title_card",
@@ -82,6 +95,10 @@ def _age_changed_card(event: Event) -> TitleCardMessage:
         duration_s=ERA_DURATION_S,
         style=TitleStyle.era,
     )
+
+
+def _is_age_id(value: str) -> bool:
+    return bool(_AGE_ID_RE.match(value.strip()))
 
 
 def _prophecy_card(event: Event, registry: object | None) -> TitleCardMessage:

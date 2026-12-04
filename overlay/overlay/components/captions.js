@@ -31,7 +31,12 @@ export function wrapCaptionLines(
       continue;
     }
     if (!current) {
-      lines.push(word.slice(0, maxChars));
+      const ellipsis = "...";
+      const truncated =
+        maxChars > ellipsis.length
+          ? `${word.slice(0, maxChars - ellipsis.length)}${ellipsis}`
+          : word.slice(0, maxChars);
+      lines.push(truncated);
       index += 1;
       continue;
     }
@@ -136,13 +141,15 @@ export function mount(layer, ws) {
     const prefix = `${speakerName}:`;
     const lines = wrapCaptionLines(`${prefix} ${message.text}`);
     renderLines(lines, prefix, speakerColor);
+    const durationS =
+      typeof message.duration_s === "number" && message.duration_s > 0
+        ? message.duration_s
+        : 3;
+    hideTimer = setTimeout(hide, (durationS + 1) * 1000);
   });
 
   ws.on("speak_end", (message) => {
-    if (!message) {
-      return;
-    }
-    if (activeCueId !== null && message.cue_id && message.cue_id !== activeCueId) {
+    if (!message || activeCueId === null || message.cue_id !== activeCueId) {
       return;
     }
     hide();

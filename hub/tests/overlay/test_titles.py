@@ -190,3 +190,146 @@ async def test_run_titles_returns_when_event_bus_missing() -> None:
     await run_titles(container, hub)
 
     assert hub.messages == []
+
+
+def test_age_changed_unknown_key_uses_non_age_id_fallback_text() -> None:
+    event = _event(
+        seq=10,
+        type="age_changed",
+        year=55,
+        text="A dark era dawns",
+        params={"unknown_age": "age_dark"},
+        caused_by=None,
+        attribution="none",
+    )
+
+    msg = build_title_card(event)
+    assert msg is not None
+    card = msg.root
+    assert isinstance(card, TitleCardMessage)
+    assert card.title == "A dark era dawns"
+    assert card.subtitle == "Year 55"
+
+
+def test_age_changed_unknown_key_formats_age_id_fallback_text() -> None:
+    event = _event(
+        seq=11,
+        type="age_changed",
+        year=80,
+        text="age_dark",
+        params={"era": "dark"},
+        caused_by=None,
+        attribution="none",
+    )
+
+    msg = build_title_card(event)
+    assert msg is not None
+    card = msg.root
+    assert isinstance(card, TitleCardMessage)
+    assert card.title == "The Age of Dark begins"
+    assert card.subtitle == "Year 80"
+
+
+def test_age_changed_year_zero_has_no_subtitle() -> None:
+    event = _event(
+        seq=12,
+        type="age_changed",
+        year=0,
+        text="Age of Sun",
+        params={"age_id": "age_sun"},
+        caused_by=None,
+        attribution="none",
+    )
+
+    msg = build_title_card(event)
+    assert msg is not None
+    card = msg.root
+    assert isinstance(card, TitleCardMessage)
+    assert card.title == "The Age of Sun begins"
+    assert card.subtitle is None
+
+
+def test_prophecy_missing_registry_uses_god_id() -> None:
+    event = _event(
+        seq=13,
+        type="prophecy_declared",
+        source="rules",
+        year=120,
+        text="Fire shall rain.",
+        params={"text": "Fire shall rain."},
+        caused_by="ignis",
+        attribution="direct",
+    )
+
+    msg = build_title_card(event, registry=None)
+    assert msg is not None
+    card = msg.root
+    assert isinstance(card, TitleCardMessage)
+    assert card.title == "ignis"
+    assert card.subtitle == "Fire shall rain."
+
+
+def test_prophecy_caused_by_nature_uses_a_god() -> None:
+    event = _event(
+        seq=14,
+        type="prophecy_declared",
+        source="rules",
+        year=121,
+        text="The earth will split.",
+        params={"text": "The earth will split."},
+        caused_by="nature",
+        attribution="none",
+    )
+
+    msg = build_title_card(event, registry=Registry({"ignis": "Ignis"}))
+    assert msg is not None
+    card = msg.root
+    assert isinstance(card, TitleCardMessage)
+    assert card.title == "A god"
+    assert card.subtitle == "The earth will split."
+
+
+async def test_forward_titles_continues_after_send_failure() -> None:
+    class FlakyRecorder:
+        def __init__(self) -> None:
+            self.calls = 0
+            self.messages: list[OverlayMessage] = []
+
+        async def send(self, message: OverlayMessage) -> None:
+            self.calls += 1
+            if self.calls == 1:
+                raise RuntimeError("socket closed")
+            self.messages.append(message)
+
+    bus = ListBus(
+        [
+            _event(
+                seq=1,
+                type="age_changed",
+                year=10,
+                text="Age of Hope",
+                params={"age_id": "age_hope"},
+                caused_by=None,
+                attribution="none",
+            ),
+            _event(
+                seq=2,
+                type="age_changed",
+                year=20,
+                text="Age of Dark",
+                params={"age_id": "age_dark"},
+                caused_by=None,
+                attribution="none",
+            ),
+        ]
+    )
+    hub = FlakyRecorder()
+
+    await forward_titles(bus, hub)
+
+    assert hub.calls == 2
+    assert len(hub.messages) == 1
+    card = hub.messages[0].root
+    assert isinstance(card, TitleCardMessage)
+    assert card.title == "The Age of Dark begins"
+    assert bus.closed is True
