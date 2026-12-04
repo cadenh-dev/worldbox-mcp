@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>UnlockEverything</AssemblyName>
+    <RootNamespace>AiGod.UnlockEverything</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <Version>1.0.0</Version>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <!-- WorldBox install root. Override with: dotnet build -p:WorldBoxDir=/path/to/worldbox -->
+    <WorldBoxDir Condition="'$(WorldBoxDir)' == ''">$(HOME)/.local/share/Steam/steamapps/common/worldbox</WorldBoxDir>
+    <ManagedDir>$(WorldBoxDir)/worldbox_Data/Managed</ManagedDir>
+    <BepInExCore>$(WorldBoxDir)/BepInEx/core</BepInExCore>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Assembly-CSharp" HintPath="$(ManagedDir)/Assembly-CSharp.dll" Private="false" />
+    <Reference Include="UnityEngine" HintPath="$(ManagedDir)/UnityEngine.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(ManagedDir)/UnityEngine.CoreModule.dll" Private="false" />
+    <Reference Include="BepInEx" HintPath="$(BepInExCore)/BepInEx.dll" Private="false" />
+    <Reference Include="0Harmony" HintPath="$(BepInExCore)/0Harmony.dll" Private="false" />
+  </ItemGroup>
+
+  <!-- Copy the built plugin into the game's BepInEx/plugins folder. -->
+  <Target Name="DeployToWorldBox" AfterTargets="Build" Condition="Exists('$(WorldBoxDir)/BepInEx/plugins')">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(WorldBoxDir)/BepInEx/plugins" />
+    <Message Importance="high" Text="Deployed $(TargetFileName) to $(WorldBoxDir)/BepInEx/plugins" />
+  </Target>
+
+</Project>
