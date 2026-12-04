@@ -94,7 +94,7 @@ Last update: 2026-12-04 15:08 (new orchestrator; Claude Zach limited until 15:30
 | r04-bets | 2 | needs-refine | Mistral Vibe GLM 5.3 (high) | r01 | – | – |  |
 | r05-scenarios | 3 | needs-refine | Cursor Grok 4.7 (high) | r01, h11 | – | – |  |
 | r06-champions | 3 | needs-refine | Cursor Grok 4.7 (high) | g02, g04, g12, h05 | – | – |  |
-| c05-memory | 3 | running | Antigravity Hydrogen (high) | h03-mcp-server | wp/c05-memory | – | Expanded by Opus 15:07 (HANDOFF 6): full section in E4; JournalEntry in CONTRACTS 5.6 (model in aigod.memory.journal). 15:08 launched on antigravity Hydrogen (high) from 1db847b |
+| c05-memory | 3 | review | Antigravity Hydrogen (high) | h03-mcp-server | wp/c05-memory (d8b8355) | – | Expanded by Opus (HANDOFF 6); JournalEntry in CONTRACTS 5.6. Built on antigravity Hydrogen (18 journal tests; make check 1894 py, 517 C#). Kiro Gate 1 running |
 | c06-world-bible | 2 | needs-refine | Mistral Vibe Mistral Large 4 (high) | h03 | – | – |  |
 | l01-books-authoring | 2 | needs-refine | Antigravity Hydrogen (medium) | g09, c06 | – | – |  |
 | l02-naming | 2 | needs-refine | Mistral Vibe GLM 5.3 (high, low-context) | g08, g14 | – | – |  |
