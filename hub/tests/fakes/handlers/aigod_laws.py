@@ -11,7 +11,8 @@ ambiguous. The wheel is saved with the world, so `_state` adds its key to
 
 `world.ext["laws_premium"]` stands in for `Config.hasPremium`: a player setting, so it is
 bridge-side state and stays out of `saved_ext_keys`. `world_law_cursed_world` is
-premium-only and can never be turned off.
+premium-only and can never be turned off, so `aigod_law_set` reports both refusals the
+game makes instead of the window's silent no-op.
 
 Results validate against `aigod.contracts.bridge.LawEntry`, `LawSetResult`, `AgeStatus`
 and `AgeChangeResult`; the tests parse them with those models.
@@ -20,9 +21,9 @@ Behaviour mirrors the commands:
 
 - `aigod_law_set` needs `enabled` and `aigod_age_set` needs `when`; both schemas mark the
   argument required, so a missing value is `BAD_ARGS`;
-- a law without `can_turn_off` only turns on, so the result reports `enabled: true` even
-  when the caller asked for `false`; the cursed world law refuses the off request with
-  `GAME_REJECTED`, because the world it marks can never come back;
+- `world_law_cursed_world` is premium-only (`GAME_REJECTED` without premium), turns on
+  when asked, and refuses an off request with `GAME_REJECTED`: the game's
+  `can_turn_off = false` means the world it marks can never come back;
 - `aigod_age_set when=next` writes the slot after the current one and leaves the current
   age running; `when=now` writes that slot and then starts it, like the age window's
   next-age button, which also restarts the age progress at half;
