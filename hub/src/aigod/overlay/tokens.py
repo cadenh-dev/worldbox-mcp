@@ -1,7 +1,7 @@
 """Dashboard and overlay websocket tokens.
 
-`AIGOD_DASHBOARD_TOKEN` is the dashboard token from CONTRACTS.md.
-`AIGOD_OVERLAY_TOKEN` is the overlay token named by the overlay server.
+`AIGOD_DASHBOARD_TOKEN` is valid for every page (overlay, tree, dashboard).
+`AIGOD_OVERLAY_TOKEN` is valid only for overlay and tree pages.
 Neither value is logged.
 """
 
@@ -11,23 +11,45 @@ import hmac
 import os
 from collections.abc import Mapping
 
+from aigod.contracts.overlay import OverlayPage
+
 DASHBOARD_TOKEN_ENV = "AIGOD_DASHBOARD_TOKEN"
 OVERLAY_TOKEN_ENV = "AIGOD_OVERLAY_TOKEN"
 
-_TOKEN_ENVS = (DASHBOARD_TOKEN_ENV, OVERLAY_TOKEN_ENV)
+_PAGE_TOKEN_ENVS: dict[OverlayPage, tuple[str, ...]] = {
+    OverlayPage.overlay: (DASHBOARD_TOKEN_ENV, OVERLAY_TOKEN_ENV),
+    OverlayPage.tree: (DASHBOARD_TOKEN_ENV, OVERLAY_TOKEN_ENV),
+    OverlayPage.dashboard: (DASHBOARD_TOKEN_ENV,),
+}
 
 
-def accepted_token(token: str, environ: Mapping[str, str] | None = None) -> bool:
-    """True when `token` matches the dashboard token or the overlay token.
+def has_any_token(environ: Mapping[str, str] | None = None) -> bool:
+    """True when at least one overlay or dashboard token env var is configured."""
+    env = os.environ if environ is None else environ
+    return (
+        _secret(env.get(DASHBOARD_TOKEN_ENV)) is not None
+        or _secret(env.get(OVERLAY_TOKEN_ENV)) is not None
+    )
 
-    Both configured tokens are compared, including after a match, so timing
-    does not show which variable matched. A missing or blank variable is not
-    a token.
+
+def accepted_token(
+    token: str,
+    page: OverlayPage = OverlayPage.overlay,
+    environ: Mapping[str, str] | None = None,
+) -> bool:
+    """True when `token` matches an env token permitted for `page`.
+
+    Every allowed env token for `page` is compared, including after a match, so
+    timing does not show which variable matched. Missing or blank values never
+    match.
     """
+    if not isinstance(token, str) or token.strip() == "":
+        return False
     env = os.environ if environ is None else environ
     presented = token.encode("utf-8")
+    allowed_envs = _PAGE_TOKEN_ENVS.get(page, (DASHBOARD_TOKEN_ENV,))
     matched = False
-    for name in _TOKEN_ENVS:
+    for name in allowed_envs:
         secret = _secret(env.get(name))
         if secret is None:
             hmac.compare_digest(presented, presented)
@@ -41,6 +63,9 @@ def accepted_token(token: str, environ: Mapping[str, str] | None = None) -> bool
 
 
 def _secret(value: str | None) -> bytes | None:
-    if value is None or value.strip() == "":
+    if value is None:
         return None
-    return value.encode("utf-8")
+    stripped = value.strip()
+    if stripped == "":
+        return None
+    return stripped.encode("utf-8")

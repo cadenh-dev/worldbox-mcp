@@ -16,10 +16,12 @@ from starlette.websockets import WebSocket
 
 from aigod.contracts.overlay import HelloMessage, OverlayMessage
 from aigod.overlay.media import safe_media_path
+from aigod.overlay.portraits import make_portrait_routes
 from aigod.overlay.sink import OverlayHub
 from aigod.overlay.tokens import accepted_token
 
 UNAUTHORIZED_CLOSE = 4401
+HELLO_TIMEOUT_S = 10.0
 _COMPONENT_JS = re.compile(r"^[A-Za-z0-9_-]+\.js$")
 
 
@@ -28,7 +30,9 @@ def make_routes(
     *,
     static_root: Path,
     episodes_dir: str | Path,
+    data_dir: str | Path | None = None,
     environ: Mapping[str, str] | None = None,
+    hello_timeout_s: float = HELLO_TIMEOUT_S,
 ) -> list[BaseRoute]:
     """Routes the overlay service appends to `http_routes`.
 
@@ -39,7 +43,7 @@ def make_routes(
     components = pages / "overlay" / "components"
 
     async def websocket_endpoint(websocket: WebSocket) -> None:
-        await _serve_socket(websocket, hub, environ)
+        await _serve_socket(websocket, hub, environ, hello_timeout_s=hello_timeout_s)
 
     async def components_endpoint(_request: Request) -> JSONResponse:
         names = await asyncio.to_thread(component_scripts, components)
@@ -53,16 +57,23 @@ def make_routes(
             return Response(status_code=404)
         return FileResponse(found)
 
-    return [
+    routes: list[BaseRoute] = [
         WebSocketRoute("/ws", websocket_endpoint),
         Route("/overlay/components", components_endpoint, methods=["GET"]),
         Route("/overlay/components/", components_endpoint, methods=["GET"]),
         Route("/media/{episode_id}/{file_path:path}", media_endpoint, methods=["GET"]),
-        Mount("/overlay", app=StaticFiles(directory=pages / "overlay", html=True)),
-        Mount("/dashboard", app=StaticFiles(directory=pages / "dashboard", html=True)),
-        Mount("/tree", app=StaticFiles(directory=pages / "tree", html=True)),
-        Mount("/shared", app=StaticFiles(directory=pages / "shared", html=False)),
     ]
+    if data_dir is not None:
+        routes.extend(make_portrait_routes(data_dir))
+    routes.extend(
+        [
+            Mount("/overlay", app=StaticFiles(directory=pages / "overlay", html=True)),
+            Mount("/dashboard", app=StaticFiles(directory=pages / "dashboard", html=True)),
+            Mount("/tree", app=StaticFiles(directory=pages / "tree", html=True)),
+            Mount("/shared", app=StaticFiles(directory=pages / "shared", html=False)),
+        ]
+    )
+    return routes
 
 
 def component_scripts(components_dir: Path) -> list[str]:
@@ -81,10 +92,15 @@ async def _serve_socket(
     websocket: WebSocket,
     hub: OverlayHub,
     environ: Mapping[str, str] | None,
+    *,
+    hello_timeout_s: float = HELLO_TIMEOUT_S,
 ) -> None:
     await websocket.accept()
-    hello = await _read_hello(websocket)
-    if hello is None or not accepted_token(hello.token, environ):
+    try:
+        hello = await asyncio.wait_for(_read_hello(websocket), timeout=hello_timeout_s)
+    except TimeoutError:
+        hello = None
+    if hello is None or not accepted_token(hello.token, page=hello.page, environ=environ):
         await _close_unauthorized(websocket)
         return
     await hub.attach(websocket, hello.page)
