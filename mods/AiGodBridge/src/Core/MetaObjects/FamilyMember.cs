@@ -50,7 +50,8 @@ public readonly struct FamilyEdge : IEquatable<FamilyEdge>
 
     public override bool Equals(object? obj) => obj is FamilyEdge other && Equals(other);
 
-    public override int GetHashCode() => (ParentId, ChildId).GetHashCode();
+    // net472 has neither System.ValueTuple nor System.HashCode.
+    public override int GetHashCode() => unchecked((ParentId.GetHashCode() * 397) ^ ChildId.GetHashCode());
 }
 
 public sealed class FamilyWalk

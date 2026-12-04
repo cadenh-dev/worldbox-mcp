@@ -24,7 +24,7 @@ public static class TreeWalker
         var nodes = new Dictionary<long, FamilyMember>();
         var order = new List<long>();
         var edges = new List<FamilyEdge>();
-        var edgeKeys = new HashSet<(long Parent, long Child)>();
+        var edgeKeys = new HashSet<FamilyEdge>();
 
         void AddNode(FamilyMember member)
         {
@@ -36,8 +36,9 @@ public static class TreeWalker
 
         void AddEdge(long parentId, long childId)
         {
-            if (edgeKeys.Add((parentId, childId)))
-                edges.Add(new FamilyEdge(parentId, childId));
+            var edge = new FamilyEdge(parentId, childId);
+            if (edgeKeys.Add(edge))
+                edges.Add(edge);
         }
 
         AddNode(root);
@@ -51,7 +52,7 @@ public static class TreeWalker
             {
                 foreach (var parentId in new[] { person.ParentId1, person.ParentId2 })
                 {
-                    if (parentId is not long id)
+                    if (parentId is not long id || id == person.ActorId)
                         continue;
                     if (nodes.ContainsKey(id))
                     {
@@ -131,9 +132,11 @@ public static class TreeWalker
     private static List<long> ParentLinks(FamilyMember child, HashSet<long> parentIds)
     {
         var links = new List<long>(2);
-        if (child.ParentId1 is long first && parentIds.Contains(first))
+        // A person listed as their own parent is not a family link.
+        if (child.ParentId1 is long first && first != child.ActorId && parentIds.Contains(first))
             links.Add(first);
-        if (child.ParentId2 is long second && parentIds.Contains(second) && second != child.ParentId1)
+        if (child.ParentId2 is long second && second != child.ActorId && parentIds.Contains(second)
+            && second != child.ParentId1)
             links.Add(second);
         return links;
     }

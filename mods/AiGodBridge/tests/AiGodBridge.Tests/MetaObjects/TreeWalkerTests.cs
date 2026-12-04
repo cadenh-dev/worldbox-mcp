@@ -115,6 +115,93 @@ public sealed class TreeWalkerTests
         Assert.Equal(new[] { new FamilyEdge(1, 3), new FamilyEdge(2, 3) }, walk.Edges);
     }
 
+    [Fact]
+    public void EdgesWithEqualIdsAreEqualAndHashTheSame()
+    {
+        var first = new FamilyEdge(5, 9);
+        var same = new FamilyEdge(5, 9);
+
+        Assert.True(first.Equals(same));
+        Assert.True(first.Equals((object)same));
+        Assert.Equal(first.GetHashCode(), same.GetHashCode());
+        Assert.NotEqual(first, new FamilyEdge(9, 5));
+        Assert.NotEqual(first, new FamilyEdge(5, 8));
+        Assert.Equal(new FamilyEdge(long.MaxValue, long.MinValue).GetHashCode(),
+            new FamilyEdge(long.MaxValue, long.MinValue).GetHashCode());
+    }
+
+    [Fact]
+    public void EdgeSetKeepsOneCopyOfADuplicateEdge()
+    {
+        var set = new HashSet<FamilyEdge> { new FamilyEdge(1, 2) };
+
+        Assert.False(set.Add(new FamilyEdge(1, 2)));
+        Assert.True(set.Add(new FamilyEdge(2, 1)));
+        Assert.Equal(2, set.Count);
+    }
+
+    [Fact]
+    public void SameParentTwiceRecordsOneEdge()
+    {
+        var up = TreeWalker.Walk(new MemoryFamily(Person(1, parent1: 2, parent2: 2), Person(2)), 1, 1, 0);
+        Assert.Equal(new[] { 1L, 2L }, Ids(up));
+        Assert.Equal(new[] { new FamilyEdge(2, 1) }, up.Edges);
+
+        var down = TreeWalker.Walk(new MemoryFamily(Person(1), Person(3, parent1: 1, parent2: 1)), 1, 0, 1);
+        Assert.Equal(new[] { 1L, 3L }, Ids(down));
+        Assert.Equal(new[] { new FamilyEdge(1, 3) }, down.Edges);
+    }
+
+    [Fact]
+    public void SelfParentIsNotALink()
+    {
+        var source = new MemoryFamily(Person(1, parent1: 1, parent2: 1));
+
+        var walk = TreeWalker.Walk(source, 1, 3, 3);
+
+        Assert.True(walk.Found);
+        Assert.Equal(new[] { 1L }, Ids(walk));
+        Assert.Empty(walk.Edges);
+    }
+
+    [Fact]
+    public void WalksDownAcrossSeveralGenerations()
+    {
+        var source = new MemoryFamily(
+            Person(1),
+            Person(2, parent1: 1),
+            Person(3, parent1: 1),
+            Person(4, parent1: 2),
+            Person(5, parent1: 3),
+            Person(6, parent1: 4));
+
+        var twoDown = TreeWalker.Walk(source, 1, 0, 2);
+        var threeDown = TreeWalker.Walk(source, 1, 0, 3);
+
+        Assert.Equal(new[] { 1L, 2L, 3L, 4L, 5L }, Ids(twoDown));
+        Assert.Equal(
+            new[] { new FamilyEdge(1, 2), new FamilyEdge(1, 3), new FamilyEdge(2, 4), new FamilyEdge(3, 5) },
+            twoDown.Edges);
+        Assert.Equal(new[] { 1L, 2L, 3L, 4L, 5L, 6L }, Ids(threeDown));
+        Assert.Contains(new FamilyEdge(4, 6), threeDown.Edges);
+    }
+
+    [Fact]
+    public void StopsAtTheNodeCapGoingUp()
+    {
+        // A full binary tree of ancestors: person n has parents 2n and 2n+1.
+        var people = new List<FamilyMember>();
+        for (var id = 1; id <= 511; id++)
+            people.Add(Person(id, parent1: id <= 255 ? 2 * id : (long?)null, parent2: id <= 255 ? 2 * id + 1 : (long?)null));
+
+        var walk = TreeWalker.Walk(new MemoryFamily(people.ToArray()), 1, 9, 0);
+
+        Assert.Equal(TreeWalker.MaxNodes, walk.Nodes.Count);
+        Assert.Equal(Enumerable.Range(1, TreeWalker.MaxNodes).Select(id => (long)id), Ids(walk));
+        Assert.Equal(TreeWalker.MaxNodes - 1, walk.Edges.Count);
+        Assert.DoesNotContain(walk.Edges, edge => edge.ParentId > TreeWalker.MaxNodes);
+    }
+
     private static FamilyMember Person(
         long id,
         long? parent1 = null,
