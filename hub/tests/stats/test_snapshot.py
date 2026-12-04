@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import shutil
 import sqlite3
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from aigod.contracts.errors import HubError, HubErrorCode
-from aigod.stats.snapshot import RETRY_DELAYS_S, SnapshotCopier
+from aigod.stats.snapshot import RETRY_DELAYS_S, SnapshotCopier, read_only_uri
 
 
 @pytest.fixture
@@ -32,7 +33,7 @@ class FakeClock:
 
 
 def _table_names(copied: Path) -> set[str]:
-    connection = sqlite3.connect(f"file:{copied.as_posix()}?mode=ro", uri=True)
+    connection = sqlite3.connect(read_only_uri(copied), uri=True)
     try:
         rows = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
     finally:
@@ -118,3 +119,107 @@ def test_missing_source_raises_not_found(tmp_path: Path, copies_dir: Path) -> No
     assert info.value.code == HubErrorCode.NOT_FOUND
     assert str(missing) in info.value.message
     assert delays == []
+
+
+def test_source_vanishing_during_retries_raises_not_found(
+    tmp_path: Path, fixture_db: Path, copies_dir: Path
+) -> None:
+    source = tmp_path / "partial.s3db"
+    shutil.copyfile(fixture_db, source)
+    _truncate(source)
+
+    delays: list[float] = []
+
+    def fake_sleep(seconds: float) -> None:
+        delays.append(seconds)
+        source.unlink()  # a world load replaces the database
+
+    copier = SnapshotCopier(clock=FakeClock(), sleep=fake_sleep, cache_dir=copies_dir)
+    with pytest.raises(HubError) as info:
+        copier.snapshot_copy(source)
+    assert info.value.code == HubErrorCode.NOT_FOUND
+    assert delays == [RETRY_DELAYS_S[0]]
+
+
+@pytest.mark.parametrize(
+    ("content", "name"),
+    [
+        (b"this is not a database, just text", "text"),
+        (b"\x00" * 4096, "zeros"),
+        (b"", "empty"),
+    ],
+)
+def test_bad_header_sources_fail_after_three_tries(
+    tmp_path: Path, copies_dir: Path, content: bytes, name: str
+) -> None:
+    source = tmp_path / f"{name}.s3db"
+    source.write_bytes(content)
+
+    delays: list[float] = []
+    copier = SnapshotCopier(clock=FakeClock(), sleep=delays.append, cache_dir=copies_dir)
+    with pytest.raises(HubError) as info:
+        copier.snapshot_copy(source)
+    assert info.value.code == HubErrorCode.INTERNAL
+    assert "after 3 tries" in info.value.message
+    assert "bad header" in info.value.message
+    assert "bad header" in info.value.detail["reason"]
+    assert delays == list(RETRY_DELAYS_S)
+    # A failed attempt never leaves a copy behind.
+    assert list(copies_dir.glob("aigod-stats-*.s3db")) == []
+
+
+def test_recopy_succeeds_while_a_query_holds_the_old_copy(
+    fixture_db: Path, copies_dir: Path
+) -> None:
+    clock = FakeClock()
+    sleeps: list[float] = []
+    copier = SnapshotCopier(clock=clock, sleep=sleeps.append, cache_dir=copies_dir)
+    first = copier.snapshot_copy(fixture_db)
+    connection = sqlite3.connect(read_only_uri(first), uri=True)
+    connection.execute("SELECT COUNT(*) FROM KingdomYearly1").fetchone()
+
+    clock.advance(5.0)
+    second = copier.snapshot_copy(fixture_db)  # the in-use old copy must not fail this
+    assert second != first
+    assert sleeps == []  # no retry and no error
+    # On Linux the old file is unlinked right away; on Windows it stays
+    # readable for the open connection until it closes.
+
+    connection.close()
+    copier.close()
+    assert not first.exists()
+    assert not second.exists()
+
+
+def test_serves_the_cached_copy_when_a_refresh_fails(
+    fixture_db: Path, copies_dir: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = FakeClock()
+    copier = SnapshotCopier(clock=clock, sleep=lambda _seconds: None, cache_dir=copies_dir)
+    first = copier.snapshot_copy(fixture_db)
+    _truncate(fixture_db)  # the game is mid-write; every copy now fails
+    clock.advance(5.0)  # older than min_age_s, still younger than the grace window
+
+    with caplog.at_level(logging.WARNING, logger="aigod.stats.snapshot"):
+        second = copier.snapshot_copy(fixture_db)
+    assert second == first
+    assert any("serving the cached copy" in record.getMessage() for record in caplog.records)
+
+    clock.advance(60.0)  # past the grace window the stale copy is refused
+    with pytest.raises(HubError) as info:
+        copier.snapshot_copy(fixture_db)
+    assert info.value.code == HubErrorCode.INTERNAL
+
+
+def test_close_sweeps_the_cached_copy_and_retired_ones(
+    fixture_db: Path, copies_dir: Path
+) -> None:
+    clock = FakeClock()
+    copier = SnapshotCopier(clock=clock, sleep=lambda _seconds: None, cache_dir=copies_dir)
+    first = copier.snapshot_copy(fixture_db)
+    clock.advance(5.0)
+    second = copier.snapshot_copy(fixture_db)
+    copier.close()
+    assert not first.exists()
+    assert not second.exists()
+    assert list(copies_dir.glob("aigod-stats-*.s3db")) == []
