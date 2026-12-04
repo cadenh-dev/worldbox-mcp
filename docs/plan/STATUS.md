@@ -25,11 +25,11 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and m
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| g01-chronicle | 3 | review | Codex astra (high) | f04-bridge-core, f03-fake-bridge | wp/g01-chronicle | – | Pipelined from 19394f2 + x01 + f03. Builder done at 05cef40 (328 py, 73 C#); finishMakingWorld postfix. Gate 1 (Kiro): FAIL on a ValueTuple in EventRing.Since (fix round); x/y item overridden (int? in 0.51.2). Gate 2 (Sonnet): changes (ValueTuple; live check must measure the 2 s latency and cover aigod_world_loaded; ToResult and reader tests). Decisions A-C in CONTRACTS 2.2. Fix round 1 running on wp/g01-chronicle-r2. C#: needs live check |
+| g01-chronicle | 3 | review | Codex astra (high) | f04-bridge-core, f03-fake-bridge | wp/g01-chronicle | – | Pipelined from 19394f2 + x01 + f03. Builder done at 05cef40 (328 py, 73 C#); finishMakingWorld postfix. Gate 1 (Kiro): FAIL on a ValueTuple in EventRing.Since (fix round); x/y item overridden (int? in 0.51.2). Gate 2 (Sonnet): changes (ValueTuple; live check must measure the 2 s latency and cover aigod_world_loaded; ToResult and reader tests). Decisions A-C in CONTRACTS 2.2. Fix round 1 done at 2746088 (331 py, 77 C#); parent mechanical check PASS. Sonnet re-review (medium) running. C#: needs live check |
 | g02-actor-editor | 3 | running | Cursor DeepSeek Flash (max) | f04-bridge-core, f03-fake-bridge | wp/g02-actor-editor | – | Pipelined from 19394f2 + x01 + f03. C#: needs live check |
 | g05-laws-ages | 2 | running | Cursor DeepSeek Flash (high) | f04-bridge-core, f03-fake-bridge | wp/g05-laws-ages | – | Area Laws. Pipelined from 19394f2 + x01 + f03. C#: needs live check |
 | g06-diplomacy | 3 | running | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | wp/g06-diplomacy | – | Pipelined from 1a556bc + f03. C#: needs live check |
-| g13-map-grid | 3 | todo | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
+| g13-map-grid | 3 | running | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | wp/g13-map-grid | – | Pipelined from e047360 + f03. C#: needs live check |
 | h02-god-registry | 3 | todo | Cursor Grok 4.7 (high) | h01-hub-skeleton | – | – |  |
 | h03-mcp-server | 4 | todo | Codex sol (high) | h02-god-registry | – | – |  |
 | h04-tools-observe | 3 | todo | Cursor DeepSeek Flash (max) | h03-mcp-server, f03-fake-bridge | – | – |  |
