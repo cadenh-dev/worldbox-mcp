@@ -21,14 +21,14 @@ class _FakeClock:
 
 @pytest.fixture
 def reader(fixture_db: Path) -> StatsReader:
-    return StatsReader(fixture_db)
+    return StatsReader(fixture_db, cache_dir=fixture_db.parent / "copies")
 
 
 class CountingCopier(SnapshotCopier):
     """Counts real copies to prove the reader reuses the 5 s snapshot."""
 
-    def __init__(self) -> None:
-        super().__init__(clock=_FakeClock(), sleep=lambda _seconds: None)
+    def __init__(self, cache_dir: Path) -> None:
+        super().__init__(clock=_FakeClock(), sleep=lambda _seconds: None, cache_dir=cache_dir)
         self.copies = 0
 
     def _copy_and_check(self, path, now):  # type: ignore[override]
@@ -60,7 +60,7 @@ def test_series_auto_picks_the_smallest_fitting_table(reader: StatsReader) -> No
 
 
 def test_series_auto_falls_back_to_a_coarser_table(long_fixture_db: Path) -> None:
-    reader = StatsReader(long_fixture_db)
+    reader = StatsReader(long_fixture_db, cache_dir=long_fixture_db.parent / "copies")
     points = reader.series("Kingdom", 1, "population")
     assert len(points) == 50  # Yearly1 has 250 rows > 200, Yearly5 has 50
     assert points[0] == (1, 1000)
@@ -200,7 +200,7 @@ def test_missing_database_fails_on_use_not_on_construction(tmp_path: Path) -> No
 
 
 def test_reader_reuses_the_snapshot_copy(fixture_db: Path) -> None:
-    copier = CountingCopier()
+    copier = CountingCopier(cache_dir=fixture_db.parent / "copies")
     reader = StatsReader(fixture_db, copier=copier)
     assert reader.tables()
     assert reader.latest("Kingdom", 1)["year"] == 30

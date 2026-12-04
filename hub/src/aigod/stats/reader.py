@@ -39,9 +39,13 @@ class StatsReader:
         db_path: str | Path,
         *,
         copier: SnapshotCopier | None = None,
+        cache_dir: str | Path | None = None,
     ) -> None:
         self._db_path = Path(db_path)
-        self._copier = copier if copier is not None else SnapshotCopier()
+        if copier is not None:
+            self._copier = copier
+        else:
+            self._copier = SnapshotCopier(cache_dir=cache_dir)
 
     def tables(self) -> list[str]:
         """Names of all tables in the stats database."""

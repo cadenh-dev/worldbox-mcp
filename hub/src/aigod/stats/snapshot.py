@@ -52,6 +52,8 @@ class SnapshotCopier:
         self._clock = clock or time.monotonic
         self._sleep = sleep or time.sleep
         self._cache_dir = Path(cache_dir) if cache_dir is not None else None
+        if self._cache_dir is not None:
+            self._cache_dir.mkdir(parents=True, exist_ok=True)
         self._cached: _CachedCopy | None = None
         self._lock = threading.Lock()
 
