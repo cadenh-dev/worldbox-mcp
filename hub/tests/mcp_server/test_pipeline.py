@@ -56,7 +56,9 @@ class SpyLog:
         self.records.append(record)
 
 
-@pytest.mark.parametrize("failure", [None, "handler", "commit", "record", "cancel"])
+@pytest.mark.parametrize(
+    "failure", [None, "handler", "hook", "commit", "record", "balance", "cancel"]
+)
 async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
     calls = []
     container = hub_app.container
@@ -86,6 +88,8 @@ async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
         assert ctx.bridge is container.get("bridge_port")
         assert spec.name == "test_action"
         assert args.x == 5
+        if failure == "hook":
+            raise HubError(HubErrorCode.GAME_REJECTED, "hook rejected")
 
     async def handler(_ctx, _args):
         calls.append("execute")
@@ -104,6 +108,12 @@ async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
             raise RuntimeError("test failure")
 
         monkeypatch.setattr(ledger, "commit", failed_commit)
+    if failure == "balance":
+
+        async def failed_balance(_god_id):
+            raise RuntimeError("test failure")
+
+        monkeypatch.setattr(ledger, "balance", failed_balance)
     log = SpyLog(calls)
     if failure == "record":
 
@@ -126,10 +136,14 @@ async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
     request = {"x": "5", "intent": "test intent"}
     order = ["auth", "role", "turn", "price", "reserve", "hook", "execute"]
 
-    if failure is None:
+    success = failure in (None, "record", "balance")
+    if success:
         response = await pipeline.call(identity, "test_action", request, via="runner")
         calls.append("respond")
-        assert response.data == {"acted": True, "mana_left": 13}
+        expected = {"acted": True}
+        if failure != "balance":
+            expected["mana_left"] = 13
+        assert response.data == expected
         assert calls == [*order, "commit", "record", "respond"]
     elif failure == "cancel":
         with pytest.raises(asyncio.CancelledError):
@@ -145,18 +159,18 @@ async def test_pipeline_order_and_settlement(hub_app, monkeypatch, failure):
             assert error.value.code == HubErrorCode.INTERNAL
             assert calls == [*order, "commit", "refund", "record"]
         else:
-            assert error.value.code == HubErrorCode.INTERNAL
-            assert calls == [*order, "commit", "record", "refund"]
+            assert error.value.code == HubErrorCode.GAME_REJECTED
+            assert calls == [*order[:-1], "refund", "record"]
 
-    assert ledger.amount == (13 if failure is None else 20)
-    if failure in (None, "handler", "commit"):
+    assert ledger.amount == (13 if success else 20)
+    if failure not in ("record", "cancel"):
         (record,) = log.records
         assert record.seq == 1
         assert record.intent == "test intent"
         assert record.args == {"x": 5}
-        assert record.ok is (failure is None)
-        assert record.mana_after == ledger.amount
-        assert record.cost == (7 if failure is None else 0)
+        assert record.ok is success
+        assert record.mana_after == (0 if failure == "balance" else ledger.amount)
+        assert record.cost == (7 if success else 0)
         assert record.rec_time == 12
         assert record.via == "runner"
 
@@ -236,3 +250,63 @@ async def test_whoami_reports_mana(hub_app):
         "mana": 20,
     }
     assert calls == []
+
+
+@pytest.mark.parametrize("stage", ["reserve", "handler", "commit"])
+async def test_task_cancel_preserves_mana_settlement(hub_app, stage):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    calls = []
+    reached = asyncio.Event()
+    release = asyncio.Event()
+
+    async def pause(operation):
+        if stage == operation:
+            reached.set()
+            await release.wait()
+
+    class Ledger(SpyLedger):
+        async def reserve(self, *args, **kwargs):
+            reservation = await super().reserve(*args, **kwargs)
+            await pause("reserve")
+            return reservation
+
+        async def commit(self, reservation_id):
+            await super().commit(reservation_id)
+            await pause("commit")
+
+        async def refund(self, reservation_id):
+            await asyncio.sleep(0)
+            await super().refund(reservation_id)
+
+    async def handler(_ctx, _args):
+        calls.append("handler")
+        await pause("handler")
+        return ToolResult({})
+
+    ledger = Ledger(calls)
+    container.set("mana_ledger", ledger)
+    container.set("decision_log", SpyLog(calls))
+    container.get("tool_registry").add(
+        ToolSpec("test_action", "act", "Test action.", ActionArgs, None, True, "power", handler)
+    )
+    async with asyncio.timeout(2):
+        task = asyncio.create_task(
+            container.get("tool_pipeline").call(identity, "test_action", {"x": 5}, via="runner")
+        )
+        await reached.wait()
+        task.cancel()
+        await asyncio.sleep(0)
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    if stage == "commit":
+        assert calls == ["price", "reserve", "handler", "commit", "record"]
+        assert ledger.amount == 13
+    else:
+        expected = ["price", "reserve"]
+        if stage == "handler":
+            expected.append("handler")
+        assert calls == [*expected, "refund"]
+        assert ledger.amount == 20

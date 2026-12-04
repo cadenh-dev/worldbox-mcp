@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Coroutine
 from itertools import count
 from time import perf_counter
+from traceback import format_tb
 from typing import Any
 
-from anyio import CancelScope
+from anyio import CancelScope, move_on_after
 from pydantic import BaseModel, ValidationError
 
 from aigod.contracts.common import Role
@@ -109,7 +111,61 @@ class ToolPipeline:
         intent = None
         arguments = {}
         cost = 0
-        record_attempted = False
+        committed = False
+
+        async def balance() -> int | None:
+            if ledger is not None:
+                try:
+                    return await ledger.balance(god_id)
+                except Exception as exc:
+                    _internal("mana balance", exc)
+            return None
+
+        async def record(mana_left: int | None, error: HubError | None = None) -> None:
+            if log is not None:
+                try:
+                    await log.record(
+                        await _action_record(
+                            ctx,
+                            spec,
+                            arguments,
+                            intent,
+                            via,
+                            start,
+                            seq,
+                            cost if error is None else 0,
+                            mana_left,
+                            error,
+                        )
+                    )
+                except Exception as exc:
+                    _internal("decision record", exc)
+
+        async def finalize() -> int | None:
+            nonlocal committed
+            if ledger is not None:
+                await ledger.commit(reservation_id)
+            committed = True
+            mana_left = await balance()
+            await record(mana_left)
+            if bus is not None:
+                try:
+                    await _publish_action(bus, ctx, spec, arguments, cost)
+                except Exception as exc:
+                    _internal("action publish", exc)
+            return mana_left
+
+        async def cleanup(error: HubError | None) -> None:
+            with move_on_after(5, shield=True) as deadline:
+                if ledger is not None and reservation_id is not None:
+                    try:
+                        await ledger.refund(reservation_id)
+                    except Exception as exc:
+                        _internal("mana refund", exc)
+                if log is not None and error is not None:
+                    await record(await balance(), error)
+            if deadline.cancelled_caught:
+                logger.error("tool failure cleanup timed out")
 
         try:
             args, intent = _parse_args(spec, raw_args)
@@ -118,50 +174,49 @@ class ToolPipeline:
                 await gate.check(ctx.god, spec)
             if ledger is not None:
                 cost = ledger.price(god_id, spec.name, arguments)
-                reservation_id = await ledger.reserve(god_id, cost, spec.name, ref_seq=seq)
+                reservation_id, cancelled = await _finish_shielded(
+                    ledger.reserve(god_id, cost, spec.name, ref_seq=seq)
+                )
+                if cancelled is not None:
+                    raise cancelled
             for hook in hooks:
                 await hook(ctx, spec, args)
             result = await spec.handler(ctx, args)
-            if ledger is not None:
-                await ledger.commit(reservation_id)
-            mana_left = await ledger.balance(god_id) if ledger is not None else None
-
-            if log is not None:
-                record_attempted = True
-                await log.record(
-                    await _action_record(
-                        ctx, spec, arguments, intent, via, start, seq, cost, mana_left
-                    )
-                )
-            if bus is not None:
-                await _publish_action(bus, ctx, spec, arguments, cost)
+            mana_left, cancelled = await _finish_shielded(finalize())
+            if cancelled is not None:
+                raise cancelled
             if mana_left is not None:
                 return ToolResult({**result.data, "mana_left": mana_left}, result.images)
             return result
         except (Exception, asyncio.CancelledError) as exc:
-            with CancelScope(shield=True):
-                if ledger is not None and reservation_id is not None:
-                    try:
-                        await ledger.refund(reservation_id)
-                    except Exception as refund_error:
-                        _internal("mana refund", refund_error)
-
-                if isinstance(exc, asyncio.CancelledError):
-                    raise
+            error = None
+            if not isinstance(exc, asyncio.CancelledError):
                 error = exc if isinstance(exc, HubError) else _internal(spec.name, exc)
-                if log is not None and not record_attempted:
-                    try:
-                        mana_left = await ledger.balance(god_id) if ledger is not None else None
-                        await log.record(
-                            await _action_record(
-                                ctx, spec, arguments, intent, via, start, seq, 0, mana_left, error
-                            )
-                        )
-                    except Exception as record_error:
-                        _internal("decision record", record_error)
+            if not committed and (reservation_id is not None or (log is not None and error)):
+                _, cancelled = await _finish_shielded(cleanup(error))
+                if cancelled is not None:
+                    raise cancelled
+            if error is None:
+                raise
             if error is exc:
                 raise
             raise error from exc
+
+
+async def _finish_shielded[T](
+    operation: Coroutine[Any, Any, T],
+) -> tuple[T, asyncio.CancelledError | None]:
+    """Finish a critical operation before delivering cancellation to its caller."""
+    cancelled = None
+    # AnyIO scopes and direct Task.cancel() need separate shields.
+    with CancelScope(shield=True):
+        task = asyncio.create_task(operation)
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+    return task.result(), cancelled
 
 
 def _optional(container: ServiceContainer, name: str) -> Any:
@@ -187,9 +242,7 @@ def _parse_args(spec: ToolSpec, raw_args: dict[str, Any]) -> tuple[BaseModel, st
 async def _world_time(ctx: ToolContext) -> dict[str, Any]:
     try:
         return await ctx.bridge.call("aigod_world_time", {})
-    except HubError as exc:
-        if exc.code not in (HubErrorCode.BRIDGE_UNAVAILABLE, HubErrorCode.GAME_REJECTED):
-            raise
+    except HubError:
         return {}
 
 
@@ -251,4 +304,6 @@ async def _publish_action(
 
 def _internal(operation: str, exc: Exception) -> HubError:
     logger.error("%s failed (%s)", operation, type(exc).__name__)
+    # Exception messages can contain request data. Log only the traceback frames.
+    logger.debug("Traceback for %s:\n%s", operation, "".join(format_tb(exc.__traceback__)))
     return HubError(HubErrorCode.INTERNAL, "tool call failed internally")
