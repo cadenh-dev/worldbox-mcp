@@ -1,0 +1,47 @@
+using System.Collections.Generic;
+using AiGodBridge.Core;
+using AiGodBridge.Core.Plots;
+using AiGodBridge.Game;
+using Newtonsoft.Json.Linq;
+using WorldBoxBridge.Commands;
+
+namespace AiGodBridge.Commands.Plots;
+
+/// <summary>
+/// Every plot type the game knows, with its group. Reads the asset library, so
+/// it works with no world (CONTRACTS.md §2.6).
+/// </summary>
+[AiGodCommand]
+internal sealed class PlotTypesListCommand : AiGodCommandBase
+{
+    public override string Name => "aigod_plot_types_list";
+    public override string Description =>
+        "Lists every plot type id with its group (diplomacy, culture, religion, language, "
+        + "rites_wrathful, rites_summoning, rites_merciful, rites_various, plots_others).";
+    public override CommandCategory Category => CommandCategory.Discovery;
+    public override JObject Schema => new SchemaBuilder().Build();
+
+    public override object Execute(JObject args)
+    {
+        // The catalog is loaded before any world exists, so no world guard here.
+        var library = global::AssetManager.plots_library;
+        var entries = new JArray();
+        if (library != null)
+        {
+            var seen = new HashSet<string>();
+            foreach (var asset in library.list)
+            {
+                if (asset == null || asset.isTemplateAsset() || !seen.Add(asset.id))
+                    continue;
+                entries.Add(
+                    new JObject
+                    {
+                        ["id"] = asset.id,
+                        ["group"] = PlotTypeCatalog.GroupOf(asset.group_id),
+                    });
+            }
+        }
+
+        return new JObject { ["plot_types"] = entries };
+    }
+}
