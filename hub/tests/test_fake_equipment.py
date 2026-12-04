@@ -83,28 +83,6 @@ def stored(world: FakeWorld, actor_id: int) -> list[dict[str, Any]]:
     return aigod_equipment.equipment_of(actor)
 
 
-class ActorBridge:
-    """The fake bridge with `aigod_actor_get` reporting the equipment g03 stores.
-
-    The g02 fake handler answers `equipment` with an empty array: its actor model has no
-    equipment field to project yet. The real command reads the actor's `ActorEquipment`,
-    which is the list the equipment commands change, so the live check reads the same rows
-    through this wrapper. It does not touch the g02 handler.
-    """
-
-    def __init__(self, client: FakeBridgeClient, world: FakeWorld) -> None:
-        self._client = client
-        self._world = world
-
-    async def call(self, command: str, args: dict[str, Any]) -> Any:
-        result = await self._client.call(command, args)
-        if command == "aigod_actor_get" and isinstance(result, dict):
-            actor = self._world.actor(args["actor_id"])
-            if actor is not None:
-                result["equipment"] = aigod_equipment.equipment_of(actor)
-        return result
-
-
 # aigod_actor_equip
 
 
@@ -153,6 +131,18 @@ async def test_equip_updates_the_fake_world_actor(
     await bridge.call("aigod_actor_equip", {"actor_id": king.id, "item_id": SWORD})
 
     assert stored(fake_world, king.id) == [{"slot": "weapon", "item_id": SWORD, "name": SWORD_NAME}]
+
+
+async def test_actor_get_reports_the_same_equipment(
+    bridge: FakeBridgeClient, fake_world: FakeWorld
+) -> None:
+    """The g02 actor payload reads the rows the equipment commands store."""
+    king = a_king(fake_world)
+    await bridge.call("aigod_actor_equip", {"actor_id": king.id, "item_id": SWORD})
+
+    detail = await bridge.call("aigod_actor_get", {"actor_id": king.id})
+
+    assert detail["equipment"] == [{"slot": "weapon", "item_id": SWORD, "name": SWORD_NAME}]
 
 
 async def test_equipment_is_saved_world_state(
@@ -388,7 +378,7 @@ async def test_livecheck_reads_the_catalog_and_stops_when_no_world() -> None:
         return False
 
     async with FakeBridgeClient(make_app(world)) as client:
-        steps = await g03_equipment.run(ActorBridge(client, world), ask)
+        steps = await g03_equipment.run(client, ask)
 
     passed = {name: ok for name, ok, _detail in steps}
     assert passed["aigod_items_list has a sword"] is True
@@ -406,7 +396,7 @@ async def test_livecheck_covers_both_commands_and_the_visual_step() -> None:
         return True
 
     async with FakeBridgeClient(make_app(world)) as client:
-        steps = await g03_equipment.run(ActorBridge(client, world), ask)
+        steps = await g03_equipment.run(client, ask)
 
     details = {name: (ok, detail) for name, ok, detail in steps}
     for name in (
@@ -436,7 +426,7 @@ async def test_livecheck_restores_the_original_item_id() -> None:
     king.equipment = [{"slot": "weapon", "item_id": "sword_steel", "name": "Steel Sword"}]
 
     async with FakeBridgeClient(make_app(world)) as client:
-        steps = await g03_equipment.run(ActorBridge(client, world), lambda _: True)
+        steps = await g03_equipment.run(client, lambda _: True)
 
     last_step, ok, detail = steps[-1]
     assert last_step == "Restore the unit" and ok, detail
@@ -453,7 +443,7 @@ async def test_livecheck_empties_a_slot_whose_asset_is_not_listed() -> None:
     king.equipment = [{"slot": "weapon", "item_id": "cursed_blade", "name": "Cursed Blade"}]
 
     async with FakeBridgeClient(make_app(world)) as client:
-        steps = await g03_equipment.run(ActorBridge(client, world), lambda _: True)
+        steps = await g03_equipment.run(client, lambda _: True)
 
     last_step, ok, detail = steps[-1]
     assert last_step == "Restore the unit" and ok, detail
@@ -474,7 +464,7 @@ async def test_livecheck_reports_a_restore_it_could_not_do() -> None:
                     raise RuntimeError("re-equip failed")
                 return await client.call(command, args)
 
-        steps = await g03_equipment.run(ActorBridge(BrokenRestore(), world), lambda _: True)
+        steps = await g03_equipment.run(BrokenRestore(), lambda _: True)
 
     step, ok, detail = steps[-1]
     assert step == "Restore the unit" and not ok
