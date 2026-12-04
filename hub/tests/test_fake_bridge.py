@@ -672,9 +672,11 @@ async def test_query_actors_filters(app: Starlette, fake_world: FakeWorld) -> No
     # `alive` defaults to true, and every fixture actor is alive.
     fake_world.actors[0].alive = False
     _, alive = await post(app, "query_actors", {})
-    _, dead = await post(app, "query_actors", {"alive": False})
+    _, everyone = await post(app, "query_actors", {"alive": False})
     assert alive["result"]["matched"] == 39
-    assert dead["result"]["matched"] == 1
+    # `alive: false` is "do not filter by alive", not "only dead" (`aliveOnly`).
+    assert everyone["result"]["matched"] == 40
+    assert fake_world.actors[0].name in {item["name"] for item in everyone["result"]["items"]}
 
 
 async def test_query_actors_rect_is_half_open(app: Starlette, fake_world: FakeWorld) -> None:
@@ -1456,17 +1458,26 @@ async def test_control_commands_that_need_no_world_still_work(
 async def test_commands_that_need_a_world_reject_without_one(
     app: Starlette, fake_world: FakeWorld
 ) -> None:
+    """Each command answers with the code upstream reaches first, not one blanket code."""
     fake_world.world_loaded = False
+    # A save needs a world loaded; a load does not read the current one.
     for name, args in (
         ("save_world", {"folder": "x"}),
-        ("invoke_power", {"power_id": "bless", "x": 1, "y": 1}),
-        ("spawn", {"entity_id": "human", "x": 1, "y": 1}),
-        ("paint_tile", {"x": 1, "y": 1, "tile_id": "sand"}),
         ("screenshot", {}),
         ("aigod_world_time", {}),
+        ("paint_tile", {"x": 1, "y": 1, "tile_id": "sand"}),
+        ("generate_world", {}),
     ):
         status, body = await post(app, name, args)
         assert (status, body["error"]["code"]) == (422, "GAME_REJECTED"), name
+    # These read the tile first, and a missing map is "no tile" upstream.
+    for name, args in (
+        ("get_tile", {"x": 1, "y": 1}),
+        ("invoke_power", {"power_id": "bless", "x": 1, "y": 1}),
+        ("spawn", {"entity_id": "human", "x": 1, "y": 1}),
+    ):
+        status, body = await post(app, name, args)
+        assert (status, body["error"]["code"]) == (400, "OUT_OF_BOUNDS"), name
 
 
 async def test_read_lists_without_a_world_are_empty(app: Starlette, fake_world: FakeWorld) -> None:

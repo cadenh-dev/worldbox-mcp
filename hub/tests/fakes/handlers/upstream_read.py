@@ -168,7 +168,9 @@ def query_actors(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     items = []
     for actor in world.actors:
         scanned += 1
-        if actor.alive != alive:
+        # `alive` is an "alive only" switch, not a status filter: false means no
+        # filter at all, so dead actors are listed alongside living ones.
+        if alive and not actor.alive:
             continue
         if kingdom_id is not None and actor.kingdom_id != kingdom_id:
             continue

@@ -93,8 +93,6 @@ def invoke_power(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     runs every pulse, so the key is absent unless a caller asks for it.
     """
     reject_unknown(args, {"power_id", "x", "y", "radius", "pulses", "x2", "y2"})
-    if not world.is_playable:
-        raise FakeBridgeError("GAME_REJECTED", "no world loaded")
 
     # 1. Value ranges, in upstream order: radius, then pulses.
     radius = opt_int(args, "radius", minimum=MIN_RADIUS, maximum=MAX_RADIUS)
@@ -194,7 +192,17 @@ def invoke_power(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
 
 def _require_world_cell(world: FakeWorld, x: int, y: int) -> None:
-    """Reject a cell outside the map, with the upstream message shape."""
+    """Reject a cell outside the map, with the upstream message shape.
+
+    `TryGetWorldTile` returns null both off-map and when `MapBox.tiles_map` is
+    missing, so with no world every cell is OUT_OF_BOUNDS rather than a
+    distinct "no world" code.
+    """
+    if not world.is_playable:
+        raise FakeBridgeError(
+            "OUT_OF_BOUNDS",
+            f"({x},{y}) is outside the map or the world isn't initialised yet.",
+        )
     if not 0 <= x < world.width or not 0 <= y < world.height:
         raise FakeBridgeError(
             "OUT_OF_BOUNDS",
@@ -205,8 +213,6 @@ def _require_world_cell(world: FakeWorld, x: int, y: int) -> None:
 def spawn(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Spawn actors at a tile. Land actors on water are refused one by one."""
     reject_unknown(args, {"entity_id", "x", "y", "count", "adult", "spawn_height"})
-    if not world.is_playable:
-        raise FakeBridgeError("GAME_REJECTED", "no world loaded")
     known = [str(entry["id"]) for entry in world.actor_assets]
     entity_id = require_asset(args.get("entity_id"), known, "actor", field_name="entity_id")
     x = req_int(args, "x")
@@ -215,11 +221,13 @@ def spawn(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     adult = opt_bool(args, "adult", default=False)
     opt_float(args, "spawn_height", default=6.0)
 
-    if not 0 <= x < world.width or not 0 <= y < world.height:
+    # `SpawnCommand` checks the tile next, and `GetTileAt` is null with no world,
+    # so a missing world reads as OUT_OF_BOUNDS with the "not initialised" wording.
+    if not world.is_playable or not 0 <= x < world.width or not 0 <= y < world.height:
+        dims = f" (map is {world.width}x{world.height})" if world.is_playable else ""
         raise FakeBridgeError(
             "OUT_OF_BOUNDS",
-            f"({x},{y}) is outside the map or the world isn't initialised yet "
-            f"(map is {world.width}x{world.height}).",
+            f"({x},{y}) is outside the map or the world isn't initialised yet{dims}.",
         )
 
     _log(world, "spawn", args)
@@ -247,8 +255,6 @@ def spawn(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 def paint_tile(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Paint one cell, or a Euclidean disc of cells, with a ground and/or top tile."""
     reject_unknown(args, {"x", "y", "tile_id", "top_id", "radius"})
-    if not world.is_playable:
-        raise FakeBridgeError("GAME_REJECTED", "no world loaded")
     x = req_int(args, "x")
     y = req_int(args, "y")
     radius = opt_int(args, "radius", default=0, minimum=0, maximum=MAX_PAINT_RADIUS) or 0
@@ -261,6 +267,12 @@ def paint_tile(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
         top_id = require_asset(top_id, TOP_TILE_IDS, "top tile", field_name="top_id")
     if tile_id is None and top_id is None:
         raise FakeBridgeError("BAD_ARGS", "Provide at least one of tile_id, top_id.")
+    # `PaintTileCommand` reads the dimensions only after validating the ids, and
+    # a null `GetMapDimensions()` is GAME_REJECTED.
+    if not world.is_playable:
+        raise FakeBridgeError(
+            "GAME_REJECTED", "MapBox dimensions not available, game world not initialised."
+        )
 
     _log(world, "paint_tile", args)
 
@@ -292,8 +304,12 @@ def paint_tile(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 def generate_world(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Wipe the world and build a new empty map, sized in 64-tile zones."""
     reject_unknown(args, {"zone_x", "zone_y"})
+    # `MapBox.instance is null` is the only world check: a world that is loading
+    # still has an instance, so a generate during a load is allowed.
     if not world.world_loaded:
-        raise FakeBridgeError("GAME_REJECTED", "MapBox.instance is null, engine not ready.")
+        raise FakeBridgeError(
+            "GAME_REJECTED", "MapBox.instance is null, engine not ready to generate a world."
+        )
     zone_x = opt_int(args, "zone_x", minimum=MIN_ZONE, maximum=MAX_ZONE)
     zone_y = opt_int(args, "zone_y", minimum=MIN_ZONE, maximum=MAX_ZONE)
     # `setMapSize` runs only when both zones are given; one alone keeps the size.
