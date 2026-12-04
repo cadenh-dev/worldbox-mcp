@@ -29,4 +29,20 @@ public class UiRequestTests
     public void IdentifiesUnknownLayer() =>
         Assert.Equal("city", Assert.Throws<UnknownLayer>(
             () => new UiRequest(JObject.Parse("{layers:{city:false}}"))).Id);
+
+    [Fact]
+    public void LayerTableMatchesTheContract()
+    {
+        var ids = new[]
+        {
+            "kingdoms", "cities", "clans", "religions", "cultures",
+            "subspecies", "families", "languages", "alliances", "armies",
+        };
+        Assert.Equal(ids, LayerTable.ById.Keys);
+        foreach (var layer in LayerTable.ById.Values)
+        {
+            Assert.Equal(layer.Id is not ("alliances" or "armies"), layer.HasDisplayMode);
+            Assert.Equal("map_" + layer.Power, layer.Setting);
+        }
+    }
 }
