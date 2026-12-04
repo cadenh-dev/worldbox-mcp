@@ -114,6 +114,7 @@ def aigod_alliance_join(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any
     alliance = _alliance(world, alliance_id)
     kingdom = _kingdom(world, kingdom_id)
     _reject(_alliance_join_problem(world, kingdom, alliance))
+    _join_alliance_wars(world, alliance, kingdom.id)
     alliance.kingdom_ids = sorted({*alliance.kingdom_ids, kingdom.id})
     world.touch()
     return {"kingdom_ids": list(alliance.kingdom_ids)}
@@ -186,7 +187,29 @@ def _alliance_join_problem(world: FakeWorld, kingdom: Kingdom, alliance: Allianc
         return f"kingdom {kingdom.id} is already in alliance {alliance.id}"
     if _alliance_of(world, kingdom.id) is not None:
         return f"kingdom {kingdom.id} is already in an alliance"
+    if (kingdom.id, alliance.id) in world.ext.get("alliance_join_refusals", ()):
+        return f"kingdom {kingdom.id} does not like the alliance's members"
     return None
+
+
+def _join_alliance_wars(world: FakeWorld, alliance: Alliance, kingdom_id: int) -> None:
+    members = set(alliance.kingdom_ids)
+    for war in world.wars:
+        if not war.alive:
+            continue
+        for allies, opponents in (
+            (war.attacker_ids, war.defender_ids),
+            (war.defender_ids, war.attacker_ids),
+        ):
+            if not members.intersection(allies):
+                continue
+            if kingdom_id in opponents:
+                opponents.remove(kingdom_id)
+                if not opponents:
+                    war.alive = False
+                    break
+            if kingdom_id not in allies and (allies is war.attacker_ids or war.type_id != "spite"):
+                allies.append(kingdom_id)
 
 
 def _rebel_problem(world: FakeWorld, city: City) -> str | None:

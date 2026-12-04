@@ -25,16 +25,10 @@ namespace AiGodBridge.Commands.Diplomacy
             var world = DiplomacyWorld.Require();
             var alliance = DiplomacyWorld.Alliance(world, allianceId);
             var kingdom = DiplomacyWorld.Kingdom(world, kingdomId);
-            var members = DiplomacyWorld.Ids(alliance.kingdoms_list);
-            var alreadyMember = false;
-            for (var i = 0; i < members.Length; i++)
-            {
-                if (members[i] == kingdom.id)
-                    alreadyMember = true;
-            }
-
             DiplomacyWorld.Reject(DiplomacyRules.AllianceJoin(
-                DiplomacyWorld.Check(world, kingdom), alliance.id, alreadyMember));
+                DiplomacyWorld.Check(world, kingdom), alliance.id, alliance.hasKingdom(kingdom)));
+            if (!alliance.canJoin(kingdom))
+                throw new WorldRejection("GAME_REJECTED", $"kingdom {kingdom.id} does not like the alliance's members");
             if (!alliance.join(kingdom, true, false))
                 throw new WorldRejection("GAME_REJECTED", DiplomacyRules.JoinRefused(kingdom.id, alliance.id));
 

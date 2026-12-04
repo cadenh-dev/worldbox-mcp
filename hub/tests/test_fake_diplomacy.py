@@ -226,6 +226,29 @@ async def test_alliance_create_rejects_members_and_shape(bridge: Any) -> None:
     assert missing.message == "kingdom 99 not found"
 
 
+async def test_alliance_join_respects_opinion(bridge: Any, fake_world: FakeWorld) -> None:
+    fake_world.ext["alliance_join_refusals"] = {(1, 1), (4, 1)}
+    error = await _error(bridge, "aigod_alliance_join", {"alliance_id": 1, "kingdom_id": 1})
+    assert error.detail["bridge_code"] == "GAME_REJECTED"
+    assert error.message == "kingdom 1 does not like the alliance's members"
+    assert fake_world.alliances[0].kingdom_ids == [3, 4]
+    member = await _error(bridge, "aigod_alliance_join", {"alliance_id": 1, "kingdom_id": 4})
+    assert member.message == "kingdom 4 is already in alliance 1"
+
+
+async def test_alliance_join_leaves_wars_against_members(
+    bridge: Any, fake_world: FakeWorld
+) -> None:
+    fake_world.wars.append(
+        War(id=2, name="Northern war", attacker_ids=[3], defender_ids=[2, 1], started_year=1)
+    )
+    await _call(bridge, "aigod_alliance_join", {"alliance_id": 1, "kingdom_id": 1})
+    page = await _call(bridge, "aigod_wars_list")
+    war = next(row for row in page["wars"] if row["id"] == 2)
+    assert war["attackers"] == [1, 3]
+    assert war["defenders"] == [2]
+
+
 async def test_alliance_join_rejects_a_member(bridge: Any) -> None:
     error = await _error(bridge, "aigod_alliance_join", {"alliance_id": 1, "kingdom_id": 4})
     assert error.message == "kingdom 4 is already in alliance 1"
