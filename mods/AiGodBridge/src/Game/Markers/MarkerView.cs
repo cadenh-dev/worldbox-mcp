@@ -62,9 +62,10 @@ internal sealed class MarkerView
 
     public MarkerKind Kind { get; }
     public GameObject Root { get; }
-    // Half the view's size, for the off-screen test. A bubble is tested by its anchor point.
-    public float HalfWidth => Kind == MarkerKind.Label ? _width / 2f : 0f;
-    public float HalfHeight => Kind == MarkerKind.Label ? _height / 2f : 0f;
+    private Vector2 _viewportOrigin;
+    public void SetViewportOrigin(Vector2 origin) => _viewportOrigin = origin;
+    public float HalfWidth => _width / 2f;
+    public float HalfHeight => _height / 2f;
     public float Height => _height;
 
     public static GameObject NewObject(string name, Transform parent, int layer)
@@ -107,7 +108,7 @@ internal sealed class MarkerView
     // Sigil: `radius` in canvas units, `elapsed` seconds since the marker started.
     public void PlaceSigil(float x, float y, float radius, double elapsed, float alpha)
     {
-        _rect.anchoredPosition = new Vector2(x, y);
+        _rect.anchoredPosition = _viewportOrigin + new Vector2(x, y);
         _group.alpha = alpha;
         var diameter = new Vector2(radius * 2f, radius * 2f);
         _glow!.sizeDelta = diameter;
@@ -125,14 +126,14 @@ internal sealed class MarkerView
     // Label: centered on (x, y), lifted by `lift` units.
     public void PlaceLabel(float x, float y, float lift, float alpha)
     {
-        _rect.anchoredPosition = new Vector2(x, y + lift);
+        _rect.anchoredPosition = _viewportOrigin + new Vector2(x, y + lift);
         _group.alpha = alpha;
     }
 
     public void PlaceBubble(float anchorX, float anchorY, float screenWidth, float screenHeight, float alpha)
     {
         var place = BubbleLayout.Place(anchorX, anchorY, _width, _height, screenWidth, screenHeight);
-        _rect.anchoredPosition = new Vector2(place.Left, place.Bottom);
+        _rect.anchoredPosition = _viewportOrigin + new Vector2(place.Left, place.Bottom);
         _group.alpha = alpha;
         var flip = place.TailDown ? 1f : -1f;
         var baseY = place.TailDown ? 0f : _height;

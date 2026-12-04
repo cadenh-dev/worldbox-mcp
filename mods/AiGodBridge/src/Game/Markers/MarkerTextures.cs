@@ -14,6 +14,7 @@ internal static class MarkerTextures
     public const int TailWidth = 20;
     public const int TailHeight = 11;
 
+    private static readonly Texture2D?[] Textures = new Texture2D?[4];
     private static Sprite? _ring;
     private static Sprite? _glow;
     private static Sprite? _box;
@@ -63,14 +64,21 @@ internal static class MarkerTextures
         if (_ring != null && _glow != null && _box != null && _tail != null)
             return;
 
-        _ring = Make(ShapeMath.Ring(RingSize, RingThickness), RingSize, RingSize, Vector4.zero);
-        _glow = Make(ShapeMath.Glow(GlowSize), GlowSize, GlowSize, Vector4.zero);
+        UnityEngine.Object.Destroy(_ring);
+        UnityEngine.Object.Destroy(_glow);
+        UnityEngine.Object.Destroy(_box);
+        UnityEngine.Object.Destroy(_tail);
+        foreach (var texture in Textures)
+            UnityEngine.Object.Destroy(texture);
+
+        _ring = Make(0, ShapeMath.Ring(RingSize, RingThickness), RingSize, RingSize, Vector4.zero);
+        _glow = Make(1, ShapeMath.Glow(GlowSize), GlowSize, GlowSize, Vector4.zero);
         var border = new Vector4(BoxRadius, BoxRadius, BoxRadius, BoxRadius);
-        _box = Make(ShapeMath.RoundedBox(BoxSize, BoxRadius), BoxSize, BoxSize, border);
-        _tail = Make(ShapeMath.Tail(TailWidth, TailHeight), TailWidth, TailHeight, Vector4.zero);
+        _box = Make(2, ShapeMath.RoundedBox(BoxSize, BoxRadius), BoxSize, BoxSize, border);
+        _tail = Make(3, ShapeMath.Tail(TailWidth, TailHeight), TailWidth, TailHeight, Vector4.zero);
     }
 
-    private static Sprite Make(byte[] mask, int width, int height, Vector4 border)
+    private static Sprite Make(int slot, byte[] mask, int width, int height, Vector4 border)
     {
         var pixels = new Color32[mask.Length];
         for (var i = 0; i < mask.Length; i++)
@@ -82,6 +90,7 @@ internal static class MarkerTextures
             wrapMode = TextureWrapMode.Clamp,
             hideFlags = HideFlags.HideAndDontSave,
         };
+        Textures[slot] = texture;
         texture.SetPixels32(pixels);
         texture.Apply(false, true);
         var sprite = Sprite.Create(texture, new Rect(0, 0, width, height), new Vector2(0.5f, 0.5f),

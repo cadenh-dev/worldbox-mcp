@@ -26,10 +26,9 @@ public sealed class MarkerRenderer : MonoBehaviour
 
     private Canvas? _canvas;
     private CanvasScaler? _scaler;
-    private object? _boundTo;
+    private Canvas? _boundTo;
     private int _layer;
     private int _version = -1;
-    private int _screenHeight = -1;
     private Font? _fallbackFont;
 
     internal ManualLogSource? Log { get; set; }
@@ -67,13 +66,19 @@ public sealed class MarkerRenderer : MonoBehaviour
         }
 
         BindCanvas();
+        _canvas!.enabled = true;
+        var canvasCamera = _canvas.renderMode == RenderMode.ScreenSpaceCamera ? _canvas.worldCamera : null;
+        var canvasOrigin = canvasCamera != null ? canvasCamera.pixelRect.position : Vector2.zero;
+        var viewport = camera.pixelRect;
+        var scale = Mathf.Max(0.5f, camera.pixelHeight / ReferenceHeight);
+        _scaler!.scaleFactor = scale;
+        _canvas.scaleFactor = scale;
         Reconcile(store);
-        var scale = _scaler!.scaleFactor;
-        var screenWidth = Screen.width / scale;
-        var screenHeight = Screen.height / scale;
-        var unitsPerTile = Screen.height / (2f * camera.orthographicSize) / scale;
+        var screenWidth = camera.pixelWidth / scale;
+        var screenHeight = camera.pixelHeight / scale;
+        var unitsPerTile = camera.pixelHeight / (2f * camera.orthographicSize) / scale;
         var mainUiHidden = global::Config.ui_main_hidden;
-        var anyVisible = false;
+        var radius = SigilGeometry.Radius(unitsPerTile);
         _scratch.Clear();
         var active = store.Active;
         for (var i = 0; i < active.Count; i++)
@@ -88,22 +93,24 @@ public sealed class MarkerRenderer : MonoBehaviour
             }
 
             var screenPoint = camera.WorldToScreenPoint(marker.Kind == MarkerKind.Bubble ? head : anchor);
-            var x = screenPoint.x / scale;
-            var y = screenPoint.y / scale;
+            var x = (screenPoint.x - viewport.x) / scale;
+            var y = (screenPoint.y - viewport.y) / scale;
+            var halfWidth = marker.Kind == MarkerKind.Sigil ? radius * 1.8f : view.HalfWidth;
+            var halfHeight = marker.Kind == MarkerKind.Sigil ? radius * 1.8f : view.HalfHeight;
             var visible = screenPoint.z >= 0f
                 && MarkerKinds.IsVisible(marker.Kind, mainUiHidden)
-                && ViewTest.Overlaps(x, y, view.HalfWidth, view.HalfHeight, screenWidth, screenHeight);
+                && ViewTest.Overlaps(x, y, halfWidth, halfHeight, screenWidth, screenHeight);
             view.SetActive(visible);
             if (!visible)
                 continue;
 
-            anyVisible = true;
+            view.SetViewportOrigin((viewport.position - canvasOrigin) / scale);
             var elapsed = now - marker.StartedAt;
             var alpha = marker.AlphaAt(now);
             switch (marker.Kind)
             {
                 case MarkerKind.Sigil:
-                    view.PlaceSigil(x, y, SigilGeometry.Radius(unitsPerTile), elapsed, alpha);
+                    view.PlaceSigil(x, y, radius, elapsed, alpha);
                     break;
                 case MarkerKind.Label:
                     view.PlaceLabel(x, y, marker.Request.ActorId.HasValue ? LabelLift + view.Height / 2f : 0f, alpha);
@@ -117,7 +124,6 @@ public sealed class MarkerRenderer : MonoBehaviour
         // The actor died or went away: its markers go with it.
         foreach (var id in _scratch)
             store.TryRemove(id);
-        _canvas!.enabled = anyVisible;
     }
 
     private void OnDestroy()
@@ -188,6 +194,7 @@ public sealed class MarkerRenderer : MonoBehaviour
                 continue;
             var pool = _pools[(int)marker.Kind];
             var view = pool.Count > 0 ? pool.Pop() : new MarkerView(marker.Kind, _canvas!.transform, _layer);
+            view.SetActive(true);
             view.Configure(marker.Request, font);
             view.Root.transform.SetAsLastSibling();
             _views[marker.Id] = view;
@@ -213,23 +220,19 @@ public sealed class MarkerRenderer : MonoBehaviour
 
     private void BindCanvas()
     {
-        var scale = Mathf.Max(0.5f, Screen.height / ReferenceHeight);
-        if (_screenHeight != Screen.height)
-        {
-            _screenHeight = Screen.height;
-            _scaler!.scaleFactor = scale;
-        }
-
         var main = global::CanvasMain.instance;
-        if (main == null || ReferenceEquals(_boundTo, main))
-            return;
-        _boundTo = main;
-
-        var windows = main.canvas_windows;
+        var windows = main == null ? null : main.canvas_windows;
         if (windows == null)
+        {
+            _boundTo = null;
             return;
+        }
+        if (_boundTo == windows && _canvas!.renderMode == windows.renderMode
+            && (windows.renderMode != RenderMode.ScreenSpaceCamera || _canvas.worldCamera == windows.worldCamera))
+            return;
+        _boundTo = windows;
         var lowest = windows.sortingOrder;
-        if (main.canvas_ui != null)
+        if (main!.canvas_ui != null)
             lowest = Mathf.Min(lowest, main.canvas_ui.sortingOrder);
 
         _canvas!.renderMode = windows.renderMode;
