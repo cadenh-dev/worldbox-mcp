@@ -1,0 +1,440 @@
+"""In-memory stand-in for the game world that the fake bridge serves.
+
+Handlers receive one `FakeWorld` and change it. Handler-private state lives in
+`world.ext` under a key named after the handler module, for example
+`world.ext["markers"]`.
+
+The asset catalogs below are small fake subsets of the real 0.51.2 registries.
+A test that needs another asset patches the catalog in the handler module that
+reads it, for example `fakes.handlers.upstream_action.GOD_POWERS`.
+"""
+
+from __future__ import annotations
+
+import copy
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from aigod.contracts.bridge import RawEvent
+
+SECONDS_PER_YEAR = 60.0
+
+TILE_TYPES: list[dict[str, Any]] = [
+    {"id": "deep_ocean", "color_hex": "#1d3b63", "has_biome_tags": False},
+    {"id": "shallow_ocean", "color_hex": "#2f6ea8", "has_biome_tags": False},
+    {"id": "sand", "color_hex": "#e3d9a4", "has_biome_tags": True},
+    {"id": "soil_low", "color_hex": "#6f8f4a", "has_biome_tags": True},
+    {"id": "soil_high", "color_hex": "#4f7a38", "has_biome_tags": True},
+    {"id": "mountains", "color_hex": "#8b8b8b", "has_biome_tags": True},
+    {"id": "lava0", "color_hex": "#c1440e", "has_biome_tags": False},
+    {"id": "ice", "color_hex": "#cfe8f5", "has_biome_tags": False},
+]
+TOP_TILE_IDS: list[str] = ["top_forest", "top_rock", "top_flowers"]
+WATER_TILES = frozenset({"deep_ocean", "shallow_ocean", "water"})
+
+ACTOR_ASSETS: list[dict[str, Any]] = [
+    {"id": "human", "race": "human", "asset_type": "actor"},
+    {"id": "elf", "race": "elf", "asset_type": "actor"},
+    {"id": "dwarf", "race": "dwarf", "asset_type": "actor"},
+    {"id": "orc", "race": "orc", "asset_type": "actor"},
+    {"id": "dragon", "race": "dragon", "asset_type": "actor"},
+    {"id": "wolf", "race": "wolf", "asset_type": "actor"},
+    {"id": "bear", "race": "bear", "asset_type": "actor"},
+    {"id": "chicken", "race": "chicken", "asset_type": "actor"},
+    {"id": "kraken", "race": "kraken", "asset_type": "actor"},
+    {"id": "cthulhu", "race": "cthulhu", "asset_type": "actor"},
+]
+WATER_ACTORS = frozenset({"kraken", "cthulhu"})
+
+GOD_POWERS: list[dict[str, Any]] = [
+    {"id": "bless", "tab_id": "nature", "target_type": "tile", "supports_radius": True},
+    {"id": "curse", "tab_id": "nature", "target_type": "tile", "supports_radius": True},
+    {"id": "rain", "tab_id": "weather", "target_type": "tile", "supports_radius": True},
+    {"id": "fire", "tab_id": "disasters", "target_type": "tile", "supports_radius": True},
+    {"id": "bomb", "tab_id": "disasters", "target_type": "tile"},
+    {"id": "meteorite", "tab_id": "disasters", "target_type": "tile"},
+    {"id": "tsar_bomba", "tab_id": "disasters", "target_type": "tile"},
+    {"id": "grey_goo", "tab_id": "disasters", "target_type": "tile"},
+    {"id": "madness", "tab_id": "nature", "target_type": "global", "is_toggle": True},
+    {"id": "finger", "tab_id": "nature", "target_type": "mouse"},
+]
+
+TIME_SCALES: list[dict[str, Any]] = [
+    {"id": "slow_mo", "multiplier": 0.25},
+    {"id": "x1", "multiplier": 1.0},
+    {"id": "x2", "multiplier": 2.0},
+    {"id": "x3", "multiplier": 3.0},
+    {"id": "x4", "multiplier": 4.0},
+    {"id": "x5", "multiplier": 5.0},
+    {"id": "x10", "multiplier": 10.0},
+    {"id": "x15", "multiplier": 15.0},
+    {"id": "x20", "multiplier": 20.0},
+    {"id": "x40", "multiplier": 40.0},
+]
+
+# World law ids named in GAME_API.md section 6.
+WORLD_LAWS: list[str] = [
+    "world_law_diplomacy",
+    "world_law_rebellions",
+    "world_law_old_age",
+    "world_law_hunger",
+    "world_law_kingdom_expansion",
+    "world_law_disasters_nature",
+    "world_law_civ_army",
+]
+
+# Age ids from GAME_API.md section 6.
+AGES: list[str] = [
+    "age_hope",
+    "age_sun",
+    "age_dark",
+    "age_tears",
+    "age_moon",
+    "age_chaos",
+    "age_wonders",
+    "age_ice",
+    "age_ash",
+    "age_despair",
+    "age_unknown",
+]
+
+# What a save captures: the world itself. `tick` and `power_log` stay out because
+# they are bridge-side observation state, not world state: `tick` must keep
+# rising across polls and `power_log` is an append-only history that tests read.
+# `ext` stays out too, because it holds handler-private state for the running bridge.
+SNAPSHOT_FIELDS: tuple[str, ...] = (
+    "width",
+    "height",
+    "seed",
+    "year",
+    "game_time",
+    "paused",
+    "speed_id",
+    "kingdoms",
+    "cities",
+    "actors",
+    "wars",
+    "alliances",
+    "laws",
+    "ages",
+    "age_id",
+    "next_age_id",
+    "age_seconds_to_next",
+    "age_paused",
+    "event_ring",
+    "terrain",
+    "scripted_events",
+    "population_lifetime",
+    "kingdoms_ever_created",
+    "cities_ever_created",
+    "window_active",
+    "current_window",
+    "loading",
+    "world_loaded",
+    "next_actor_id",
+)
+
+
+def year_for_game_time(game_time: float) -> int:
+    """Year formula from GAME_API.md section 4: 60 game seconds per year, year 1 first."""
+    return int(game_time / SECONDS_PER_YEAR) + 1
+
+
+@dataclass
+class Kingdom:
+    """One kingdom on the map."""
+
+    id: int
+    name: str
+    race: str = "human"
+    color_hex: str = "#ffffff"
+    king_actor_id: int | None = None
+    capital_city_id: int | None = None
+    wild: bool = False
+    created_year: int = 1
+    alive: bool = True
+
+
+@dataclass
+class City:
+    """One city on the map."""
+
+    id: int
+    name: str
+    kingdom_id: int
+    x: int
+    y: int
+    leader_actor_id: int | None = None
+    buildings: int = 1
+    created_year: int = 1
+    alive: bool = True
+
+
+@dataclass
+class Actor:
+    """One unit on the map."""
+
+    id: int
+    name: str
+    race: str
+    x: int
+    y: int
+    kingdom_id: int | None = None
+    city_id: int | None = None
+    age: int = 1
+    level: int = 1
+    health: int = 100
+    max_health: int = 100
+    kills: int = 0
+    alive: bool = True
+    is_king: bool = False
+    is_favorite: bool = False
+    traits: list[str] = field(default_factory=list)
+
+
+@dataclass
+class War:
+    """One war. `attacker_ids` and `defender_ids` hold kingdom ids."""
+
+    id: int
+    name: str
+    type_id: str = "normal"
+    attacker_ids: list[int] = field(default_factory=list)
+    defender_ids: list[int] = field(default_factory=list)
+    started_year: int = 1
+    alive: bool = True
+
+
+@dataclass
+class Alliance:
+    """One alliance between kingdoms."""
+
+    id: int
+    name: str
+    kingdom_ids: list[int] = field(default_factory=list)
+    created_year: int = 1
+    alive: bool = True
+
+
+@dataclass
+class Law:
+    """One world law and its switch."""
+
+    id: str
+    enabled: bool = True
+
+
+@dataclass
+class FakeWorld:
+    """Everything the fake bridge commands read and write.
+
+    `saves` maps a save name to a deep copy of the world state (see `save`).
+    `power_log` records one entry per accepted `invoke_power`, `spawn` and
+    `paint_tile` call. `ext` is free space for handler modules.
+    """
+
+    width: int = 96
+    height: int = 96
+    seed: int = 1
+    year: int = 1
+    game_time: float = 0.0
+    paused: bool = False
+    speed_id: str | None = "x1"
+
+    kingdoms: list[Kingdom] = field(default_factory=list)
+    cities: list[City] = field(default_factory=list)
+    actors: list[Actor] = field(default_factory=list)
+    wars: list[War] = field(default_factory=list)
+    alliances: list[Alliance] = field(default_factory=list)
+    laws: list[Law] = field(default_factory=list)
+    ages: list[str] = field(default_factory=list)
+    age_id: str = "age_hope"
+    next_age_id: str = "age_sun"
+    age_seconds_to_next: float = 30.0
+    age_paused: bool = False
+
+    event_ring: list[RawEvent] = field(default_factory=list)
+    power_log: list[dict[str, Any]] = field(default_factory=list)
+    saves: dict[str, Any] = field(default_factory=dict)
+    ext: dict[str, Any] = field(default_factory=dict)
+
+    tick: int = 0
+    population_lifetime: int = 0
+    kingdoms_ever_created: int = 0
+    cities_ever_created: int = 0
+    window_active: bool = False
+    current_window: str | None = None
+    loading: bool = False
+    # False stands for the main menu: no playable world at all.
+    world_loaded: bool = True
+
+    next_actor_id: int = 1
+    terrain: dict[tuple[int, int], dict[str, str]] = field(default_factory=dict)
+    scripted_events: list[tuple[int, str, dict[str, Any]]] = field(default_factory=list)
+
+    # Counters read by `get_world_state`.
+
+    @property
+    def population_alive(self) -> int:
+        """Living actors."""
+        return sum(1 for actor in self.actors if actor.alive)
+
+    @property
+    def kingdoms_alive(self) -> int:
+        """Living kingdoms."""
+        return sum(1 for kingdom in self.kingdoms if kingdom.alive)
+
+    @property
+    def cities_alive(self) -> int:
+        """Living cities."""
+        return sum(1 for city in self.cities if city.alive)
+
+    # Lookups.
+
+    def kingdom(self, kingdom_id: int) -> Kingdom | None:
+        """Kingdom by id, or None."""
+        return next((kingdom for kingdom in self.kingdoms if kingdom.id == kingdom_id), None)
+
+    def city(self, city_id: int) -> City | None:
+        """City by id, or None."""
+        return next((city for city in self.cities if city.id == city_id), None)
+
+    def actor(self, actor_id: int) -> Actor | None:
+        """Actor by id, or None."""
+        return next((actor for actor in self.actors if actor.id == actor_id), None)
+
+    def kingdom_cities(self, kingdom_id: int) -> list[City]:
+        """Living cities of one kingdom, oldest id first."""
+        return [city for city in self.cities if city.kingdom_id == kingdom_id and city.alive]
+
+    def kingdom_actors(self, kingdom_id: int) -> list[Actor]:
+        """Living actors of one kingdom."""
+        return [actor for actor in self.actors if actor.kingdom_id == kingdom_id and actor.alive]
+
+    def actors_at(self, x: int, y: int) -> list[Actor]:
+        """Living actors standing on one tile."""
+        return [actor for actor in self.actors if actor.alive and actor.x == x and actor.y == y]
+
+    # Time, events and counters.
+
+    def touch(self) -> None:
+        """Mark that something changed, so callers polling `tick` see progress."""
+        self.tick += 1
+
+    def advance(self, years: int) -> None:
+        """Move the clock forward and fire scripted events that fall due."""
+        if years < 0:
+            raise ValueError("years must be >= 0")
+        for _ in range(years):
+            self.game_time += SECONDS_PER_YEAR
+            self.year = year_for_game_time(self.game_time)
+            self.touch()
+            self._fire_scripted_events()
+
+    def add_event(self, asset_id: str, **fields: Any) -> RawEvent:
+        """Append one chronicle line with the next sequence number."""
+        seq = self.event_ring[-1].seq + 1 if self.event_ring else 1
+        fields.setdefault("game_time", self.game_time)
+        fields.setdefault("year", self.year)
+        event = RawEvent(seq=seq, asset_id=asset_id, **fields)
+        self.event_ring.append(event)
+        return event
+
+    def _fire_scripted_events(self) -> None:
+        due = [entry for entry in self.scripted_events if entry[0] <= self.year]
+        for entry in due:
+            self.scripted_events.remove(entry)
+            self.add_event(entry[1], **entry[2])
+
+    # Tiles.
+
+    def tile_at(self, x: int, y: int) -> dict[str, Any]:
+        """Ground id, top id and height at one cell, with painted cells applied."""
+        tile_id, top_id = self._base_tile(x, y)
+        painted = self.terrain.get((x, y))
+        if painted:
+            tile_id = painted.get("tile_id", tile_id)
+            top_id = painted.get("top_id", top_id)
+        return {"tile_id": tile_id, "top_id": top_id, "height": self._height_at(x, y)}
+
+    def paint_tile(
+        self, x: int, y: int, *, tile_id: str | None = None, top_id: str | None = None
+    ) -> None:
+        """Replace the ground tile, the top tile, or both at one cell."""
+        entry = self.terrain.setdefault((x, y), {})
+        if tile_id is not None:
+            entry["tile_id"] = tile_id
+        if top_id is not None:
+            entry["top_id"] = top_id
+
+    def is_water(self, x: int, y: int) -> bool:
+        """True when the ground at (x, y) is water."""
+        return self.tile_at(x, y)["tile_id"] in WATER_TILES
+
+    def _base_tile(self, x: int, y: int) -> tuple[str, str | None]:
+        edge = 3
+        beach = 6
+        if x < edge or y < edge or x >= self.width - edge or y >= self.height - edge:
+            return "deep_ocean", None
+        if x < beach or y < beach or x >= self.width - beach or y >= self.height - beach:
+            return "sand", None
+        if (x * 7 + y * 11 + self.seed) % 23 == 0:
+            return "soil_high", "top_forest"
+        return "soil_high", None
+
+    def _height_at(self, x: int, y: int) -> int:
+        return 10 + (x * 7 + y * 13 + self.seed) % 5
+
+    # Actors added by spawn.
+
+    def add_actor(
+        self,
+        species_id: str,
+        x: int,
+        y: int,
+        *,
+        kingdom_id: int | None = None,
+        city_id: int | None = None,
+        name: str | None = None,
+        adult: bool = False,
+    ) -> Actor:
+        """Create one actor with the next id and append it to the world."""
+        actor = Actor(
+            id=self.next_actor_id,
+            name=name or f"{species_id} {self.next_actor_id}",
+            race=species_id,
+            x=x,
+            y=y,
+            kingdom_id=kingdom_id,
+            city_id=city_id,
+            age=18 if adult else 1,
+        )
+        self.next_actor_id += 1
+        self.actors.append(actor)
+        self.population_lifetime += 1
+        return actor
+
+    # Saves.
+
+    def snapshot(self) -> dict[str, Any]:
+        """Deep copy of the saved world state (see `SNAPSHOT_FIELDS`)."""
+        return {name: copy.deepcopy(getattr(self, name)) for name in SNAPSHOT_FIELDS}
+
+    def restore(self, state: Mapping[str, Any]) -> None:
+        """Replace this world's state with a snapshot taken earlier."""
+        for name in SNAPSHOT_FIELDS:
+            setattr(self, name, copy.deepcopy(state[name]))
+
+    def save(self, name: str) -> None:
+        """Store a snapshot under a save name."""
+        self.saves[name] = self.snapshot()
+
+    def load(self, name: str) -> None:
+        """Restore the snapshot stored under a save name."""
+        self.restore(self.saves[name])
+
+
+def find_asset(catalog: list[dict[str, Any]], asset_id: str) -> dict[str, Any] | None:
+    """Return the catalog entry with this id, or None."""
+    return next((entry for entry in catalog if entry.get("id") == asset_id), None)
