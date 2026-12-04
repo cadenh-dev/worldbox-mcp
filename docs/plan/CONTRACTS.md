@@ -331,7 +331,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | mana (h06) | `mana_status` | all |
 | events (h09) | `subscribe`, `unsubscribe`, `wait_events` (long poll ≤ 60 s), `recent_events` | all |
 | history (h12, h13) | `stats_series`, `history_summary`, `highlights` | all |
-| speech (c04) | `speak` | god, narrator, director, human |
+| speech (c04, c01) | `speak`; `create_character` (c01: god, narrator, director; explicit roles; refused with `GAME_REJECTED` once the caller has a sheet; listed for every allowed role, per-identity hiding is a later registry feature) | god, narrator, director, human |
 | memory (c05, c06) | `journal_write`, `journal_read`, `bible_read`, `bible_propose` | all |
 | rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god, human (list tools: all) |
 | camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean` | director, human |
