@@ -261,6 +261,16 @@ async def test_plot_start_rejects_an_unknown_type_with_suggestions(app: Starlett
     assert len(body["error"]["did_you_mean"]) <= 5
 
 
+async def test_a_missing_author_beats_an_unknown_type(app: Starlette) -> None:
+    """The author is resolved first, as the real command does."""
+    status, body = await post(
+        app, "aigod_plot_start", {"author_actor_id": 9999, "type_id": "no_such_plot"}
+    )
+    assert status == 400
+    assert body["error"]["code"] == "BAD_ARGS"
+    assert body["error"]["message"] == "actor 9999 not found"
+
+
 async def test_plot_start_refuses_when_the_role_does_not_fit(
     app: Starlette, fake_world: FakeWorld
 ) -> None:

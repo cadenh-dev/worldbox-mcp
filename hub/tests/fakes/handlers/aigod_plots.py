@@ -47,7 +47,10 @@ ACTIVE = "active"
 FINISHED = "finished"
 CANCELLED = "cancelled"
 
-# `PlotsLibrary` 0.51.2: id -> group. Roles are the `can_be_done_by_*` flags.
+# `PlotsLibrary` 0.51.2. `roles` are the `can_be_done_by_*` flags; `min_level`
+# is `PlotAsset.min_level`. `money_cost`, renown and the delegates are not
+# modelled: a forced start does not spend money and the fixture actors carry no
+# renown, so those gates would only add noise here.
 PLOT_TYPES: list[dict[str, Any]] = [
     {"id": "rebellion", "group": "diplomacy", "roles": ["leader"], "min_level": 2},
     {"id": "new_war", "group": "diplomacy", "roles": ["king"], "min_level": 3},
