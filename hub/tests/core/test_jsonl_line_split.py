@@ -59,6 +59,26 @@ def test_reader_raises_on_invalid_middle_record(tmp_path: Path) -> None:
         list(JsonlReader(path, TextRecord))
 
 
+@pytest.mark.parametrize("tail", [b"", b"\n", b"\n \r\n\n"])
+def test_reader_skips_a_torn_multibyte_final_record(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, tail: bytes
+) -> None:
+    path = tmp_path / "records.jsonl"
+    # The last record is cut inside a two-byte UTF-8 character.
+    path.write_bytes(b'{"text":"first"}\n{"text":"caf\xc3' + tail)
+
+    assert list(JsonlReader(path, TextRecord)) == [TextRecord(text="first")]
+    assert "skipping invalid trailing jsonl line" in caplog.text
+
+
+def test_reader_raises_on_an_undecodable_middle_record(tmp_path: Path) -> None:
+    path = tmp_path / "records.jsonl"
+    path.write_bytes(b'{"text":"first"}\n{"text":"caf\xc3"}\n{"text":"last"}\n')
+
+    with pytest.raises(UnicodeDecodeError):
+        list(JsonlReader(path, TextRecord))
+
+
 @pytest.fixture
 def replay_event() -> Event:
     return Event(
