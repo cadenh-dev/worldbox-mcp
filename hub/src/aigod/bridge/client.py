@@ -13,7 +13,7 @@ import httpx
 
 from aigod.contracts.config import HubConfig
 from aigod.contracts.errors import HubError, HubErrorCode
-from aigod.core.config import GAME_DIR_NOT_FOUND
+from aigod.core.config import require_game_dir
 
 # Three retries after a BUSY response. The test patches `asyncio.sleep`.
 _BUSY_DELAYS_S = (0.2, 0.5, 1.0)
@@ -38,14 +38,19 @@ class _Secret:
 
 
 class HubBridgeClient:
-    """`BridgePort` over the bridge HTTP API. The token is never logged or repr'd."""
+    """`BridgePort` over the bridge HTTP API. The token is never logged or repr'd.
+
+    The token is resolved on the first request and then cached. Startup does
+    not need a token source. A 401 `UNAUTHORIZED` drops the cache and reads
+    `WorldBoxBridge.cfg` once more.
+    """
 
     def __init__(self, config: HubConfig) -> None:
+        self._config = config
         self._base_url = config.bridge.url.rstrip("/")
-        self._secret = _Secret(_resolve_token(config))
+        self._secret: _Secret | None = None
         self._http = httpx.AsyncClient(
             base_url=self._base_url,
-            headers={"Authorization": f"Bearer {self._secret.get()}"},
             timeout=_CALL_TIMEOUT_S,
             trust_env=False,
         )
@@ -67,36 +72,41 @@ class HubBridgeClient:
         await self._http.aclose()
 
     async def health(self) -> dict[str, Any]:
-        """GET /health. Returns the JSON object."""
-        return await self._request("GET", "/health")
+        """GET /health and return the inner result object."""
+        payload = await self._request("GET", "/health")
+        return _result(payload)
 
     async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         """POST /cmd and return the result object."""
         payload = await self._request("POST", "/cmd", {"name": name, "args": args})
-        result = payload.get("result", {})
-        if not isinstance(result, dict):
-            raise HubError(HubErrorCode.INTERNAL, "bridge result was not an object")
-        return result
+        return _result(payload)
+
+    async def _ensure_token(self) -> None:
+        if self._secret is not None:
+            return
+        token = _resolve_token(self._config)
+        self._secret = _Secret(token)
+        self._http.headers["Authorization"] = f"Bearer {token}"
 
     async def _request(
         self, method: str, path: str, body: dict[str, Any] | None = None
     ) -> dict[str, Any]:
+        refreshed = False
         response: httpx.Response | None = None
-        for attempt in range(len(_BUSY_DELAYS_S) + 1):
+        attempt = 0
+        while True:
+            await self._ensure_token()
             try:
                 response = await self._http.request(method, path, json=body)
-            except httpx.ConnectError:
-                raise HubError(
-                    HubErrorCode.BRIDGE_UNAVAILABLE,
-                    "the bridge refused the connection",
-                ) from None
-            except httpx.RequestError:
-                raise HubError(
-                    HubErrorCode.BRIDGE_UNAVAILABLE,
-                    "the bridge is unavailable",
-                ) from None
+            except httpx.RequestError as exc:
+                raise _transport_error(exc) from None
             if _is_busy(response) and attempt < len(_BUSY_DELAYS_S):
                 await asyncio.sleep(_BUSY_DELAYS_S[attempt])
+                attempt += 1
+                continue
+            if _is_unauthorized(response) and not refreshed:
+                refreshed = True
+                self._secret = None
                 continue
             break
         if response is None:
@@ -136,8 +146,50 @@ class HubBridgeClient:
         detail: dict[str, Any] = {"bridge_code": bridge_code}
         if error.get("did_you_mean") is not None:
             detail["did_you_mean"] = error["did_you_mean"]
-        token = self._secret.get()
+        if bridge_code == "GAME_CRASH":
+            command = error.get("command")
+            if isinstance(command, str) and command != "":
+                detail["command"] = command
+            exception = error.get("exception")
+            text = _exception_text(exception)
+            if text is not None:
+                detail["exception"] = text
+        token = "" if self._secret is None else self._secret.get()
         return HubError(hub_code, _redact(message, token), _redact(detail, token))
+
+
+def _result(payload: dict[str, Any]) -> dict[str, Any]:
+    result = payload.get("result", {})
+    if not isinstance(result, dict):
+        raise HubError(HubErrorCode.INTERNAL, "bridge result was not an object")
+    return result
+
+
+def _exception_text(exception: object) -> str | None:
+    if isinstance(exception, str) and exception != "":
+        return exception
+    if isinstance(exception, dict):
+        message = exception.get("message")
+        if isinstance(message, str) and message != "":
+            return message
+    return None
+
+
+def _transport_error(exc: httpx.RequestError) -> HubError:
+    if isinstance(exc, httpx.ConnectError):
+        reason = "connect"
+        message = "the bridge refused the connection"
+    elif isinstance(exc, httpx.TimeoutException):
+        reason = "timeout"
+        message = "the bridge timed out; a read timeout may mean the command ran"
+    else:
+        reason = "protocol"
+        message = "the bridge response could not be read"
+    return HubError(
+        HubErrorCode.BRIDGE_UNAVAILABLE,
+        message,
+        {"reason": reason, "bridge_code": "BRIDGE_UNAVAILABLE"},
+    )
 
 
 def _is_busy(response: httpx.Response) -> bool:
@@ -153,16 +205,24 @@ def _is_busy(response: httpx.Response) -> bool:
     return isinstance(error, dict) and error.get("code") == "BUSY"
 
 
+def _is_unauthorized(response: httpx.Response) -> bool:
+    if response.status_code != 401:
+        return False
+    try:
+        payload = response.json()
+    except json.JSONDecodeError:
+        return False
+    if not isinstance(payload, dict):
+        return False
+    error = payload.get("error")
+    return isinstance(error, dict) and error.get("code") == "UNAUTHORIZED"
+
+
 def _resolve_token(config: HubConfig) -> str:
     current = os.environ.get(config.bridge.token_env, "").strip()
     if current:
         return current
-    if config.game.dir == GAME_DIR_NOT_FOUND:
-        raise HubError(
-            HubErrorCode.NOT_FOUND,
-            "WorldBox folder was not found. Set game.dir in hub.toml.",
-        )
-    cfg_path = _cfg_path(config)
+    cfg_path = require_game_dir(config) / "BepInEx" / "config" / "WorldBoxBridge.cfg"
     if not cfg_path.is_file():
         raise HubError(
             HubErrorCode.NOT_FOUND,
@@ -171,18 +231,14 @@ def _resolve_token(config: HubConfig) -> str:
     return _read_token(cfg_path)
 
 
-def _cfg_path(config: HubConfig) -> Path:
-    return Path(config.game.dir) / "BepInEx" / "config" / "WorldBoxBridge.cfg"
-
-
 def _read_token(path: Path) -> str:
     # utf-8-sig strips a BOM. The file is INI-like key = value under [Bridge].
     text = path.read_text(encoding="utf-8-sig")
     parser = configparser.ConfigParser(interpolation=None)
     try:
         parser.read_string(text)
-    except configparser.Error as exc:
-        raise HubError(HubErrorCode.NOT_FOUND, "WorldBoxBridge.cfg could not be read") from exc
+    except configparser.Error:
+        raise HubError(HubErrorCode.NOT_FOUND, "WorldBoxBridge.cfg could not be read") from None
     section = next((name for name in parser.sections() if name.lower() == "bridge"), None)
     if section is None:
         raise HubError(HubErrorCode.NOT_FOUND, "WorldBoxBridge.cfg has no Bridge section")

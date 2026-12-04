@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import ast
 import inspect
+import os
 from pathlib import Path
 
 import pytest
 
-from aigod.contracts.config import TtsConfig
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core import config
 
@@ -231,7 +231,17 @@ def test_stats_db_auto_per_os(tmp_path: Path) -> None:
     assert linux == home / ".config" / "unity3d" / "mkarpenko" / "WorldBox" / "stats.s3db"
 
 
-def test_load_still_succeeds_when_game_is_missing(tmp_path: Path) -> None:
+def test_relative_config_dir_is_absolute(tmp_path: Path) -> None:
+    config_dir = tmp_path / "repo" / "config"
+    config_dir.mkdir(parents=True)
+    cwd = tmp_path / "repo" / "hub"
+    cwd.mkdir()
+    found = config.resolve_config_dir("../config", cwd=cwd, home=tmp_path, environ={})
+    assert found == Path(os.path.abspath(config_dir))
+    assert found.is_absolute()
+
+
+def test_load_keeps_auto_and_cuda_device(tmp_path: Path) -> None:
     repo = tmp_path / "repo"
     config_dir = repo / "config"
     config_dir.mkdir(parents=True)
@@ -249,11 +259,11 @@ def test_load_still_succeeds_when_game_is_missing(tmp_path: Path) -> None:
         read_registry=_no_registry,
         windows_steam_default=tmp_path / "unused",
     )
-    assert loaded.game.dir == config.GAME_DIR_NOT_FOUND
+    assert loaded.game.dir == "auto"
     assert Path(loaded.game.stats_db) == (
         home / ".config" / "unity3d" / "mkarpenko" / "WorldBox" / "stats.s3db"
     )
-    assert "device" not in TtsConfig.model_fields
+    assert loaded.tts.device == "cuda"
     assert loaded.tts.engine == "kokoro"
 
 
@@ -296,10 +306,66 @@ def test_committed_hub_toml_resolves_from_another_directory(
     )
     assert Path(loaded.hub.episodes_dir) == REPO / "episodes"
     assert Path(loaded.hub.data_dir) == REPO / "data"
-    assert Path(loaded.game.dir) == Path("C:/Program Files (x86)/Steam/steamapps/common/worldbox")
+    assert loaded.game.dir == "auto"
+    assert loaded.tts.device == "auto"
     assert Path(loaded.game.stats_db) == (
         Path.home() / "AppData" / "LocalLow" / "mkarpenko" / "WorldBox" / "stats.s3db"
     )
+
+
+def test_game_dir_path_resolves_auto_over_a_tmp_steam_tree(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    config_dir = repo / "config"
+    config_dir.mkdir(parents=True)
+    text = MINIMAL.replace('dir = "C:/Games/worldbox"', 'dir = "auto"')
+    (config_dir / "hub.toml").write_text(text, encoding="utf-8")
+    steam = tmp_path / "Steam"
+    game = _worldbox(steam)
+    _write_vdf(steam, [steam])
+    loaded = config.load_hub_config(
+        config_dir / "hub.toml",
+        platform="win32",
+        home=tmp_path / "home",
+        environ={},
+        read_registry=_no_registry,
+        windows_steam_default=tmp_path / "unused-steam",
+    )
+    assert loaded.game.dir == "auto"
+    found = config.game_dir_path(
+        loaded,
+        platform="win32",
+        home=tmp_path / "home",
+        environ={},
+        read_registry=lambda: str(steam),
+    )
+    assert found == game
+
+
+def test_require_game_dir_missing_auto_raises_not_found(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    config_dir = repo / "config"
+    config_dir.mkdir(parents=True)
+    text = MINIMAL.replace('dir = "C:/Games/worldbox"', 'dir = "auto"')
+    (config_dir / "hub.toml").write_text(text, encoding="utf-8")
+    steam = tmp_path / "empty-steam"
+    (steam / "steamapps").mkdir(parents=True)
+    loaded = config.load_hub_config(
+        config_dir / "hub.toml",
+        platform="win32",
+        home=tmp_path / "home",
+        environ={},
+        read_registry=_no_registry,
+    )
+    with pytest.raises(HubError) as exc:
+        config.require_game_dir(
+            loaded,
+            platform="win32",
+            home=tmp_path / "home",
+            environ={},
+            read_registry=lambda: str(steam),
+        )
+    assert exc.value.code == HubErrorCode.NOT_FOUND
+    assert exc.value.message == "WorldBox folder not found; set game.dir in hub.toml"
 
 
 def test_other_config_files_load(tmp_path: Path) -> None:
