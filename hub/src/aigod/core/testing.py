@@ -43,8 +43,19 @@ def make_test_config_dir(root: Path) -> Path:
     directory = Path(root) / "config"
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "gods.toml").write_text(_GODS_TOML, encoding="utf-8")
-    (directory / "importance.toml").write_text(_importance_text(), encoding="utf-8")
+    write_test_importance(directory)
     return directory
+
+
+def write_test_importance(directory: Path) -> Path:
+    """Write `importance.toml` into a test config folder and return its path.
+
+    The events service needs it in every config folder (h08). Tests that build
+    their own config folder call this next to writing `gods.toml`.
+    """
+    path = Path(directory) / "importance.toml"
+    path.write_text(_importance_text(), encoding="utf-8")
+    return path
 
 
 def _importance_text() -> str:
