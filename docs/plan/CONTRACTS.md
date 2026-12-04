@@ -441,7 +441,7 @@ data/
 ## 11. Overlay websocket messages (`/ws`, JSON, hub → page)
 | `type` | Fields |
 |---|---|
-| `god_state` | `gods:[{god_id, name, color_hex, mana, mana_max, patron_kingdom_id?, portrait_urls:{emotion: url}}]` (any subset of the four emotions; pages fall back to `neutral`, then to a `color_hex` disc) |
+| `god_state` | `gods:[{god_id, name, title?, color_hex, mana, mana_max, patron_kingdom_id?, portrait_urls:{emotion: url}}]` (any subset of the four emotions; pages fall back to `neutral`, then to a `color_hex` disc; `title` is the character sheet title, null without a sheet) |
 | `speak_start` | `cue_id, god_id, text, emotion, audio_url?, duration_s` |
 | `speak_end` | `cue_id, god_id` |
 | `subtitle` | `text, speaker?, duration_s` |
