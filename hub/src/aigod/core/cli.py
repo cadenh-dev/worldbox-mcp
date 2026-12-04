@@ -20,7 +20,8 @@ def package_version(package: str = PACKAGE) -> str:
     try:
         return version(package)
     except PackageNotFoundError:
-        return importlib.import_module(package).__version__
+        module = importlib.import_module(package)
+        return getattr(module, "__version__", "0.0.0")
 
 
 def discover_commands(package: str = COMMANDS_PACKAGE) -> list[str]:
