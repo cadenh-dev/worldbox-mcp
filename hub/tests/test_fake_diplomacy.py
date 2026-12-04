@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from importlib import import_module
+from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import pytest
@@ -389,3 +392,69 @@ async def test_fractional_id_is_bad_args(bridge: Any) -> None:
         bridge, "aigod_war_start", {"attacker_kingdom_id": 1.5, "defender_kingdom_id": 3}
     )
     assert error.message == "attacker_kingdom_id: must be an integer"
+
+
+@pytest.fixture
+def g06_diplomacy(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1]))
+    return import_module("livecheck.checks.g06_diplomacy")
+
+
+async def test_live_check_polls_after_approved_rebellion(
+    bridge: Any, fake_world: FakeWorld, g06_diplomacy: ModuleType
+) -> None:
+    fake_world.kingdoms.append(Kingdom(id=5, name="Freehold"))
+    fake_world.ext["alliance_join_refusals"] = {(5, 2)}
+    fake_world.paused = False
+    events: list[str] = []
+
+    def ask(question: str) -> bool:
+        events.append(question)
+        return True
+
+    class ReportingBridge:
+        async def call(self, command: str, args: dict[str, Any]) -> dict[str, Any]:
+            result = await bridge.call(command, args)
+            events.append(command)
+            if command == "aigod_city_rebel":
+                fake_world.kingdoms.append(Kingdom(id=6, name="New kingdom"))
+            return result
+
+    steps = await g06_diplomacy.run(ReportingBridge(), ask)
+    assert all(passed for _, passed, _ in steps), steps
+    assert any(
+        command == "aigod_alliance_join" and detail.startswith("skipped")
+        for command, _, detail in steps
+    )
+    assert [alliance.id for alliance in fake_world.alliances if alliance.alive] == [1]
+    permission = next(i for i, event in enumerate(events) if "permanently split" in event)
+    rebel = events.index("aigod_city_rebel")
+    poll = events.index("list_kingdoms", rebel)
+    visible = next(i for i, event in enumerate(events) if "Do you see the new kingdom" in event)
+    assert permission < rebel < poll < visible
+
+
+async def test_live_check_dissolves_alliance_after_failed_join(
+    bridge: Any, fake_world: FakeWorld, g06_diplomacy: ModuleType
+) -> None:
+    class JoinFailureBridge:
+        async def call(self, command: str, args: dict[str, Any]) -> dict[str, Any]:
+            if command == "aigod_alliance_join":
+                raise RuntimeError("join failed")
+            return await bridge.call(command, args)
+
+    steps: list[tuple[str, bool, str]] = []
+    await g06_diplomacy._check_alliance(
+        JoinFailureBridge(), lambda _: True, [(1, "A"), (2, "B"), (5, "C")], steps
+    )
+    assert ("aigod_alliance_join", False, "join failed") in steps
+    assert ("aigod_alliance_dissolve", True, "alliance 2 dissolved") in steps
+    assert [alliance.id for alliance in fake_world.alliances if alliance.alive] == [1]
+
+
+async def test_live_check_fails_when_no_city_meets_preconditions(
+    bridge: Any, g06_diplomacy: ModuleType
+) -> None:
+    steps: list[tuple[str, bool, str]] = []
+    await g06_diplomacy._check_rebellion(bridge, lambda _: False, steps)
+    assert steps == [("aigod_city_rebel", False, "no eligible city was found or verified in-game")]

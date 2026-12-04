@@ -63,6 +63,101 @@ def _members(alliances: list[Mapping[str, Any]]) -> set[int]:
     return members
 
 
+async def _list_wars(bridge: Any) -> list[Mapping[str, Any]]:
+    wars: list[Mapping[str, Any]] = []
+    while True:
+        page = await bridge.call("aigod_wars_list", {"limit": 500, "offset": len(wars)})
+        rows = _rows(page, "wars")
+        wars.extend(rows)
+        if page["has_more"] is False:
+            return wars
+        if not rows:
+            raise ValueError("war list returned an empty page with has_more=true")
+
+
+def _by_id(rows: list[Mapping[str, Any]], ident: int) -> Mapping[str, Any]:
+    return next((row for row in rows if row.get("id") == ident), {})
+
+
+async def _check_alliance(
+    bridge: Any, ask: Callable[[str], bool], free: list[tuple[int, str]], steps: list[Step]
+) -> None:
+    if len(free) < 2:
+        steps.append(
+            ("aigod_alliance_create", False, "need two kingdoms that are not in an alliance")
+        )
+        return
+
+    left_id, left_name = free[0]
+    right_id, right_name = free[1]
+    expected = sorted([left_id, right_id])
+    alliance_id = None
+    command = "aigod_alliance_create"
+    try:
+        created = await bridge.call(command, {"kingdom_ids": expected})
+        alliance_id = created.get("alliance_id")
+        if type(alliance_id) is not int:
+            raise ValueError(f"missing alliance_id in {created!r}")
+        listed = await bridge.call("aigod_alliances_list", {})
+        found = _by_id(_rows(listed, "alliances"), alliance_id)
+        if sorted(_int_list(found, "kingdom_ids")) != expected:
+            raise ValueError(
+                f"alliance {alliance_id} membership differs from {expected}: {found!r}"
+            )
+        steps.append((command, True, f"alliance {alliance_id}, {left_name} and {right_name}"))
+        formed = ask(f"An alliance formed between {left_name} and {right_name}. Do you see it?")
+        steps.append(("confirm alliance", formed, f"alliance {alliance_id}"))
+
+        command = "aigod_alliance_join"
+        if len(free) < 3:
+            steps.append((command, False, "need a third kingdom that is not in an alliance"))
+            return
+        third_id, third_name = free[2]
+        try:
+            joined = await bridge.call(
+                command, {"alliance_id": alliance_id, "kingdom_id": third_id}
+            )
+        except Exception as error:
+            if (
+                _code(error) == "GAME_REJECTED"
+                and getattr(error, "message", None)
+                == f"kingdom {third_id} does not like the alliance's members"
+            ):
+                steps.append((command, True, f"skipped, {error.message}"))
+                return
+            raise
+        expected = sorted([*expected, third_id])
+        listed = await bridge.call("aigod_alliances_list", {})
+        found = _by_id(_rows(listed, "alliances"), alliance_id)
+        if any(sorted(_int_list(row, "kingdom_ids")) != expected for row in (joined, found)):
+            raise ValueError(
+                f"expected members {expected}, join returned {joined!r}, list {found!r}"
+            )
+        steps.append((command, True, f"{third_name} joined alliance {alliance_id}"))
+        seen = ask(
+            f"{third_name} joined the alliance of {left_name} and {right_name}. Do you see it?"
+        )
+        steps.append(("confirm alliance joined", seen, f"alliance {alliance_id}"))
+    except Exception as error:
+        steps.append((command, False, str(error)))
+    finally:
+        if type(alliance_id) is int:
+            command = "aigod_alliance_dissolve"
+            try:
+                dissolved = await bridge.call(command, {"alliance_id": alliance_id})
+                listed = await bridge.call("aigod_alliances_list", {})
+                if dissolved.get("dissolved") is not True or _by_id(
+                    _rows(listed, "alliances"), alliance_id
+                ):
+                    raise ValueError(f"alliance {alliance_id} did not dissolve")
+            except Exception as error:
+                steps.append((command, False, str(error)))
+            else:
+                steps.append((command, True, f"alliance {alliance_id} dissolved"))
+                gone = ask(f"The alliance of {left_name} and {right_name} dissolved. Is it gone?")
+                steps.append(("confirm alliance dissolved", gone, f"alliance {alliance_id}"))
+
+
 async def _wait_ping(bridge: Any) -> Any:
     try:
         async with asyncio.timeout(180):
@@ -100,8 +195,7 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[Step]:
 
     try:
         kingdoms = _rows(await bridge.call("list_kingdoms", {}), "kingdoms")
-        cities = _rows(await bridge.call("list_cities", {}), "cities")
-        wars = _rows(await bridge.call("aigod_wars_list", {}), "wars")
+        wars = await _list_wars(bridge)
         alliances = _rows(await bridge.call("aigod_alliances_list", {}), "alliances")
     except Exception as error:
         steps.append(("read diplomacy", False, str(error)))
@@ -145,17 +239,28 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[Step]:
     if type(war_id) is not int:
         steps.append(("aigod_war_start", False, f"missing war_id in {started!r}"))
         return steps
-    steps.append(("aigod_war_start", True, f"war {war_id}: {attacker_name} vs {defender_name}"))
-    seen = ask(f"A war started between {attacker_name} and {defender_name}. Do you see it?")
-    steps.append(("confirm war", seen, f"{attacker_name} vs {defender_name}"))
+    try:
+        found = _by_id(await _list_wars(bridge), war_id)
+        if attacker_id not in _int_list(found, "attackers") or defender_id not in _int_list(
+            found, "defenders"
+        ):
+            raise ValueError(f"war {war_id} lists unexpected sides: {found!r}")
+        steps.append(("aigod_war_start", True, f"war {war_id}, {attacker_name} vs {defender_name}"))
+        seen = ask(f"A war started between {attacker_name} and {defender_name}. Do you see it?")
+        steps.append(("confirm war", seen, f"{attacker_name} vs {defender_name}"))
+    except Exception as error:
+        steps.append(("aigod_war_start", False, str(error)))
 
     try:
         ended = await bridge.call("aigod_war_end", {"war_id": war_id, "winner": "attackers"})
     except Exception as error:
         steps.append(("aigod_war_end", False, str(error)))
         return steps
-    if not isinstance(ended, Mapping) or ended.get("ended") is not True:
-        steps.append(("aigod_war_end", False, f"unexpected result {ended!r}"))
+    try:
+        if ended.get("ended") is not True or _by_id(await _list_wars(bridge), war_id):
+            raise ValueError(f"war {war_id} did not end")
+    except Exception as error:
+        steps.append(("aigod_war_end", False, str(error)))
         return steps
     steps.append(("aigod_war_end", True, f"war {war_id} ended, winner attackers"))
     over = ask(f"The war between {attacker_name} and {defender_name} has ended. Is it over?")
@@ -163,94 +268,57 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[Step]:
 
     allied = _members(alliances)
     free = [(ident, name) for ident, name in named if ident not in allied]
-    if len(free) < 2:
-        steps.append(
-            ("aigod_alliance_create", False, "need two kingdoms that are not in an alliance")
-        )
-        return steps
-    left_id, left_name = free[0]
-    right_id, right_name = free[1]
-    try:
-        created = await bridge.call("aigod_alliance_create", {"kingdom_ids": [left_id, right_id]})
-    except Exception as error:
-        steps.append(("aigod_alliance_create", False, str(error)))
-        return steps
-    alliance_id = created.get("alliance_id") if isinstance(created, Mapping) else None
-    if type(alliance_id) is not int:
-        steps.append(("aigod_alliance_create", False, f"missing alliance_id in {created!r}"))
-        return steps
-    steps.append(
-        (
-            "aigod_alliance_create",
-            True,
-            f"alliance {alliance_id}: {left_name} and {right_name}",
-        )
-    )
-
-    if len(free) >= 3:
-        third_id, third_name = free[2]
-        try:
-            joined = await bridge.call(
-                "aigod_alliance_join",
-                {"alliance_id": alliance_id, "kingdom_id": third_id},
-            )
-        except Exception as error:
-            steps.append(("aigod_alliance_join", False, str(error)))
-            return steps
-        members = joined.get("kingdom_ids") if isinstance(joined, Mapping) else None
-        ok = isinstance(members, list) and third_id in members
-        detail = f"{third_name} joined alliance {alliance_id}"
-        steps.append(("aigod_alliance_join", ok, detail if ok else f"unexpected result {joined!r}"))
-        question = (
-            f"{third_name} joined the alliance of {left_name} and {right_name}. Do you see it?"
-        )
-        if ok and not ask(question):
-            steps.append(("confirm alliance", False, f"alliance {alliance_id}"))
-        elif ok:
-            steps.append(("confirm alliance", True, f"alliance {alliance_id}"))
-    else:
-        steps.append(
-            ("aigod_alliance_join", False, "need a third kingdom that is not in an alliance")
-        )
-        formed = ask(f"An alliance formed between {left_name} and {right_name}. Do you see it?")
-        steps.append(("confirm alliance", formed, f"alliance {alliance_id}"))
-
-    try:
-        dissolved = await bridge.call("aigod_alliance_dissolve", {"alliance_id": alliance_id})
-    except Exception as error:
-        steps.append(("aigod_alliance_dissolve", False, str(error)))
-        return steps
-    if not isinstance(dissolved, Mapping) or dissolved.get("dissolved") is not True:
-        steps.append(("aigod_alliance_dissolve", False, f"unexpected result {dissolved!r}"))
-        return steps
-    steps.append(("aigod_alliance_dissolve", True, f"alliance {alliance_id} dissolved"))
-    gone = ask(f"The alliance of {left_name} and {right_name} was dissolved. Is it gone?")
-    steps.append(("confirm alliance dissolved", gone, f"alliance {alliance_id}"))
-
-    city = _rebel_city(cities, kingdoms)
-    if city is None:
-        steps.append(("aigod_city_rebel", False, "no city with a leader was listed"))
-        return steps
-    city_id, city_name = city
-    try:
-        rebelled = await bridge.call("aigod_city_rebel", {"city_id": city_id})
-    except Exception as error:
-        steps.append(("aigod_city_rebel", False, str(error)))
-        return steps
-    if not isinstance(rebelled, Mapping) or "new_kingdom_id" not in rebelled:
-        steps.append(("aigod_city_rebel", False, f"missing new_kingdom_id in {rebelled!r}"))
-        return steps
-    new_kingdom = rebelled.get("new_kingdom_id")
-    if new_kingdom is None:
-        detail = f"{city_name}: rebellion plot started, no new kingdom in this call"
-    else:
-        detail = f"{city_name}: new kingdom {new_kingdom}"
-    steps.append(("aigod_city_rebel", True, detail))
-    confirmed = ask(
-        f"A rebellion was started in {city_name}. Do you see the rebellion plot or the new kingdom?"
-    )
-    steps.append(("confirm rebellion", confirmed, detail))
+    await _check_alliance(bridge, ask, free, steps)
+    await _check_rebellion(bridge, ask, steps)
     return steps
+
+
+async def _check_rebellion(bridge: Any, ask: Callable[[str], bool], steps: list[Step]) -> None:
+    command = "aigod_city_rebel"
+    try:
+        kingdoms = _rows(await bridge.call("list_kingdoms", {}), "kingdoms")
+        cities = _rows(await bridge.call("list_cities", {}), "cities")
+        city = _rebel_city(cities, kingdoms, ask)
+        if city is None:
+            steps.append((command, False, "no eligible city was found or verified in-game"))
+            return
+        city_id, city_name = city
+        if not ask(
+            f"A rebellion in {city_name} will permanently split its kingdom if it succeeds. "
+            "Unpause the game, then confirm you want to start the rebellion."
+        ):
+            steps.append((command, True, "skipped, tester declined the permanent split"))
+            return
+        state = await bridge.call("aigod_world_time", {})
+        if state.get("paused") is not False:
+            steps.append((command, False, "unpause the game before starting a rebellion"))
+            return
+        before = _rows(await bridge.call("list_kingdoms", {}), "kingdoms")
+        rebelled = await bridge.call(command, {"city_id": city_id})
+        plot_id = rebelled.get("plot_id")
+        if type(plot_id) is not int or "new_kingdom_id" not in rebelled:
+            raise ValueError(f"expected plot_id and new_kingdom_id in {rebelled!r}")
+    except Exception as error:
+        steps.append((command, False, str(error)))
+        return
+
+    detail = f"{city_name}, rebellion plot {plot_id}"
+    steps.append((command, True, detail))
+    try:
+        async with asyncio.timeout(60):
+            while True:
+                current = _rows(await bridge.call("list_kingdoms", {}), "kingdoms")
+                if len(current) > len(before):
+                    break
+                await asyncio.sleep(1)
+    except TimeoutError:
+        steps.append(("rebellion split", False, "kingdom count did not increase within 60 seconds"))
+    except Exception as error:
+        steps.append(("rebellion split", False, str(error)))
+    else:
+        steps.append(("rebellion split", True, f"kingdom count increased to {len(current)}"))
+    confirmed = ask(f"Do you see the new kingdom formed by the rebellion in {city_name}?")
+    steps.append(("confirm rebellion", confirmed, detail))
 
 
 def _war_pair(
@@ -264,29 +332,33 @@ def _war_pair(
 
 
 def _rebel_city(
-    cities: list[Mapping[str, Any]], kingdoms: list[Mapping[str, Any]]
+    cities: list[Mapping[str, Any]],
+    kingdoms: list[Mapping[str, Any]],
+    ask: Callable[[str], bool],
 ) -> tuple[int, str] | None:
-    capitals = {row.get("capital_id") for row in kingdoms if type(row.get("capital_id")) is int}
-    kings = {row.get("id"): row.get("king_name") for row in kingdoms if type(row.get("id")) is int}
-    counts = {
-        row.get("id"): row.get("cities_count") for row in kingdoms if type(row.get("id")) is int
-    }
-    fallback: tuple[int, str] | None = None
     for city in cities:
         city_id = city.get("id")
-        if type(city_id) is not int:
+        leader = city.get("leader_name")
+        if type(city_id) is not int or not isinstance(leader, str) or not leader:
+            continue
+        kingdom = _by_id(kingdoms, city.get("kingdom_id"))
+        count = kingdom.get("cities_count")
+        capital = kingdom.get("capital_id")
+        if (
+            kingdom.get("wild") is not False
+            or type(count) is not int
+            or count < 2
+            or type(capital) is not int
+            or city_id == capital
+            or leader == kingdom.get("king_name")
+        ):
             continue
         name = str(city.get("name") or city_id)
-        leader = city.get("leader_name")
-        if not isinstance(leader, str) or leader == "":
-            continue
-        if fallback is None:
-            fallback = (city_id, name)
-        kingdom_id = city.get("kingdom_id")
-        several = counts.get(kingdom_id)
-        if city_id in capitals or leader == kings.get(kingdom_id):
-            continue
-        if type(several) is int and several < 2:
-            continue
-        return city_id, name
-    return fallback
+        # Upstream lists do not expose the leader's clan, plot, or actor id.
+        if ask(
+            f"For {name}, verify Diplomacy and Rebellions are enabled in World Laws. "
+            f"Is {leader} its living leader, a clan member and a unit of its civilized kingdom, "
+            "with no active plot?"
+        ):
+            return city_id, name
+    return None
