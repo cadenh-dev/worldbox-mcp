@@ -70,22 +70,8 @@ internal static class KingdomRenamer
 
         foreach (var army in world.armies)
         {
-            // Army.getKingdom() throws without a captain and a city, so compare
-            // the resolved kingdom through the same null-safe copy g08 uses.
-            if (!army.isRekt() && ArmyKingdom(army) == kingdom)
+            if (!army.isRekt() && army.getKingdom() == kingdom)
                 army.onKingdomNameChange();
         }
-    }
-
-    /// <summary>Null-safe copy of <c>Army.getKingdom()</c>, which throws with no captain and no city.</summary>
-    private static global::Kingdom? ArmyKingdom(global::Army army)
-    {
-        var captain = army.getCaptain();
-        if (captain != null && captain.isAlive() && captain.kingdom != null)
-            return captain.kingdom;
-        var city = army.getCity();
-        if (city != null && city.isAlive() && city.kingdom != null)
-            return city.kingdom;
-        return null;
     }
 }

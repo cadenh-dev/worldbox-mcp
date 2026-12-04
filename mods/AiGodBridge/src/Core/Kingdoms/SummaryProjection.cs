@@ -11,6 +11,7 @@ namespace AiGodBridge.Core.Kingdoms;
 public static class SummaryProjection
 {
     /// <summary>The keys of <c>MetaSummary</c>, in contract order.</summary>
+    // MetaResults.Summary builds the object directly and exposes no shared key list.
     public static readonly string[] Keys =
     {
         "type",

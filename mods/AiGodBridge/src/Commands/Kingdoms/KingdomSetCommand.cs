@@ -31,9 +31,7 @@ internal sealed class KingdomSetCommand : AiGodCommandBase
     public override JObject Schema => new SchemaBuilder()
         .Long("kingdom_id", 0, long.MaxValue)
         .Str("name", MetaName.MaxLength, required: false, minLength: MetaName.MinLength)
-        // The upper bound is the color library size, which is game state, so the
-        // schema only keeps the index non-negative; Execute checks the real range.
-        .Int("color_index", 0, int.MaxValue, required: false)
+        .Long("color_index", long.MinValue, long.MaxValue, required: false)
         .Build();
 
     public override object Execute(JObject args)
@@ -43,13 +41,14 @@ internal sealed class KingdomSetCommand : AiGodCommandBase
         // Validate every argument before the first change, so a bad name or index
         // never half-applies.
         var name = ReadName(args);
-        var colorIndex = Args.OptionalInt(args, "color_index", 0, int.MaxValue);
+        var requestedIndex = Args.OptionalLong(args, "color_index", long.MinValue, long.MaxValue);
 
         var kingdom = EditLookup.RequireKingdom(world, kingdomId);
         // The range is the color library size, which is game state, so it is
         // checked here rather than in the schema. Checked before any change too.
-        if (colorIndex.HasValue)
-            ColorIndex.Require(colorIndex.Value, KingdomColorCount());
+        int? colorIndex = requestedIndex.HasValue
+            ? ColorIndex.Require(requestedIndex.Value, KingdomColorCount())
+            : null;
         // The game window skips a rename that would not change the trimmed name.
         if (name != null && MetaName.Changes(kingdom.name, name))
             KingdomRenamer.Rename(world, kingdom, name);

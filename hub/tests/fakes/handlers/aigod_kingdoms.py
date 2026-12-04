@@ -36,7 +36,6 @@ KINGDOM_COLORS_KEY = "kingdoms_colors"
 NAME_MIN = 1
 NAME_MAX = 40
 LONG_MAX = 9223372036854775807
-INT_MAX = 2147483647
 
 # Part of the game's `colors/colors_general` palette (AssetManager
 # .kingdom_colors_library). The order is the swatch order in the kingdom
@@ -99,7 +98,7 @@ def _color_index(args: dict[str, Any], palette: list[str]) -> int | None:
             raise FakeBridgeError("BAD_ARGS", "color_index must be an integer")
         value = int(value)
     if not 0 <= value < len(palette):
-        raise FakeBridgeError("BAD_ARGS", f"color_index must be between 0 and {len(palette) - 1}")
+        raise FakeBridgeError("BAD_ARGS", f"color_index: must be between 0 and {len(palette) - 1}")
     return int(value)
 
 
@@ -166,7 +165,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "kingdom_id": {"type": "integer", "minimum": 0, "maximum": LONG_MAX},
             "name": {"type": "string", "minLength": NAME_MIN, "maxLength": NAME_MAX},
             # The upper bound is the palette size, which the handler checks.
-            "color_index": {"type": "integer", "minimum": 0, "maximum": INT_MAX},
+            "color_index": {"type": "integer", "minimum": -LONG_MAX - 1, "maximum": LONG_MAX},
         },
         "required": ["kingdom_id"],
         "additionalProperties": False,

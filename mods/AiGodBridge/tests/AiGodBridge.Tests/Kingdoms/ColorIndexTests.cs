@@ -17,8 +17,9 @@ public sealed class ColorIndexTests
     [Theory]
     [InlineData(-1)]
     [InlineData(42)]
-    [InlineData(1000)]
-    public void RejectsAnIndexOutsideTheLibrary(int index)
+    [InlineData(long.MinValue)]
+    [InlineData(long.MaxValue)]
+    public void RejectsAnIndexOutsideTheLibrary(long index)
     {
         var error = Assert.Throws<ArgError>(() => ColorIndex.Require(index, 42));
         error.Field.Should().Be("color_index");

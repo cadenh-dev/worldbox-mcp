@@ -161,7 +161,7 @@ async def test_a_name_of_40_characters_is_accepted(bridge: Any) -> None:
     assert result["name"] == name
 
 
-@pytest.mark.parametrize("index", [-1, len(KINGDOM_COLORS), 999])
+@pytest.mark.parametrize("index", [-LONG_MAX - 1, -1, len(KINGDOM_COLORS), LONG_MAX])
 async def test_color_index_out_of_range_is_rejected(
     bridge: Any, fake_world: FakeWorld, index: int
 ) -> None:
@@ -169,7 +169,7 @@ async def test_color_index_out_of_range_is_rejected(
     with pytest.raises(HubError) as error:
         await bridge.call("aigod_kingdom_set", {"kingdom_id": 1, "color_index": index})
     assert _bridge_code(error) == "BAD_ARGS"
-    assert f"between 0 and {len(KINGDOM_COLORS) - 1}" in error.value.message
+    assert error.value.message == f"color_index: must be between 0 and {len(KINGDOM_COLORS) - 1}"
     assert fake_world.kingdom(1).color_hex == before
 
 

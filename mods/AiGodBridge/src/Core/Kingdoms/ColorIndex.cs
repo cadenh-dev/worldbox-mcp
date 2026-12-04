@@ -10,12 +10,13 @@ namespace AiGodBridge.Core.Kingdoms;
 public static class ColorIndex
 {
     /// <summary>Reject an index the library does not have, naming the valid range.</summary>
-    public static void Require(int index, int colorCount)
+    public static int Require(long index, int colorCount)
     {
         if (colorCount <= 0)
             throw new ArgError("color_index", "no kingdom colors are available");
         if (index < 0 || index >= colorCount)
             throw new ArgError("color_index", Range(colorCount));
+        return (int)index;
     }
 
     /// <summary>The message a rejected index gets, for example "must be between 0 and 41".</summary>
