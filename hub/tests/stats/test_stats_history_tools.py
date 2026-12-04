@@ -31,7 +31,8 @@ from aigod.tools.history import (
 BUILDER_PATH = Path(__file__).resolve().parents[1] / "fixtures" / "stats" / "build_fixture.py"
 
 # Log rows for a fixture with every counted event type present. Years are
-# inside the default 30-year window except where a test says otherwise.
+# inside the 50-year summary window (the fixture covers 30 years) except
+# where a test says otherwise.
 RICH_LOG_ROWS = (
     ("kingdom_new", 1, 2, "Alpha", None, -1, 1, 10, 20),
     ("city_new", 3, 5, "Alpha", "Oldtown", -1, 1, 30, 40),
@@ -176,7 +177,7 @@ async def test_history_summary_world(bridge, fixture_db: Path, tmp_path: Path) -
         "from_year": 1,
         "to_year": 30,
         "population": {"start": 100, "end": 3000, "change": 2900},
-        "wars_started": 6,
+        "wars_started": 1,
         "wars_ended": 0,
         "cities_created": 435,
         "cities_destroyed": 210,
@@ -184,11 +185,12 @@ async def test_history_summary_world(bridge, fixture_db: Path, tmp_path: Path) -
 
 
 async def test_history_summary_world_counts_log_events(bridge, tmp_path: Path) -> None:
+    """World war counts follow the log; city counts stay on WorldYearly1."""
     log_db = _builder().build_fixture_db(tmp_path / "stats.s3db", log_rows=RICH_LOG_ROWS)
     ctx = make_ctx(StatsReader(log_db), bridge, tmp_path)
     result = await history_summary(ctx, HistorySummaryArgs())
+    assert result.data["wars_started"] == 2
     assert result.data["wars_ended"] == 1
-    assert result.data["wars_started"] == 6
     assert result.data["cities_created"] == 435
     assert result.data["cities_destroyed"] == 210
 
@@ -233,7 +235,8 @@ async def test_history_summary_sticks_to_the_last_50_years(
     world = await history_summary(ctx, HistorySummaryArgs())
     assert (world.data["from_year"], world.data["to_year"]) == (201, 250)
     assert world.data["population"] == {"start": 20100, "end": 25000, "change": 4900}
-    assert world.data["wars_started"] == 10
+    # The default log rows are all older than year 201, so no war counts.
+    assert world.data["wars_started"] == 0
     assert world.data["wars_ended"] == 0
     assert world.data["cities_created"] == 11225
     assert world.data["cities_destroyed"] == 10775
@@ -290,23 +293,40 @@ async def test_missing_stats_reader_port_is_not_found(bridge, tmp_path: Path) ->
 
 
 class RecordingReader:
-    """Wraps a reader and records the thread of every call."""
+    """Wraps a reader and records the thread and name of every call."""
 
     def __init__(self, delegate: StatsReader) -> None:
         self._delegate = delegate
         self.threads: list[int] = []
+        self.calls: list[str] = []
 
     def series(self, *args: Any, **kwargs: Any):
         self.threads.append(threading.get_ident())
+        self.calls.append("series")
         return self._delegate.series(*args, **kwargs)
 
     def latest(self, *args: Any, **kwargs: Any):
         self.threads.append(threading.get_ident())
+        self.calls.append("latest")
         return self._delegate.latest(*args, **kwargs)
 
-    def log_messages(self, *args: Any, **kwargs: Any):
+    def count_log(self, *args: Any, **kwargs: Any):
         self.threads.append(threading.get_ident())
-        return self._delegate.log_messages(*args, **kwargs)
+        self.calls.append("count_log")
+        return self._delegate.count_log(*args, **kwargs)
+
+
+async def test_history_summary_counts_the_log_in_one_query(bridge, tmp_path: Path) -> None:
+    """Each summary branch counts the log with a single aggregate query."""
+    log_db = _builder().build_fixture_db(tmp_path / "stats.s3db", log_rows=RICH_LOG_ROWS)
+    reader = RecordingReader(StatsReader(log_db))
+    ctx = make_ctx(reader, bridge, tmp_path)
+
+    await history_summary(ctx, HistorySummaryArgs())
+    assert reader.calls.count("count_log") == 1
+
+    await history_summary(ctx, HistorySummaryArgs(kingdom_id=1))
+    assert reader.calls.count("count_log") == 2
 
 
 async def test_reader_calls_run_in_a_worker_thread(

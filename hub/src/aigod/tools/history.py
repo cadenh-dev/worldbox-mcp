@@ -6,10 +6,13 @@ source. All of its methods block, so every call runs through
 no stats database and both tools fail with `NOT_FOUND`.
 
 Counters in `<Meta>Yearly<N>` tables are per-interval flows (deaths of that
-year, wars started in that year); levels such as `population` are snapshots.
-A summary therefore sums the flows and takes the difference of the levels,
-and counts war and city events for a single kingdom from `WorldLogMessage`,
-which names the kingdom on each row.
+year); levels such as `population` are snapshots. A summary sums the flows and
+takes the difference of the levels. War counts, for the world and for one
+kingdom, all come from `WorldLogMessage` rows, which name the kingdom on each
+row, so wars started and ended stay consistent with each other; the world's
+city counts come from `WorldYearly1` and a kingdom's own events from its log
+rows. `peaces_made` in `WorldYearly1` may be a better source for wars ended
+once the live check confirms what it counts.
 """
 
 from __future__ import annotations
@@ -26,7 +29,6 @@ from aigod.tools._registry import ToolContext, ToolRegistry, ToolResult, ToolSpe
 
 STATS_PORT = "stats_reader"
 WINDOW_YEARS = 50
-LOG_PAGE = 500
 WORLD_ID = 0
 WAR_STARTED = "diplomacy_war_started"
 WAR_ENDED = "diplomacy_war_ended"
@@ -140,29 +142,16 @@ async def _log_counts(
     """Count `WorldLogMessage` rows per asset id inside the year window.
 
     The window is `[year_start_time(from_year), year_end_time(to_year))` in
-    game seconds, the same span `series` uses. Rows are paged with the
-    `(timestamp, rowid)` cursor so nothing is counted twice.
+    game seconds, the same span `series` uses. One `count_log` query
+    aggregates every asset, so no log row is ever read into the hub.
     """
-    counts = {asset: 0 for asset in asset_ids}
-    end_ts = year_end_time(to_year)
-    after_ts = year_start_time(from_year) - 1
-    after_rowid: int | None = None
-    while True:
-        page = await asyncio.to_thread(reader.log_messages, after_ts, after_rowid, LOG_PAGE)
-        if not page:
-            return counts
-        past_window = False
-        for message in page:
-            if message["timestamp"] >= end_ts:
-                past_window = True
-                break
-            if kingdom_id is None or message.get("kingdom_id") == kingdom_id:
-                asset = message.get("asset_id")
-                if asset in counts:
-                    counts[asset] += 1
-            after_ts, after_rowid = message["timestamp"], message["rowid"]
-        if past_window or len(page) < LOG_PAGE:
-            return counts
+    return await asyncio.to_thread(
+        reader.count_log,
+        sorted(asset_ids),
+        year_start_time(from_year),
+        year_end_time(to_year),
+        kingdom_id=kingdom_id,
+    )
 
 
 def _empty_summary(kingdom_id: int | None) -> dict[str, Any]:
@@ -196,12 +185,13 @@ async def history_summary(ctx: ToolContext, args: HistorySummaryArgs) -> ToolRes
         data["population"] = await _population(
             reader, "World", WORLD_ID, "population_civ", from_year, to_year
         )
-        wars_started = await _series(reader, "World", WORLD_ID, "wars_started", from_year, to_year)
-        data["wars_started"] = sum(value for _year, value in wars_started)
         for field in ("cities_created", "cities_destroyed"):
             points = await _series(reader, "World", WORLD_ID, field, from_year, to_year)
             data[field] = sum(value for _year, value in points)
-        counts = await _log_counts(reader, from_year, to_year, asset_ids=frozenset({WAR_ENDED}))
+        counts = await _log_counts(
+            reader, from_year, to_year, asset_ids=frozenset({WAR_STARTED, WAR_ENDED})
+        )
+        data["wars_started"] = counts[WAR_STARTED]
         data["wars_ended"] = counts[WAR_ENDED]
     else:
         data["population"] = await _population(
@@ -232,10 +222,11 @@ def register(registry: ToolRegistry) -> None:
             name="stats_series",
             group="history",
             description=(
-                "Return the yearly history of one counter (for example population or"
-                " deaths) of one kingdom, city, war or other stats object as"
-                " [year, value] points, sampled to at most 200 points with their"
-                " spacing in years."
+                "Return the yearly history of one counter of one kingdom, city,"
+                " war or other stats object as [year, value] points: per-year"
+                " counts for flow fields (deaths, wars_started), snapshots for"
+                " level fields (population). At most 200 points; interval is the"
+                " stride in years between them, null for fewer than two points."
             ),
             params=StatsSeriesArgs,
             roles=None,
@@ -251,7 +242,9 @@ def register(registry: ToolRegistry) -> None:
             description=(
                 "Return a compact digest of the last 50 in-game years: population"
                 " change, wars started and ended, and cities created and destroyed,"
-                " for the whole world or for one kingdom."
+                " for the whole world or for one kingdom. A kingdom's counts are"
+                " the wars and city events it started or was named in by the"
+                " game's log, which may name only the attacker."
             ),
             params=HistorySummaryArgs,
             roles=None,
