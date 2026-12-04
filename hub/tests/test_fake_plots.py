@@ -28,7 +28,8 @@ from aigod.contracts.bridge import (
 # Fixture world: actor 1 is kingdom 1's king, actor 2 leads city 1 of kingdom 1.
 KING_ID = 1
 LEADER_ID = 2
-# `summon_meteor_rain` wants level 13 and a king or city leader.
+SECOND_LEADER_ID = 6
+# `summon_meteor_rain` is a rite: a king or city leader whose kingdom is at war.
 METEOR = "summon_meteor_rain"
 
 
@@ -49,14 +50,6 @@ async def post(
 def app(fake_world: FakeWorld) -> Starlette:
     """The fake bridge over the fixture world, with the default token."""
     return make_app(fake_world)
-
-
-def raise_level(world: FakeWorld, actor_id: int, level: int = 13) -> Any:
-    """Give one fixture actor the level a rite needs, and return it."""
-    actor = world.actor(actor_id)
-    assert actor is not None
-    actor.level = level
-    return actor
 
 
 # aigod_plot_types_list.
@@ -91,9 +84,11 @@ async def test_plot_types_list_works_without_a_world(app: Starlette, fake_world:
 
 
 async def test_plot_types_list_is_sorted_by_id(app: Starlette) -> None:
+    """The real command sorts with `PlotTypeCatalog.SortedIds`, not library order."""
     status, body = await post(app, "aigod_plot_types_list")
     ids = [entry["id"] for entry in body["result"]["plot_types"]]
     assert ids == sorted(ids)
+    assert ids[0] == "alliance_create"
 
 
 async def test_plot_types_list_rejects_unknown_args(app: Starlette) -> None:
@@ -149,8 +144,7 @@ async def test_plots_list_needs_a_world(app: Starlette, fake_world: FakeWorld) -
     assert body["error"]["message"] == "no world loaded"
 
 
-async def test_plots_list_shows_a_started_plot(app: Starlette, fake_world: FakeWorld) -> None:
-    raise_level(fake_world, LEADER_ID)
+async def test_plots_list_shows_a_started_plot(app: Starlette) -> None:
     _, started = await post(
         app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
     )
@@ -167,9 +161,57 @@ async def test_plots_list_shows_a_started_plot(app: Starlette, fake_world: FakeW
     assert entry.progress == 0.0
 
 
+async def test_plots_list_carries_a_null_author(app: Starlette, fake_world: FakeWorld) -> None:
+    """CONTRACTS.md 2.6: `author_actor_id` is null when the game has no founder id."""
+    fake_world.ext[aigod_plots.EXT_KEY] = {
+        "plots": [
+            {
+                "id": 3,
+                "type_id": "new_war",
+                "author_actor_id": None,
+                "state": "unknown",
+                "progress_current": 0.0,
+                "progress_max": 60.0,
+            }
+        ],
+        "next_plot_id": 4,
+    }
+    status, body = await post(app, "aigod_plots_list")
+    assert status == 200
+    page = PlotsPage.model_validate(body["result"])
+    assert page.plots[0].author_actor_id is None
+    # A state this build does not name is passed through, not invented.
+    assert page.plots[0].state == "unknown"
+
+
+async def test_plots_list_is_sorted_by_id(app: Starlette, fake_world: FakeWorld) -> None:
+    fake_world.ext[aigod_plots.EXT_KEY] = {
+        "plots": [
+            {
+                "id": 7,
+                "type_id": "new_war",
+                "author_actor_id": KING_ID,
+                "state": "active",
+                "progress_current": 0.0,
+                "progress_max": 60.0,
+            },
+            {
+                "id": 2,
+                "type_id": "new_culture",
+                "author_actor_id": LEADER_ID,
+                "state": "active",
+                "progress_current": 0.0,
+                "progress_max": 60.0,
+            },
+        ],
+        "next_plot_id": 8,
+    }
+    _, body = await post(app, "aigod_plots_list")
+    assert [plot["id"] for plot in body["result"]["plots"]] == [2, 7]
+
+
 async def test_plots_list_paginates(app: Starlette, fake_world: FakeWorld) -> None:
-    raise_level(fake_world, KING_ID)
-    raise_level(fake_world, LEADER_ID)
+    fake_world.kingdoms[1].alive = False
     for actor_id in (KING_ID, LEADER_ID):
         status, body = await post(
             app, "aigod_plot_start", {"author_actor_id": actor_id, "type_id": METEOR}
@@ -205,8 +247,7 @@ async def test_plots_list_accepts_an_integral_float_limit(app: Starlette) -> Non
 # aigod_plot_start.
 
 
-async def test_plot_start_validates_contract(app: Starlette, fake_world: FakeWorld) -> None:
-    raise_level(fake_world, LEADER_ID)
+async def test_plot_start_validates_contract(app: Starlette) -> None:
     status, body = await post(
         app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
     )
@@ -215,9 +256,20 @@ async def test_plot_start_validates_contract(app: Starlette, fake_world: FakeWor
     assert result.plot_id >= 1
 
 
-async def test_plot_start_ids_are_unique_per_world(app: Starlette, fake_world: FakeWorld) -> None:
-    raise_level(fake_world, KING_ID)
-    raise_level(fake_world, LEADER_ID)
+async def test_plot_start_does_not_check_the_author_level(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """A forced start is not level-gated: only the plots editor's unforced path is."""
+    actor = fake_world.actor(LEADER_ID)
+    assert actor is not None
+    actor.level = 1
+    status, body = await post(
+        app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
+    )
+    assert status == 200, body
+
+
+async def test_plot_start_ids_are_unique_per_world(app: Starlette) -> None:
     first = await post(app, "aigod_plot_start", {"author_actor_id": KING_ID, "type_id": METEOR})
     second = await post(app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR})
     assert first[1]["result"]["plot_id"] != second[1]["result"]["plot_id"]
@@ -241,7 +293,8 @@ async def test_plot_start_rejects_a_missing_author(app: Starlette) -> None:
 
 
 async def test_plot_start_rejects_a_dead_author(app: Starlette, fake_world: FakeWorld) -> None:
-    actor = raise_level(fake_world, LEADER_ID)
+    actor = fake_world.actor(LEADER_ID)
+    assert actor is not None
     actor.alive = False
     status, body = await post(
         app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
@@ -275,38 +328,84 @@ async def test_plot_start_refuses_when_the_role_does_not_fit(
     app: Starlette, fake_world: FakeWorld
 ) -> None:
     """`new_war` is king-only; a city leader cannot start it."""
-    actor = raise_level(fake_world, LEADER_ID)
-    assert not actor.is_king
+    actor = fake_world.actor(LEADER_ID)
+    assert actor is not None and not actor.is_king
     status, body = await post(
         app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": "new_war"}
     )
     assert status == 422
     assert body["error"]["code"] == "GAME_REJECTED"
-    assert body["error"]["message"].startswith("plot could not start")
-    assert "role" in body["error"]["message"]
+    assert body["error"]["message"] == "plot could not start: author role cannot start this plot"
 
 
-async def test_plot_start_refuses_a_level_below_the_minimum(
-    app: Starlette, fake_world: FakeWorld
+async def test_plot_start_refuses_an_author_that_already_has_a_plot(
+    app: Starlette,
 ) -> None:
-    actor = fake_world.actor(LEADER_ID)
-    assert actor is not None
-    actor.level = 3
+    """CONTRACTS.md 2.6: the author's plot is refused, and not cancelled."""
+    first = await post(app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR})
+    assert first[0] == 200, first
+    plot_id = first[1]["result"]["plot_id"]
+
     status, body = await post(
         app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
     )
     assert status == 422
-    assert "below 13" in body["error"]["message"]
+    assert body["error"]["code"] == "GAME_REJECTED"
+    assert body["error"]["message"] == f"plot could not start: actor {LEADER_ID} already has a plot"
+    assert "cancel" not in body["error"]["message"]
+    # The refusal left the first plot alone.
+    _, listed = await post(app, "aigod_plots_list")
+    entry = next(plot for plot in listed["result"]["plots"] if plot["id"] == plot_id)
+    assert entry["state"] == "active"
+
+
+async def test_plot_start_refuses_when_the_kingdom_is_not_at_war(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """A rite needs `kingdom.hasEnemies()`; the fixture's war is between 1 and 2."""
+    fake_world.wars = []
+    status, body = await post(
+        app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
+    )
+    assert status == 422
+    assert body["error"]["message"] == (
+        "plot could not start: the plot force conditions are not met"
+    )
+
+
+async def test_plot_start_refuses_when_a_world_law_is_off(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """`new_war` needs `world_law_diplomacy`; the king is the only valid author."""
+    for law in fake_world.laws:
+        if law.id == "world_law_diplomacy":
+            law.enabled = False
+    status, body = await post(
+        app, "aigod_plot_start", {"author_actor_id": KING_ID, "type_id": "new_war"}
+    )
+    assert status == 422
+    assert body["error"]["message"] == "plot could not start: a world law this plot needs is off"
 
 
 async def test_plot_start_refuses_a_wild_actor(app: Starlette, fake_world: FakeWorld) -> None:
     wild = fake_world.add_actor("wolf", 20, 20)
-    wild.level = 13
     status, body = await post(
         app, "aigod_plot_start", {"author_actor_id": wild.id, "type_id": METEOR}
     )
     assert status == 422
-    assert "has no kingdom" in body["error"]["message"]
+    assert body["error"]["message"] == "plot could not start: author role cannot start this plot"
+
+
+async def test_plot_start_refuses_a_wild_actor_when_the_type_allows_clan_members(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """`new_book` lists `clan_member`, which the fake reads as "belongs to a kingdom"."""
+    wild = fake_world.add_actor("wolf", 20, 20)
+    status, body = await post(
+        app, "aigod_plot_start", {"author_actor_id": wild.id, "type_id": "new_book"}
+    )
+    assert status == 422
+    assert body["error"]["message"] == "plot could not start: author role cannot start this plot"
 
 
 async def test_plot_start_never_leaves_a_plot_after_a_refusal(
@@ -323,8 +422,7 @@ async def test_plot_start_never_leaves_a_plot_after_a_refusal(
 # aigod_plot_cancel.
 
 
-async def test_plot_cancel_validates_contract(app: Starlette, fake_world: FakeWorld) -> None:
-    raise_level(fake_world, LEADER_ID)
+async def test_plot_cancel_validates_contract(app: Starlette) -> None:
     _, started = await post(
         app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
     )
@@ -335,8 +433,7 @@ async def test_plot_cancel_validates_contract(app: Starlette, fake_world: FakeWo
     assert result.cancelled is True
 
 
-async def test_plot_cancel_marks_the_plot_cancelled(app: Starlette, fake_world: FakeWorld) -> None:
-    raise_level(fake_world, LEADER_ID)
+async def test_plot_cancel_marks_the_plot_cancelled(app: Starlette) -> None:
     _, started = await post(
         app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
     )
@@ -346,6 +443,24 @@ async def test_plot_cancel_marks_the_plot_cancelled(app: Starlette, fake_world: 
     _, body = await post(app, "aigod_plots_list")
     entry = next(plot for plot in body["result"]["plots"] if plot["id"] == plot_id)
     assert entry["state"] == "cancelled"
+
+
+async def test_plot_cancel_frees_the_author(app: Starlette) -> None:
+    """`Plot.finishPlot` calls `leavePlot`, so the author can start another plot."""
+    await post(app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR})
+    _, started = await post(
+        app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
+    )
+    assert started["error"]["code"] == "GAME_REJECTED"
+
+    _, listed = await post(app, "aigod_plots_list")
+    plot_id = listed["result"]["plots"][0]["id"]
+    assert (await post(app, "aigod_plot_cancel", {"plot_id": plot_id}))[0] == 200
+
+    status, body = await post(
+        app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
+    )
+    assert status == 200, body
 
 
 async def test_plot_cancel_needs_a_world(app: Starlette, fake_world: FakeWorld) -> None:
@@ -362,8 +477,7 @@ async def test_plot_cancel_rejects_a_missing_plot(app: Starlette) -> None:
     assert body["error"]["message"] == "plot 42 not found"
 
 
-async def test_plot_cancel_twice_is_refused(app: Starlette, fake_world: FakeWorld) -> None:
-    raise_level(fake_world, LEADER_ID)
+async def test_plot_cancel_twice_is_refused(app: Starlette) -> None:
     _, started = await post(
         app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
     )
@@ -379,8 +493,7 @@ async def test_plot_cancel_twice_is_refused(app: Starlette, fake_world: FakeWorl
 # Lifecycle: the fake's plot state follows the world's.
 
 
-async def test_plots_survive_a_save_and_load(app: Starlette, fake_world: FakeWorld) -> None:
-    raise_level(fake_world, LEADER_ID)
+async def test_plots_survive_a_save_and_load(app: Starlette) -> None:
     _, started = await post(
         app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR}
     )
@@ -395,9 +508,52 @@ async def test_plots_survive_a_save_and_load(app: Starlette, fake_world: FakeWor
     assert entry["state"] == "active"
 
 
-async def test_generate_leaves_no_plots(app: Starlette, fake_world: FakeWorld) -> None:
-    """A new world has no actors and a fresh plot manager, so no plots survive."""
-    raise_level(fake_world, LEADER_ID)
+async def test_a_save_without_plots_clears_the_live_plots(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """The key is registered on any call into the module, so an early save counts.
+
+    The registration must not wait for the first plot: a save taken before any
+    plot exists carries no plots entry, and loading it back has to drop the
+    plots a later command created.
+    """
+    # Any handler call registers the key, including the no-world type list.
+    await post(app, "aigod_plot_types_list")
+    assert aigod_plots.EXT_KEY in fake_world.saved_ext_keys
+
+    assert (await post(app, "save_world", {"folder": "no-plots"}))[0] == 200
+
+    await post(app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR})
+    _, before = await post(app, "aigod_plots_list")
+    assert len(before["result"]["plots"]) == 1
+
+    assert (await post(app, "load_world", {"path": "no-plots"}))[0] == 200
+    _, after = await post(app, "aigod_plots_list")
+    assert after["result"]["plots"] == []
+
+
+async def test_a_plot_whose_author_is_gone_is_dropped(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    fake_world.ext[aigod_plots.EXT_KEY] = {
+        "plots": [
+            {
+                "id": 1,
+                "type_id": "new_war",
+                "author_actor_id": 9999,
+                "state": "active",
+                "progress_current": 0.0,
+                "progress_max": 60.0,
+            }
+        ],
+        "next_plot_id": 2,
+    }
+    _, body = await post(app, "aigod_plots_list")
+    assert body["result"]["plots"] == []
+
+
+async def test_generate_leaves_no_plots(app: Starlette) -> None:
+    """A new world has a fresh plot manager, so no plots survive."""
     await post(app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": METEOR})
     assert (await post(app, "generate_world", {}))[0] == 200
 
@@ -438,6 +594,11 @@ def test_plot_catalog_covers_every_group() -> None:
 def test_plot_catalog_ids_are_unique() -> None:
     ids = [entry["id"] for entry in aigod_plots.PLOT_TYPES]
     assert len(ids) == len(set(ids))
+
+
+def test_plot_catalog_names_the_world_laws_it_reads() -> None:
+    named = {key for entry in aigod_plots.PLOT_TYPES for key in entry.get("world_laws", [])}
+    assert named == set(aigod_plots.WORLD_LAW_IDS)
 
 
 def test_progress_needed_only_names_catalog_ids() -> None:
@@ -510,6 +671,49 @@ def _types_result() -> dict[str, Any]:
     }
 
 
+def _bridge_error(code: str, message: str, **detail: Any) -> Exception:
+    """A HubError-shaped exception the check reads the way it reads the real one."""
+    error = RuntimeError(message)
+    error.code = code  # type: ignore[attr-defined]
+    error.detail = {"bridge_code": code, **detail}  # type: ignore[attr-defined]
+    return error
+
+
+_START = ("aigod_plot_start", {"plot_id": 9})
+_LIST_AFTER_START = (
+    "aigod_plots_list",
+    {
+        "plots": [
+            {
+                "id": 9,
+                "type_id": "summon_meteor_rain",
+                "author_actor_id": 12,
+                "state": "active",
+                "progress": 0.0,
+            }
+        ],
+        "has_more": False,
+    },
+)
+_CANCEL = ("aigod_plot_cancel", {"cancelled": True})
+
+
+def _one_plot(author_actor_id: int) -> dict[str, Any]:
+    """A listing with one active plot, authored by the given actor."""
+    return {
+        "plots": [
+            {
+                "id": 5,
+                "type_id": "new_war",
+                "author_actor_id": author_actor_id,
+                "state": "active",
+                "progress": 0.25,
+            }
+        ],
+        "has_more": False,
+    }
+
+
 async def test_live_check_covers_every_command_and_cancels(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -517,38 +721,29 @@ async def test_live_check_covers_every_command_and_cancels(
     module = _live_check_module()
     bridge = _ScriptedBridge(
         ("aigod_plot_types_list", _types_result()),
+        ("aigod_plots_list", _one_plot(12)),
+        # A missing plot id is BAD_ARGS.
+        ("aigod_plot_cancel", _bridge_error("BAD_ARGS", "plot 999999 not found")),
+        # A typo type is UNKNOWN_ASSET with a suggestion.
         (
-            "aigod_plots_list",
-            {
-                "plots": [
-                    {
-                        "id": 5,
-                        "type_id": "new_war",
-                        "author_actor_id": 12,
-                        "state": "active",
-                        "progress": 0.25,
-                    }
-                ],
-                "has_more": False,
-            },
+            "aigod_plot_start",
+            _bridge_error(
+                "UNKNOWN_ASSET",
+                "unknown plot type 'summon_meteor_ran'",
+                did_you_mean=["summon_meteor_rain"],
+            ),
         ),
-        ("aigod_plot_start", {"plot_id": 9}),
+        # The chosen author already leads plot 5, so the check frees it first.
+        ("aigod_plots_list", _one_plot(12)),
+        _CANCEL,
+        _START,
+        _LIST_AFTER_START,
+        _CANCEL,
+        # The second cancel is refused.
         (
-            "aigod_plots_list",
-            {
-                "plots": [
-                    {
-                        "id": 9,
-                        "type_id": "summon_meteor_rain",
-                        "author_actor_id": 12,
-                        "state": "active",
-                        "progress": 0.0,
-                    }
-                ],
-                "has_more": False,
-            },
+            "aigod_plot_cancel",
+            _bridge_error("GAME_REJECTED", "plot 9 is not active (state cancelled)"),
         ),
-        ("aigod_plot_cancel", {"cancelled": True}),
         (
             "aigod_plots_list",
             {
@@ -573,12 +768,51 @@ async def test_live_check_covers_every_command_and_cancels(
     assert names == [
         "aigod_plot_types_list",
         "aigod_plots_list",
+        "aigod_plot_cancel",
         "aigod_plot_start",
         "aigod_plots_list",
         "aigod_plot_cancel",
+        "aigod_plot_start",
+        "aigod_plots_list",
+        "aigod_plot_cancel",
+        "aigod_plot_cancel",
         "aigod_plots_list",
     ]
+    assert ("Freed a plot's author", True, "cancelled plot 5 of actor 12") in steps
     assert all(passed for _, passed, _ in steps), steps
+
+
+async def test_live_check_cancels_when_the_list_after_the_start_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The cancel runs in a finally: a failed read still cleans the world up."""
+    monkeypatch.setenv("AIGOD_PLOT_AUTHOR_ID", "12")
+    module = _live_check_module()
+    bridge = _ScriptedBridge(
+        ("aigod_plot_types_list", _types_result()),
+        ("aigod_plots_list", {"plots": [], "has_more": False}),
+        ("aigod_plot_cancel", _bridge_error("BAD_ARGS", "plot 999999 not found")),
+        (
+            "aigod_plot_start",
+            _bridge_error("UNKNOWN_ASSET", "unknown plot type", did_you_mean=[]),
+        ),
+        # The author step reads the plots; this world holds none to free.
+        ("aigod_plots_list", {"plots": [], "has_more": False}),
+        _START,
+        ("aigod_plots_list", _bridge_error("GAME_REJECTED", "no world loaded")),
+        _CANCEL,
+        # The check stops before the second cancel and the final list.
+    )
+
+    steps = await module.run(bridge, _asker(True, True))
+
+    assert bridge.pending == []
+    names = [name for name, _ in bridge.calls]
+    # The failing read is reported, and the cancel still ran after it.
+    assert "aigod_plots_list after start" in [step for step, _, _ in steps]
+    assert names[-2:] == ["aigod_plots_list", "aigod_plot_cancel"]
+    cancel_steps = [step for step in steps if step[0] == "aigod_plot_cancel"]
+    assert cancel_steps and cancel_steps[0][1] is True
 
 
 async def test_live_check_cancels_even_when_the_human_says_no(
@@ -590,38 +824,19 @@ async def test_live_check_cancels_even_when_the_human_says_no(
     bridge = _ScriptedBridge(
         ("aigod_plot_types_list", _types_result()),
         ("aigod_plots_list", {"plots": [], "has_more": False}),
-        ("aigod_plot_start", {"plot_id": 9}),
+        ("aigod_plot_cancel", _bridge_error("BAD_ARGS", "plot 999999 not found")),
         (
-            "aigod_plots_list",
-            {
-                "plots": [
-                    {
-                        "id": 9,
-                        "type_id": "summon_meteor_rain",
-                        "author_actor_id": 12,
-                        "state": "active",
-                        "progress": 0.0,
-                    }
-                ],
-                "has_more": False,
-            },
+            "aigod_plot_start",
+            _bridge_error(
+                "UNKNOWN_ASSET", "unknown plot type", did_you_mean=["summon_meteor_rain"]
+            ),
         ),
-        ("aigod_plot_cancel", {"cancelled": True}),
-        (
-            "aigod_plots_list",
-            {
-                "plots": [
-                    {
-                        "id": 9,
-                        "type_id": "summon_meteor_rain",
-                        "author_actor_id": 12,
-                        "state": "cancelled",
-                        "progress": 1.0,
-                    }
-                ],
-                "has_more": False,
-            },
-        ),
+        ("aigod_plots_list", {"plots": [], "has_more": False}),
+        _START,
+        _LIST_AFTER_START,
+        _CANCEL,
+        ("aigod_plot_cancel", _bridge_error("GAME_REJECTED", "plot 9 is not active")),
+        ("aigod_plots_list", {"plots": [], "has_more": False}),
     )
 
     steps = await module.run(bridge, _asker(True, False))
@@ -631,6 +846,46 @@ async def test_live_check_cancels_even_when_the_human_says_no(
     assert any(step == "Visible in the plots window" for step, _, _ in steps)
     failed = [step for step, passed, _ in steps if not passed]
     assert failed == ["Visible in the plots window"]
+
+
+async def test_live_check_frees_the_author_of_an_existing_plot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An author cannot start a second plot, so an existing one is cancelled first."""
+    monkeypatch.delenv("AIGOD_PLOT_AUTHOR_ID", raising=False)
+    module = _live_check_module()
+    one_plot = {
+        "plots": [
+            {
+                "id": 5,
+                "type_id": "new_war",
+                "author_actor_id": 12,
+                "state": "active",
+                "progress": 0.25,
+            }
+        ],
+        "has_more": False,
+    }
+    bridge = _ScriptedBridge(
+        ("aigod_plot_types_list", _types_result()),
+        # Step 2 lists the world.
+        ("aigod_plots_list", one_plot),
+        ("aigod_plot_cancel", _bridge_error("BAD_ARGS", "plot 999999 not found")),
+        ("aigod_plot_start", _bridge_error("UNKNOWN_ASSET", "unknown plot type", did_you_mean=[])),
+        # The author search lists the world again and finds the plot to free.
+        ("aigod_plots_list", one_plot),
+        ("aigod_plot_cancel", {"cancelled": True}),
+        _START,
+        _LIST_AFTER_START,
+        _CANCEL,
+        ("aigod_plot_cancel", _bridge_error("GAME_REJECTED", "plot 9 is not active")),
+        ("aigod_plots_list", {"plots": [], "has_more": False}),
+    )
+
+    steps = await module.run(bridge, _asker(True, True))
+
+    assert bridge.pending == []
+    assert ("Freed a plot's author", True, "cancelled plot 5 of actor 12") in steps
 
 
 async def test_live_check_stops_when_the_catalog_is_broken() -> None:
@@ -649,10 +904,14 @@ async def test_live_check_reports_a_start_refusal(
     """A refusal names its reason, and the check stops without a cancel call."""
     monkeypatch.setenv("AIGOD_PLOT_AUTHOR_ID", "12")
     module = _live_check_module()
-    refusal = RuntimeError("plot could not start: the plot conditions are not met")
-    refusal.detail = {"bridge_code": "GAME_REJECTED"}  # type: ignore[attr-defined]
+    refusal = _bridge_error(
+        "GAME_REJECTED", "plot could not start: the plot force conditions are not met"
+    )
     bridge = _ScriptedBridge(
         ("aigod_plot_types_list", _types_result()),
+        ("aigod_plots_list", {"plots": [], "has_more": False}),
+        ("aigod_plot_cancel", _bridge_error("BAD_ARGS", "plot 999999 not found")),
+        ("aigod_plot_start", _bridge_error("UNKNOWN_ASSET", "unknown plot type", did_you_mean=[])),
         ("aigod_plots_list", {"plots": [], "has_more": False}),
         ("aigod_plot_start", refusal),
     )
@@ -664,6 +923,10 @@ async def test_live_check_reports_a_start_refusal(
     assert last_step[1] is False
     assert "GAME_REJECTED" in last_step[2]
     assert "could not start" in last_step[2]
+    # Nothing was started, so nothing needed cancelling: the only cancel calls
+    # are the missing-plot probe above.
+    cancels = [args for name, args in bridge.calls if name == "aigod_plot_cancel"]
+    assert cancels == [{"plot_id": module.MISSING_PLOT_ID}]
 
 
 def test_live_check_declares_its_identity() -> None:

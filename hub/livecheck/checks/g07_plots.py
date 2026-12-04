@@ -1,20 +1,33 @@
 """g07 live check: plot types, the plot list, starting and cancelling a plot.
 
 Order: the catalog works with no world, so it runs first; the plot list and the
-start/cancel pair need a loaded world. The check cancels every plot it starts.
+start/cancel pair need a loaded world.
 
-`summon_meteor_rain` needs an author that is a king or a city leader at level 13
-whose kingdom is at war. Its asset also picks the target itself
-(`tryStartReligionRiteOnEnemyCity`), so the check only supplies the author.
+`summon_meteor_rain` needs an author that is a king or a city leader whose
+kingdom is at war, because the rite's own force check reads
+`kingdom.hasEnemies()`. The asset also picks the target itself
+(`tryStartReligionRiteOnEnemyCity`), so the check only supplies the author. The
+level does not gate a forced start; only the plots editor's unforced path
+checks it.
 
 Author discovery, in order:
 1. `AIGOD_PLOT_AUTHOR_ID` from the environment, when set.
-2. The `author_actor_id` of a plot the world already holds (`aigod_plots_list`).
-   The game starts plots on its own, and the plots window shows them.
-3. Ask the human to start any plot in the game's plots editor and press y, then
-   read the new author id from the list. This is the only way to learn an actor
-   id from g07 alone; `aigod_actor_*` (g02) does not exist in this build unless
-   that work package has merged.
+2. An active plot the world already holds (`aigod_plots_list`). The game starts
+   plots on its own, and the plots window shows them.
+3. Ask the human for the id of a king or city leader whose kingdom is at war,
+   which they read in the game's unit window. This is the only way to learn an
+   actor id from g07 alone; `aigod_actor_*` (g02) does not exist in this build
+   unless that work package has merged.
+
+Whichever way the author is found, an active plot that author already leads is
+cancelled first: `Actor.hasPlot()` makes the start `GAME_REJECTED` otherwise, and
+the check must not fail on a world state the human cannot change from the bridge.
+
+Every start is followed by a cancel in a `finally`, so a failure after the
+start does not leave a plot running in the human's world. The check also pins
+the three refusals a caller can rely on: a typo type is `UNKNOWN_ASSET` with
+`did_you_mean`, a second cancel is `GAME_REJECTED`, and a plot id that does not
+exist is `BAD_ARGS`.
 """
 
 from __future__ import annotations
@@ -28,6 +41,8 @@ TITLE = "Plots"
 
 PLOT_TYPE = "summon_meteor_rain"
 AUTHOR_ENV = "AIGOD_PLOT_AUTHOR_ID"
+# A plot id no world has; the cancel of it must be BAD_ARGS "plot <id> not found".
+MISSING_PLOT_ID = 999999
 
 
 def _bridge_error_code(error: Exception) -> str | None:
@@ -40,6 +55,14 @@ def _bridge_error_code(error: Exception) -> str | None:
     if not isinstance(code, str):
         code = getattr(error, "code", None)
     return code if isinstance(code, str) else None
+
+
+def _did_you_mean(error: Exception) -> list[str]:
+    detail = getattr(error, "detail", None)
+    if not isinstance(detail, Mapping):
+        return []
+    hints = detail.get("did_you_mean")
+    return [hint for hint in hints if isinstance(hint, str)] if isinstance(hints, list) else []
 
 
 def _message(error: Exception) -> str:
@@ -74,7 +97,11 @@ def _check_types(result: Any) -> str | None:
 
 
 def _check_page(result: Any) -> str | None:
-    """Problem text for an `aigod_plots_list` result, or None."""
+    """Problem text for an `aigod_plots_list` result, or None.
+
+    `author_actor_id` may be null (CONTRACTS.md 2.6) and `state` may be
+    `unknown`, so neither is a problem on its own.
+    """
     if not isinstance(result, Mapping):
         return "Expected an object"
     plots = result.get("plots")
@@ -85,20 +112,22 @@ def _check_page(result: Any) -> str | None:
     for plot in plots:
         if not isinstance(plot, Mapping):
             return "every plot must be an object"
-        for field, kind in (
-            ("id", int),
-            ("type_id", str),
-            ("author_actor_id", int),
-            ("state", str),
-            ("progress", (int, float)),
-        ):
+        if not isinstance(plot.get("id"), int):
+            return "plot.id has the wrong type"
+        for field in ("type_id", "state"):
             value = plot.get(field)
-            if not isinstance(value, kind) or (kind is str and not value):
+            if not isinstance(value, str) or not value:
                 return f"plot.{field} has the wrong type"
-        if plot["state"] not in {"active", "finished", "cancelled"}:
+        author = plot.get("author_actor_id")
+        if author is not None and not isinstance(author, int):
+            return "plot.author_actor_id has the wrong type"
+        progress = plot.get("progress")
+        if isinstance(progress, bool) or not isinstance(progress, (int, float)):
+            return "plot.progress has the wrong type"
+        if plot["state"] not in {"active", "finished", "cancelled", "unknown"}:
             return f"plot.state is '{plot['state']}'"
-        if not 0.0 <= float(plot["progress"]) <= 1.0:
-            return f"plot.progress is {plot['progress']}, expected 0..1"
+        if not 0.0 <= float(progress) <= 1.0:
+            return f"plot.progress is {progress}, expected 0..1"
     return None
 
 
@@ -114,22 +143,30 @@ async def _author_from_env() -> int | None:
     return author_id if author_id > 0 else None
 
 
-async def _author_from_plots(bridge: Any) -> int | None:
-    """The author of a plot the world already holds, if any."""
+async def _active_plots(bridge: Any) -> list[Mapping[str, Any]]:
+    """The active plots the world holds, or none when the list call fails."""
     try:
-        result = await bridge.call("aigod_plots_list", {"limit": 50})
+        result = await bridge.call("aigod_plots_list", {"limit": 500})
     except Exception:
-        return None
+        return []
     plots = result.get("plots") if isinstance(result, Mapping) else None
     if not isinstance(plots, list):
-        return None
-    for plot in plots:
-        if not isinstance(plot, Mapping) or plot.get("state") != "active":
-            continue
-        author = plot.get("author_actor_id")
-        if isinstance(author, int) and author > 0:
-            return author
-    return None
+        return []
+    return [plot for plot in plots if isinstance(plot, Mapping) and plot.get("state") == "active"]
+
+
+def _author_of(plot: Mapping[str, Any]) -> int | None:
+    """The founder id of a plot, when the plot names one."""
+    author = plot.get("author_actor_id")
+    return author if isinstance(author, int) and author > 0 else None
+
+
+async def _cancel_quietly(bridge: Any, plot_id: int) -> None:
+    """Cancel a plot and ignore every error: the world must be left clean."""
+    try:
+        await bridge.call("aigod_plot_cancel", {"plot_id": plot_id})
+    except Exception:
+        pass
 
 
 async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, str]]:
@@ -170,72 +207,56 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
         return steps
     steps.append(("aigod_plots_list", True, f"{len(listed['plots'])} plots"))
 
-    # 3. Find an author. The acceptance names a city leader, which is what a plot
-    #    started from the plots window uses when the human follows the prompt.
-    author_id = await _author_from_env() or await _author_from_plots(bridge)
-    if author_id is None:
-        if not ask(
-            "Open the game's plots window, pick a city leader that is not the king, "
-            "and start any plot with it. Answer y when it started."
-        ):
-            steps.append(("Find an author", False, "No author id available"))
-            return steps
-        author_id = await _author_from_plots(bridge)
-        if author_id is None:
-            steps.append(
-                ("Find an author", False, f"No active plot found; set {AUTHOR_ENV} instead")
-            )
-            return steps
-    steps.append(("Find an author", True, f"author_actor_id={author_id}"))
-
-    # 4. Start the rite. A refusal carries the reason in the message.
+    # 3. A missing plot id is BAD_ARGS, not a crash.
     try:
-        started = await bridge.call(
-            "aigod_plot_start", {"author_actor_id": author_id, "type_id": PLOT_TYPE}
-        )
+        await bridge.call("aigod_plot_cancel", {"plot_id": MISSING_PLOT_ID})
     except Exception as error:
-        steps.append((f"aigod_plot_start {PLOT_TYPE}", False, _message(error)))
-        return steps
-    plot_id = started.get("plot_id") if isinstance(started, Mapping) else None
-    if not isinstance(plot_id, int) or plot_id < 1:
-        steps.append((f"aigod_plot_start {PLOT_TYPE}", False, f"plot_id is {plot_id!r}"))
-        return steps
-    steps.append((f"aigod_plot_start {PLOT_TYPE}", True, f"plot_id={plot_id}"))
-
-    # 5. The new plot is in the list and active.
-    try:
-        after = await bridge.call("aigod_plots_list", {"limit": 500})
-    except Exception as error:
-        steps.append(("aigod_plots_list after start", False, _message(error)))
-        return steps
-    entry = next((plot for plot in after.get("plots", []) if plot.get("id") == plot_id), None)
-    if entry is None:
-        steps.append(("The new plot is listed", False, f"plot {plot_id} is not in the list"))
-    elif entry.get("state") != "active":
-        steps.append(("The new plot is listed", False, f"state is {entry.get('state')}"))
-    elif entry.get("type_id") != PLOT_TYPE:
-        steps.append(("The new plot is listed", False, f"type_id is {entry.get('type_id')}"))
-    else:
+        code = _bridge_error_code(error)
         steps.append(
             (
-                "The new plot is listed",
-                True,
-                f"active, progress {entry['progress']:.2f}",
+                "aigod_plot_cancel of a missing plot",
+                code == "BAD_ARGS",
+                _message(error),
             )
         )
+    else:
+        steps.append(("aigod_plot_cancel of a missing plot", False, "the cancel was accepted"))
 
-    # 6. A human looks at the plots window.
-    visible = ask(f"Does the plot {PLOT_TYPE} show in the game's plots window?")
-    steps.append(("Visible in the plots window", visible, f"plot_id={plot_id}"))
-
-    # 7. Cancel it, whatever the human answered, so the world is left clean.
+    # 4. A typo type is UNKNOWN_ASSET with a suggestion, before any world work.
+    typo = PLOT_TYPE.replace("rain", "ran")
     try:
-        cancelled = await bridge.call("aigod_plot_cancel", {"plot_id": plot_id})
+        await bridge.call("aigod_plot_start", {"author_actor_id": 1, "type_id": typo})
     except Exception as error:
-        steps.append(("aigod_plot_cancel", False, _message(error)))
+        hints = _did_you_mean(error)
+        ok = _bridge_error_code(error) == "UNKNOWN_ASSET" and PLOT_TYPE in hints
+        steps.append(
+            (
+                "aigod_plot_start of a typo type",
+                ok,
+                f"{_message(error)}; did_you_mean={hints}",
+            )
+        )
+    else:
+        steps.append(("aigod_plot_start of a typo type", False, "the start was accepted"))
+
+    # 5. Find an author. The acceptance names a city leader; a king works too.
+    author_id = await _choose_author(bridge, ask, steps)
+    if author_id is None:
         return steps
-    ok = isinstance(cancelled, Mapping) and cancelled.get("cancelled") is True
-    steps.append(("aigod_plot_cancel", ok, f"plot_id={plot_id}"))
+
+    # 6. Start the rite, then cancel it whatever happens after.
+    plot_id = await _start_and_cancel_rite(bridge, ask, steps, author_id)
+    if plot_id is None:
+        return steps
+
+    # 7. A second cancel of the same plot is GAME_REJECTED.
+    try:
+        await bridge.call("aigod_plot_cancel", {"plot_id": plot_id})
+    except Exception as error:
+        code = _bridge_error_code(error)
+        steps.append(("aigod_plot_cancel twice", code == "GAME_REJECTED", _message(error)))
+    else:
+        steps.append(("aigod_plot_cancel twice", False, "the second cancel was accepted"))
 
     # 8. The cancellation is visible in the list.
     try:
@@ -253,3 +274,130 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
         )
     )
     return steps
+
+
+async def _choose_author(
+    bridge: Any, ask: Callable[[str], bool], steps: list[tuple[str, bool, str]]
+) -> int | None:
+    """The author for the start, with any plot it already leads cancelled first.
+
+    Returns None when no id could be had, after recording why. The listing is
+    read once and used for both the author and the plot to free; a failed read
+    is not fatal, because the start reports the game's own refusal.
+    """
+    active = await _active_plots(bridge)
+    author_id = await _author_from_env()
+    freed = None
+    if author_id is None:
+        for plot in active:
+            author = _author_of(plot)
+            if author is not None:
+                author_id, freed = author, plot
+                break
+    if author_id is None:
+        if not ask(
+            "Find a king or a city leader whose kingdom is at war (open the unit window "
+            "and check its kingdom's wars). Answer y when you have its id."
+        ):
+            steps.append(("Find an author", False, "No author id available"))
+            return None
+        answer = _ask_actor_id()
+        if answer is None:
+            steps.append(("Find an author", False, f"No id read; set {AUTHOR_ENV} instead"))
+            return None
+        author_id = answer
+
+    if freed is None:
+        freed = next((plot for plot in active if _author_of(plot) == author_id), None)
+    plot_id = freed.get("id") if freed is not None else None
+    if isinstance(plot_id, int):
+        # `Actor.hasPlot()` would refuse the start, and the bridge cannot clear
+        # the link otherwise.
+        await _cancel_quietly(bridge, plot_id)
+        steps.append(
+            ("Freed a plot's author", True, f"cancelled plot {plot_id} of actor {author_id}")
+        )
+
+    steps.append(("Find an author", True, f"author_actor_id={author_id}"))
+    return author_id
+
+
+def _ask_actor_id() -> int | None:
+    """Read an actor id from the terminal, or None when the answer is not an id.
+
+    Only the human's own terminal reaches this: the check asks for it only when
+    neither `AIGOD_PLOT_AUTHOR_ID` nor an existing plot supplied one.
+    """
+    try:
+        raw = input("Actor id: ").strip()
+    except (EOFError, OSError):
+        return None
+    try:
+        value = int(raw)
+    except ValueError:
+        return None
+    return value if value > 0 else None
+
+
+async def _start_and_cancel_rite(
+    bridge: Any,
+    ask: Callable[[str], bool],
+    steps: list[tuple[str, bool, str]],
+    author_id: int,
+) -> int | None:
+    """Start the rite, watch it, and cancel it in a finally. Returns its plot id."""
+    name = f"aigod_plot_start {PLOT_TYPE}"
+    try:
+        started = await bridge.call(
+            "aigod_plot_start", {"author_actor_id": author_id, "type_id": PLOT_TYPE}
+        )
+    except Exception as error:
+        steps.append((name, False, _message(error)))
+        return None
+    plot_id = started.get("plot_id") if isinstance(started, Mapping) else None
+    if not isinstance(plot_id, int) or plot_id < 1:
+        steps.append((name, False, f"plot_id is {plot_id!r}"))
+        return None
+    steps.append((name, True, f"plot_id={plot_id}"))
+
+    # Everything below runs with the plot live, so the cancel goes in a finally:
+    # one failed list call must not leave the plot running in the human's world.
+    try:
+        try:
+            after = await bridge.call("aigod_plots_list", {"limit": 500})
+        except Exception as error:
+            steps.append(("aigod_plots_list after start", False, _message(error)))
+        else:
+            entry = next(
+                (plot for plot in after.get("plots", []) if plot.get("id") == plot_id), None
+            )
+            if entry is None:
+                steps.append(
+                    ("The new plot is listed", False, f"plot {plot_id} is not in the list")
+                )
+            elif entry.get("state") != "active":
+                steps.append(("The new plot is listed", False, f"state is {entry.get('state')}"))
+            elif entry.get("type_id") != PLOT_TYPE:
+                steps.append(
+                    ("The new plot is listed", False, f"type_id is {entry.get('type_id')}")
+                )
+            else:
+                steps.append(
+                    (
+                        "The new plot is listed",
+                        True,
+                        f"active, progress {float(entry['progress']):.2f}",
+                    )
+                )
+
+        visible = ask(f"Does the plot {PLOT_TYPE} show in the game's plots window?")
+        steps.append(("Visible in the plots window", visible, f"plot_id={plot_id}"))
+    finally:
+        try:
+            cancelled = await bridge.call("aigod_plot_cancel", {"plot_id": plot_id})
+        except Exception as error:
+            steps.append(("aigod_plot_cancel", False, _message(error)))
+        else:
+            ok = isinstance(cancelled, Mapping) and cancelled.get("cancelled") is True
+            steps.append(("aigod_plot_cancel", ok, f"plot_id={plot_id}"))
+    return plot_id
