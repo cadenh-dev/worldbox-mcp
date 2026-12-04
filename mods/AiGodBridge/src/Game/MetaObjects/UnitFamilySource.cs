@@ -38,7 +38,7 @@ internal sealed class UnitFamilySource : IFamilySource
 
     private static FamilyMember ToMember(global::Actor actor)
     {
-        long? kingdomId = actor.kingdom != null ? actor.kingdom.getID() : null;
+        var kingdomId = MetaFormatting.CivKingdomId(actor.kingdom);
         var rawName = actor.data.name;
         var name = string.IsNullOrWhiteSpace(rawName)
             ? actor.getID().ToString(CultureInfo.InvariantCulture)

@@ -231,7 +231,7 @@ internal sealed class AllianceAdapter : MetaTypeAdapter
         var alliance = global::World.world.alliances.get(id);
         if (alliance == null || !alliance.isAlive())
             return null;
-        return MetaFormatting.Detail(Summarize(alliance), System.Array.Empty<string>(), new ExtraBuilder().Build());
+        return MetaFormatting.Detail(Summarize(alliance), System.Array.Empty<string>(), Extra(alliance));
     }
 
     private static JObject Summarize(global::Alliance alliance) =>
@@ -243,6 +243,12 @@ internal sealed class AllianceAdapter : MetaTypeAdapter
             alliance.countUnits(),
             alliance.data.created_time,
             MetaFormatting.TryColor(() => alliance.getColor()));
+
+    private static JObject Extra(global::Alliance alliance) =>
+        new ExtraBuilder()
+            // The founder never changes, so the saved id is current.
+            .Id("founder_id", MetaFormatting.Link(null, alliance.data.founder_actor_id))
+            .Build();
 }
 
 internal sealed class ArmyAdapter : MetaTypeAdapter
@@ -274,11 +280,27 @@ internal sealed class ArmyAdapter : MetaTypeAdapter
             // getColor() calls getKingdom(), which can throw when the army has no city.
             MetaFormatting.TryColor(() => army.getColor()));
 
-    private static JObject Extra(global::Army army) =>
-        new ExtraBuilder()
-            .Id("kingdom_id", MetaFormatting.Link(null, army.data.id_kingdom))
-            .Id("captain_id", MetaFormatting.Link(null, army.data.id_captain))
+    private static JObject Extra(global::Army army)
+    {
+        // army.data.id_kingdom and id_captain are written only in Army.save(), so they stay -1
+        // for armies created this session. Read the live objects instead.
+        var captain = army.getCaptain();
+        var liveCaptain = captain != null && captain.isAlive() ? captain : null;
+        return new ExtraBuilder()
+            .Id("kingdom_id", MetaFormatting.CivKingdomId(ArmyKingdom(army, liveCaptain)))
+            .Id("captain_id", MetaFormatting.LiveId(liveCaptain))
             .Build();
+    }
+
+    // Null-safe copy of Army.getKingdom(), which throws with no captain and no city.
+    private static global::Kingdom? ArmyKingdom(global::Army army, global::Actor? liveCaptain)
+    {
+        var kingdom = liveCaptain?.kingdom;
+        if (kingdom != null)
+            return kingdom;
+        var city = army.getCity();
+        return city != null && city.isAlive() ? city.kingdom : null;
+    }
 }
 
 internal sealed class KingdomAdapter : MetaTypeAdapter
@@ -313,11 +335,14 @@ internal sealed class KingdomAdapter : MetaTypeAdapter
     private static JObject Extra(global::Kingdom kingdom) =>
         new ExtraBuilder()
             // Read king and capital directly. Kingdom.hasKing() removes a dead king.
-            .Id("king_id", MetaFormatting.Link(kingdom.king, kingdom.data.kingID))
+            // kingID, id_culture, id_religion and id_language are written only in save() and
+            // removeKing() never clears kingID, so those facts use the live object alone.
+            // capitalID is kept current by setCapital() and clearCapital().
+            .Id("king_id", MetaFormatting.LiveId(kingdom.king))
             .Id("capital_city_id", MetaFormatting.Link(kingdom.capital, kingdom.data.capitalID))
-            .Id("culture_id", MetaFormatting.Link(kingdom.culture, kingdom.data.id_culture))
-            .Id("religion_id", MetaFormatting.Link(kingdom.religion, kingdom.data.id_religion))
-            .Id("language_id", MetaFormatting.Link(kingdom.language, kingdom.data.id_language))
+            .Id("culture_id", MetaFormatting.LiveId(kingdom.culture))
+            .Id("religion_id", MetaFormatting.LiveId(kingdom.religion))
+            .Id("language_id", MetaFormatting.LiveId(kingdom.language))
             .Build();
 }
 
@@ -352,7 +377,9 @@ internal sealed class CityAdapter : MetaTypeAdapter
 
     private static JObject Extra(global::City city) =>
         new ExtraBuilder()
-            .Id("kingdom_id", MetaFormatting.Link(city.kingdom, city.data.kingdomID))
+            // data.kingdomID is written only in save(): use the live kingdom, civilized only.
+            .Id("kingdom_id", MetaFormatting.CivKingdomId(city.kingdom))
+            // leaderID is kept current by setLeader() and removeLeader().
             .Id("leader_id", MetaFormatting.Link(city.leader, city.data.leaderID))
             .Build();
 }
