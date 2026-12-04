@@ -12,6 +12,7 @@ from aigod.contracts.studio import Cue, CueKind
 from aigod.core.app import discover_service_modules, load_services
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode, JsonlReader
+from aigod.core.testing import TEST_DASHBOARD_TOKEN_ENV, TEST_GOD_TOKEN_ENV, make_test_config_dir
 from aigod.studio.cues import CueLog, EpisodeClock
 from aigod.studio.cues.service import PRIORITY, provide
 
@@ -66,7 +67,10 @@ async def test_services_at_priority_10_or_more_see_the_episode_clock(
         monkeypatch.setattr(module, "provide", spy)
 
     monkeypatch.setenv(TOKEN_ENV, "p01-fixture-token-7e31")
+    monkeypatch.setenv(TEST_GOD_TOKEN_ENV, "p01-fixture-god-token")
+    monkeypatch.setenv(TEST_DASHBOARD_TOKEN_ENV, "p01-fixture-dashboard-token")
     container = ServiceContainer()
+    container.config_dir = make_test_config_dir(tmp_path)
     load_services(container, hub_config(tmp_path))
     try:
         clock = container.get("clock")
@@ -81,7 +85,10 @@ async def test_load_services_overrides_the_core_clock(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(TOKEN_ENV, "p01-fixture-token-4c1e")
+    monkeypatch.setenv(TEST_GOD_TOKEN_ENV, "p01-fixture-god-token")
+    monkeypatch.setenv(TEST_DASHBOARD_TOKEN_ENV, "p01-fixture-dashboard-token")
     container = ServiceContainer()
+    container.config_dir = make_test_config_dir(tmp_path)
     load_services(container, hub_config(tmp_path))
     try:
         clock = container.get("clock")
