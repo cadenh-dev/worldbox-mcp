@@ -18,7 +18,7 @@ namespace AiGodBridge.Game.Diplomacy
         public static global::Kingdom Kingdom(global::MapBox world, long id)
         {
             var kingdom = world.kingdoms.get(id) ?? world.kingdoms_wild.get(id);
-            if (kingdom == null)
+            if (kingdom == null || !kingdom.isAlive())
                 throw ArgError.NotFound("kingdom", id);
             return kingdom;
         }

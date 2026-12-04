@@ -39,7 +39,7 @@ namespace AiGodBridge.Commands.Diplomacy
             var before = kingdom!.id;
             var plotId = RebellionStarter.Start(world, city, leader!);
             var afterCity = city.kingdom?.id;
-            var afterLeader = leader.kingdom?.id;
+            var afterLeader = leader!.kingdom?.id;
             return new JObject
             {
                 ["plot_id"] = plotId,
