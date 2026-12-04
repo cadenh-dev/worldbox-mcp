@@ -233,7 +233,7 @@ A small JSON form; no code strings.
   {"year":  {"op": ">=", "value": 200}}
 ]}
 ```
-Leaves: `event` (matches a new Event; keys are Event fields or `params.*`; the singular keys `kingdom_id` and `actor_id` match when the value is in the Event's `kingdom_ids` or `actor_ids`; every other key is an exact match), `stat` (latest stats row; `op` in `< <= == >= > !=`), `year`, `exists` (`{"meta": "kingdom", "id": 12}`). Combinators: `all`, `any`, `not`.
+Leaves: `event` (matches a new Event; keys are Event fields or `params.*`; the singular keys `kingdom_id` and `actor_id` match when the value is in the Event's `kingdom_ids` or `actor_ids`; every other key is an exact match; values must have the Event field's type with no coercion, so `"120"` for `x` or `true` for `seq` is invalid; `params.<key>` names one flat key of `params` (`params.a.b` is the key `"a.b"`, there is no nested lookup) and its value may be any finite JSON value, including an empty string), `stat` (latest stats row; `op` in `< <= == >= > !=`), `year`, `exists` (`{"meta": "kingdom", "id": 12}`). Combinators: `all`, `any`, `not`.
 
 ### 6.2 TriggerRule
 `{rule_id, god_id, when: Predicate | {"at_year": int} | {"in_years": int}, then: {tool, args}, repeat: once|every, max_fires=1, expires_year?, state: armed|fired|expired|cancelled, mana_on_fire: true}`. Mana is charged when it fires. If mana is short, it fails and logs `trigger_fired` with `ok=false`.

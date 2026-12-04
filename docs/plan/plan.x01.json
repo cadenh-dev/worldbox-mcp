@@ -1,0 +1,58 @@
+{
+  "goal": "Extra unit x01: harden the merged f01 scaffold and f04 plugin core per the Opus max review, before the next C# wave.",
+  "mode": "delegated",
+  "ignore_cost": false,
+  "units": [
+    {
+      "id": "x01-foundation-hardening",
+      "title": "x01-foundation-hardening: f01/f04 fixes from the deep review",
+      "role": "implementation",
+      "objective": "Fix the area-name collision, RootObject name, opt-in deploy, cached schemas, root probe timing, f04 live check, Core API gaps and f01 test/gitignore issues.",
+      "depends_on": [],
+      "isolation": "worktree",
+      "mode": "async",
+      "target": {
+        "providerInstanceId": "codex",
+        "model": "gpt-6.2-sol",
+        "options": {
+          "reasoningEffort": "high",
+          "serviceTier": "default"
+        }
+      },
+      "write_scope": [
+        "mods/AiGodBridge/AiGodBridge.csproj",
+        "mods/AiGodBridge/src/**",
+        "mods/AiGodBridge/tests/AiGodBridge.Tests/**",
+        "Makefile",
+        ".gitignore",
+        "hub/tests/test_smoke.py",
+        "hub/livecheck/checks/f04_ping.py"
+      ],
+      "acceptance": [
+        "make check passes including check-canary",
+        "plain dotnet build does not deploy",
+        "every listed problem fixed with tests where testable",
+        "no ValueTuple",
+        "reflection only in UpstreamRegistryHook.cs",
+        "diff only in write scope"
+      ],
+      "commands": [
+        "make check",
+        "dotnet build mods/AiGodBridge -c Release"
+      ],
+      "deliverable": "Commits on branch wp/x01-foundation-hardening; report with test output.",
+      "brief": "ROLE: implementation\nOBJECTIVE: Complete unit x01-foundation-hardening: fix the problems below in the merged f01 scaffold and f04 AiGodBridge plugin core, found by an independent deep review. These are the foundation for about 14 later C# command WPs, so get the shared API right.\n\nCONTEXT\n- Repository: C:\\Users\\minisforum-zach\\worldbox-mcp (use the worktree you are given). Windows 11; run every command in Git Bash. Run `export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH` first. uv for Python 3.12. GNU make 4.4.1 is on PATH.\n- Base branch: ai-god-plan at <BASE> (your worktree starts there). Create and work on branch wp/x01-foundation-hardening.\n- Read first: AGENTS.md; docs/plan/tasks/E0-foundation.md (epic context, f01, f04); docs/plan/tasks/E1-game-primitives.md epic context (its Rules list is what later WPs will follow; your API must support it); docs/plan/CONTRACTS.md sections 1, 2.1; docs/plan/GAME_API.md sections 1 and 2; docs/plan/LIVE_TESTS.md (setup and the f04 row).\n- WorldBox 0.51.2 is installed at C:\\Program Files (x86)\\Steam\\steamapps\\common\\worldbox with BepInEx 5.4.23.6 and WorldBoxBridge 0.6.0. Upstream WorldBoxBridge 0.6.0 source is at commit ec3dbab (git show ec3dbab:mod/src/WorldBoxBridge/<path>). You must not start the game. Every build you run passes -p:DeployToWorldBox=false (after your change that is the default); never run make deploy.\n- Parallel work: f02-contracts (hub/src/aigod/contracts, hub/schemas, hub/tests/contracts), f03-fake-bridge (hub/tests/fakes, hub/tests/conftest.py, hub/tests/test_fake_bridge.py) and h01-hub-skeleton (hub/src/aigod/core, hub/src/aigod/bridge, hub/tests/core, hub/tests/bridge) may run at the same time. Do not touch their files.\n\nPROBLEMS TO FIX\n- BLOCKER Game/WorldGuard.cs:7 (and any other unqualified game type): an E1 area namespace such as AiGodBridge.Game.World hides the game's World class (verified: CS0234). Write global::World.world and global::Config etc. wherever a game type is named outside a fully-qualified context. Add an xUnit-free guard: a test in AiGodBridge.Tests cannot compile Game code, so instead add a compile-time canary file under src/Game (for example Game/NamespaceCanary.cs declaring empty namespaces AiGodBridge.Game.World and AiGodBridge.Game.Camera inside an #if AIGOD_CANARY block) and a Makefile target `check-canary` that builds with -p:DefineConstants=AIGOD_CANARY -p:DeployToWorldBox=false; include check-canary in check-cs.\n- SHOULD-FIX Game/IAiGodStartup.cs:23: rename AiGodStartupContext.Root to RootObject (E1 g10/g12 specs use ctx.RootObject).\n- SHOULD-FIX AiGodBridge.csproj:17 and Makefile: deploy becomes opt-in. DeployToWorldBox defaults to false. Add a Makefile target `deploy` that runs dotnet build mods/AiGodBridge -c Release -p:DeployToWorldBox=true. check-cs keeps passing -p:DeployToWorldBox=false explicitly. Also add a Reference to UnityEngine.InputLegacyModule (Private=false, from worldbox_Data/Managed) for g10.\n- SHOULD-FIX Game/AiGodCommandBase.cs:15-17 and Game/CommandLoader.cs: build each command's schema once, in CommandLoader on the main thread inside the per-type try; a command whose schema throws is skipped and logged (error.ToString()) and never registered. AiGodCommandBase caches the schema (ArgsSchema returns the cached JObject). Document that Schema must not read game state. Make Category abstract so every command declares it (PingCommand Meta, WorldTimeCommand Read). Log a warning for a non-abstract ICommand type in this assembly that lacks [AiGodCommand].\n- SHOULD-FIX Game/RootProbe.cs: log exactly 'AiGodBridge root alive' once, on the first Update where global::World.world != null and Config.game_loaded is true (not the first frame: the boot loading scene switches to the World scene later, LoadingScreen.cs:237). Log 'AiGodBridge root destroyed' in OnDestroy. Set HideFlags.HideAndDontSave on the components added to the root too. Add the probe only after CommandLoader.Load returns successfully (the earlier accepted nit).\n- SHOULD-FIX hub/livecheck/checks/f04_ping.py: (a) wait for the bridge: retry aigod_ping for up to 180 s (bridge unavailable is expected while the game boots); (b) if the first successful ping says world_loaded=false, call aigod_world_time and pass only on GAME_REJECTED; otherwise record a step 'no-world rejection: skipped, world already loaded' as passed with that detail; (c) ask the human to wait for the world, then ping again and require world_loaded=true; (d) call aigod_world_time and require ping.year == world_time.year; (e) ask whether that year matches the game display. Accept a missing or null optional key alike. Keep WP_ID, TITLE, async run(bridge, ask), and no aigod.contracts import. Add pytest coverage in hub/tests/test_smoke.py? No: hub/tests/test_smoke.py is f01's file; instead add hub/tests/test_livecheck_f04.py? That is outside scope, so put the scenario tests at the bottom of hub/tests/test_smoke.py under a clear section header, using a small async fake bridge object.\n- SHOULD-FIX Core/Args.cs and Core/SchemaBuilder.cs (Core API gaps, CONTRACTS.md section 1 at 825b87e): Int and Long accept JSON integers and integral floats (5.0) and reject strings and non-integral floats (update tests; error text unchanged otherwise); add LongList and OptionalLongList; add minItems/maxItems to IntList/LongList/StrList and SchemaBuilder; add ArgError.NotFound(kind, id) whose Message is exactly '<kind> <id> not found' with no field prefix, and make AiGodCommandBase map it to BAD_ARGS with that message; cap the allowed-values list in Enum errors (show at most 10, then '... and N more', plus up to 5 Suggest.Top hints); Suggest.Top returns an empty list for null or empty input.\n- SHOULD-FIX result serialization: PingCommand and WorldTimeCommand build results as JObject or Dictionary and always emit every contract key, with explicit null (CONTRACTS.md section 1). Keep the age read once from the world RequireWorld() returns (earlier accepted nit).\n- NIT Game/UpstreamRegistryHook.cs: log each LoaderExceptions entry when ReflectionTypeLoadException occurs (earlier accepted nit). Add a short comment that RequestContext is ignored (single-token mode) and that registration races upstream's HTTP listener at boot.\n- NIT Game/IAiGodStartup.cs: document that a startup patches only its own classes (PatchAll(typeof(X)) or CreateClassProcessor), never PatchAll() without an argument.\n- NIT .gitignore: anchor the runtime folders to the repo root: /episodes/ and /data/ (keep every other line).\n- NIT hub/tests/test_smoke.py: the config tests assert that the CONTRACTS keys and values are present (subset), so later WPs may add keys (for example [obs.scenes], new [tool_tiers] entries) without editing this file; importance keeps checking every contract id is covered and values match, but extra ids are allowed. Pin major_model == 'openai:CHOOSE_MODEL' for every runner entry, and annotate the probe_package fixture as Iterator[str] (earlier accepted nits).\n- NIT Makefile: use uv sync --locked in check-py.\n\nWRITE SCOPE\n- mods/AiGodBridge/AiGodBridge.csproj\n- mods/AiGodBridge/src/**\n- mods/AiGodBridge/tests/AiGodBridge.Tests/**\n- Makefile\n- .gitignore\n- hub/tests/test_smoke.py\n- hub/livecheck/checks/f04_ping.py\n\nDO NOT TOUCH\n- Any path outside the write scope, including docs/plan/**, AGENTS.md, hub/pyproject.toml, hub/uv.lock, hub/src/**, mods/UnlockEverything/**.\n- Do not add package dependencies (the InputLegacyModule game reference above is the only new reference).\n\nACCEPTANCE\n- make check passes (it now includes check-canary: the build succeeds with the canary namespaces AiGodBridge.Game.World and AiGodBridge.Game.Camera defined).\n- No unqualified reference to a game type can be hidden by an area namespace (grep for 'World.world' without global:: in mods/AiGodBridge/src returns nothing).\n- A plain dotnet build mods/AiGodBridge -c Release does not copy the DLL into the game (show the build log has no Deployed line); make deploy is defined but you do not run it.\n- Every problem above is fixed, with a test where it is testable (Core tests for Args/Suggest/ArgError.NotFound/SchemaBuilder; Python tests for f04_ping scenarios: bridge down then up, world already loaded, no-world rejection, year mismatch).\n- No System.ValueTuple anywhere (source and built DLL bytes).\n- Reflection (GetField(/GetMethod() stays only in Game/UpstreamRegistryHook.cs; CommandLoader may use Assembly.GetTypes and Activator.\n- git diff --name-only <BASE>...wp/x01-foundation-hardening lists only paths inside the write scope.\n\nCOMMANDS\n- make check\n- dotnet build mods/AiGodBridge -c Release\n\nDELIVERABLE\n- Commits on wp/x01-foundation-hardening in your worktree. Do not push and do not open a PR; the orchestrator merges.\n\nREPORT\n- Per problem: fixed or not, with file:line. Commands and results (last lines). What needs the live game. Open questions.\n\nRULES\n- Do the work yourself. Do not start subagents. Use the checkout you are given.\n- Do not modify files outside the write scope. Do not start WorldBox, Steam or OBS. Do not touch secrets.\n- If a problem is wrong or cannot be fixed inside the write scope, say so and stop on that item. Do not work around it.\n"
+    }
+  ],
+  "integration": {
+    "order": [
+      "x01-foundation-hardening"
+    ],
+    "tests": [
+      "make check"
+    ],
+    "review": true,
+    "notes": "Kiro K1-K3, Sonnet 5.5 on claudePersonal, orchestrator sign-off (plugin core). After merge the orchestrator runs make deploy once so the game runs merged code. Must merge before g05, g10, g12."
+  },
+  "fallback": "Codex gpt-6.2-sol rate-limited: x01 touches E0 code, so ask the user before moving it (Sonnet overflow covers E1/E2/E3/E5 only). Never route to Opus."
+}
