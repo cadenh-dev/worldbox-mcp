@@ -1,6 +1,6 @@
 """Event tools (h09): subscriptions, buffers, long polls, and the stored log.
 
-Every test drives the handlers through `ToolSpec.params` and `ToolSpec.handler`,
+Handler tests drive them through `ToolSpec.params` and `ToolSpec.handler`,
 the way the pipeline does, so the argument bounds and the result shapes are the
 real ones. The compact event shape is checked field by field.
 """
@@ -8,13 +8,15 @@ real ones. The compact event shape is checked field by field.
 from __future__ import annotations
 
 import asyncio
+from collections import deque
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 from typing import Any
 
 import pytest
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from aigod.contracts.common import Role
 from aigod.contracts.config import GodConfig, HubConfig, ImportanceConfig
@@ -23,7 +25,9 @@ from aigod.core.app import build_app
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
 from aigod.core.testing import TEST_GOD_TOKEN_ENV, FixedClock, make_test_config_dir
+from aigod.events import subscriptions
 from aigod.events.bus import InMemoryEventBus
+from aigod.events.filters import EventFilter
 from aigod.gods.permissions import can_use
 from aigod.gods.registry import GodIdentity
 from aigod.tools import ToolContext, ToolResult, load_all
@@ -107,6 +111,16 @@ def test_no_event_tool_takes_an_intent(registry) -> None:
         assert "intent" not in registry.get(name).input_schema().get("properties", {})
 
 
+def test_event_descriptions_explain_overflow_and_restart_recovery(registry) -> None:
+    subscribe = registry.get("subscribe").description
+    assert "share one buffer of 500 events" in subscribe
+    assert "oldest event is dropped" in subscribe
+    wait = registry.get("wait_events").description
+    assert "dropped count" in wait
+    assert "Call subscribe again after NOT_FOUND" in wait
+    assert "hub restarts" in wait
+
+
 # --- subscribe and unsubscribe --------------------------------------------------------------
 
 
@@ -160,6 +174,22 @@ async def test_unsubscribe_stops_delivery_and_drops_the_buffer(registry, box, bu
     assert (await run(registry, ctx, "wait_events", {"timeout_s": 0}))["events"] == []
 
 
+async def test_unsubscribe_preserves_events_pending_for_another_subscription(
+    registry, box, bus
+) -> None:
+    ctx = context(box)
+    all_events = (await run(registry, ctx, "subscribe", {}))["subscription_id"]
+    kings = (await run(registry, ctx, "subscribe", {"filter": {"types": ["king_*"]}}))[
+        "subscription_id"
+    ]
+    await publish(bus, "king_killed", importance=70)
+    await publish(bus, "city_new", importance=25)
+    await run(registry, ctx, "unsubscribe", {"subscription_id": all_events})
+    result = await run(registry, ctx, "wait_events", {"subscription_id": kings, "timeout_s": 0})
+    assert [event["seq"] for event in result["events"]] == [1]
+    assert (await run(registry, ctx, "wait_events", {"timeout_s": 0}))["events"] == []
+
+
 async def test_another_gods_subscription_is_not_found(registry, box) -> None:
     ignis, grug = context(box, "ignis"), context(box, "grug")
     subscription_id = (await run(registry, ignis, "subscribe", {}))["subscription_id"]
@@ -194,7 +224,7 @@ async def test_wait_times_out_with_an_empty_list(registry, box) -> None:
     start = perf_counter()
     result = await run(registry, ctx, "wait_events", {"timeout_s": 0.05})
     assert perf_counter() - start < 1.0
-    assert result == {"events": [], "count": 0, "timed_out": True}
+    assert result == {"events": [], "count": 0, "timed_out": True, "dropped": 0}
 
 
 async def test_wait_returns_as_soon_as_an_event_arrives(registry, box, bus) -> None:
@@ -208,6 +238,45 @@ async def test_wait_returns_as_soon_as_an_event_arrives(registry, box, bus) -> N
     result = await asyncio.wait_for(waiter, timeout=2)
     assert result["count"] == 1
     assert result["timed_out"] is False
+
+
+async def test_unsubscribing_wakes_a_wait_for_that_subscription(registry, box) -> None:
+    ctx = context(box)
+    subscription_id = (await run(registry, ctx, "subscribe", {}))["subscription_id"]
+    await run(registry, ctx, "subscribe", {})
+    waiter = asyncio.create_task(
+        run(registry, ctx, "wait_events", {"subscription_id": subscription_id, "timeout_s": 60})
+    )
+    await asyncio.sleep(0)
+    assert not waiter.done()
+    await run(registry, ctx, "unsubscribe", {"subscription_id": subscription_id})
+    with pytest.raises(HubError) as error:
+        await asyncio.wait_for(waiter, timeout=2)
+    assert error.value.code == HubErrorCode.NOT_FOUND
+
+
+async def test_in_flight_wait_returns_a_publish_burst_in_sequence_order(
+    registry, box, episode
+) -> None:
+    class ImmediateWriter:
+        async def append(self, model: BaseModel) -> None:
+            # Keep the three publishes in one turn of the event loop.
+            pass
+
+    bus = InMemoryEventBus(
+        episode, IMPORTANCE, clock_of=lambda: FixedClock(WALL, rec=3.0), writer=ImmediateWriter()
+    )
+    box.set("event_bus", bus)
+    ctx = context(box)
+    await run(registry, ctx, "subscribe", {})
+    waiter = asyncio.create_task(run(registry, ctx, "wait_events", {"timeout_s": 5}))
+    await asyncio.sleep(0)
+    assert not waiter.done()
+    for _ in range(3):
+        await publish(bus)
+    result = await asyncio.wait_for(waiter, timeout=2)
+    assert [event["seq"] for event in result["events"]] == [1, 2, 3]
+    assert (await run(registry, ctx, "wait_events", {"timeout_s": 0}))["events"] == []
 
 
 async def test_a_wait_does_not_stop_the_event_loop(registry, box, bus) -> None:
@@ -264,6 +333,30 @@ async def test_wait_by_subscription_id_returns_only_that_feed(registry, box, bus
     assert [event["type"] for event in rest["events"]] == ["king_killed"]
 
 
+async def test_wait_by_id_consumes_only_that_subscriptions_match(registry, box, bus) -> None:
+    ctx = context(box)
+    first_id = (await run(registry, ctx, "subscribe", {}))["subscription_id"]
+    second_id = (await run(registry, ctx, "subscribe", {}))["subscription_id"]
+    await publish(bus)
+    for subscription_id in (first_id, second_id):
+        args = {"subscription_id": subscription_id, "timeout_s": 0}
+        result = await run(registry, ctx, "wait_events", args)
+        assert [event["seq"] for event in result["events"]] == [1]
+        assert (await run(registry, ctx, "wait_events", args))["events"] == []
+    assert (await run(registry, ctx, "wait_events", {"timeout_s": 0}))["events"] == []
+
+
+async def test_wait_without_id_delivers_an_overlapping_event_once(registry, box, bus) -> None:
+    ctx = context(box)
+    ids = [(await run(registry, ctx, "subscribe", {}))["subscription_id"] for _ in range(2)]
+    await publish(bus)
+    result = await run(registry, ctx, "wait_events", {"timeout_s": 0})
+    assert [event["seq"] for event in result["events"]] == [1]
+    for subscription_id in ids:
+        args = {"subscription_id": subscription_id, "timeout_s": 0}
+        assert (await run(registry, ctx, "wait_events", args))["events"] == []
+
+
 # --- filters --------------------------------------------------------------------------------
 
 
@@ -317,23 +410,49 @@ async def test_two_gods_have_independent_buffers(registry, box, bus) -> None:
     assert [event["type"] for event in grug_events["events"]] == ["king_killed"]
 
 
+async def test_a_raising_filter_is_logged_and_other_gods_receive_the_event(
+    registry, box, bus, monkeypatch, caplog
+) -> None:
+    original_matches = EventFilter.matches
+
+    def matches(event_filter, event):
+        if event_filter.min_importance == 90:
+            raise RuntimeError("broken filter")
+        return original_matches(event_filter, event)
+
+    monkeypatch.setattr(EventFilter, "matches", matches)
+    ignis, grug = context(box, "ignis"), context(box, "grug")
+    await run(registry, ignis, "subscribe", {"filter": {"min_importance": 90}})
+    await run(registry, grug, "subscribe", {})
+    await publish(bus)
+    assert (await run(registry, ignis, "wait_events", {"timeout_s": 0}))["events"] == []
+    result = await run(registry, grug, "wait_events", {"timeout_s": 0})
+    assert [event["seq"] for event in result["events"]] == [1]
+    assert "event filter failed for god ignis" in caplog.text
+    assert "broken filter" in caplog.text
+
+
 # --- the 500 event bound --------------------------------------------------------------------
 
 
 async def test_a_gods_buffer_keeps_the_newest_500_events(registry, box, bus) -> None:
     ctx = context(box)
     await run(registry, ctx, "subscribe", {})
+    await run(registry, ctx, "subscribe", {})
+    other_god = context(box, "grug")
+    await run(registry, other_god, "subscribe", {"filter": {"min_importance": 70}})
     for index in range(510):
         await publish(bus, "city_new", text=f"event {index}", importance=25)
-    seen: list[dict[str, Any]] = []
-    while True:
-        page = await run(registry, ctx, "wait_events", {"timeout_s": 0, "max": 50})
-        if not page["events"]:
-            break
-        seen += page["events"]
-    assert len(seen) == 500
-    assert seen[0]["seq"] == 11
-    assert seen[-1]["seq"] == 510
+    assert (await run(registry, other_god, "wait_events", {"timeout_s": 0}))["dropped"] == 0
+    args = {"timeout_s": 0, "max": 50}
+    first = await run(registry, ctx, "wait_events", args)
+    assert first["dropped"] == 10
+    seen = list(first["events"])
+    for _ in range(10):
+        page = await run(registry, ctx, "wait_events", args)
+        assert page["dropped"] == 0
+        seen.extend(page["events"])
+    assert [event["seq"] for event in seen] == list(range(11, 511))
 
 
 # --- the compact shape ----------------------------------------------------------------------
@@ -381,25 +500,82 @@ async def test_recent_events_skips_events_below_the_default_importance(registry,
     assert set(result["events"][0]) == COMPACT_FIELDS
 
 
-async def test_recent_events_returns_the_newest_matches(registry, box, bus) -> None:
+async def test_recent_events_keeps_only_a_bounded_tail(registry, box, bus, monkeypatch) -> None:
     ctx = context(box)
     for importance in (25, 45, 70):
         await publish(bus, "city_new", importance=importance)
+
+    capacities = []
+
+    def check_tail(matches, *, maxlen):
+        assert iter(matches) is matches
+        capacities.append(maxlen)
+        return deque(matches, maxlen=maxlen)
+
+    monkeypatch.setattr(subscriptions, "deque", check_tail)
     result = await run(registry, ctx, "recent_events", {"min_importance": 0, "limit": 2})
+    assert capacities == [2]
     assert [event["importance"] for event in result["events"]] == [45, 70]
     assert result["count"] == 2 and result["next_after_seq"] == 3
 
 
-async def test_after_seq_pages_forward_without_gaps(registry, box, bus) -> None:
+async def test_after_seq_reads_only_through_the_last_match(registry, box, bus, monkeypatch) -> None:
     ctx = context(box)
-    for _ in range(3):
-        await publish(bus, "king_killed", importance=70)
-    first = await run(registry, ctx, "recent_events", {"after_seq": 0, "limit": 2})
-    assert [event["seq"] for event in first["events"]] == [1, 2]
-    assert first["next_after_seq"] == 2
+    for importance in (70, 70, 25, 70, 70):
+        await publish(bus, "king_killed", importance=importance)
+    lines_read = 0
+    original_open = Path.open
+
+    @contextmanager
+    def counted_open(path, *args, **kwargs):
+        def counted(stream):
+            nonlocal lines_read
+            for line in stream:
+                lines_read += 1
+                yield line
+
+        with original_open(path, *args, **kwargs) as stream:
+            yield counted(stream) if path.name == "events.jsonl" else stream
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, "open", counted_open)
+        first = await run(registry, ctx, "recent_events", {"after_seq": 1, "limit": 2})
+    assert lines_read == 4
+    assert [event["seq"] for event in first["events"]] == [2, 4]
+    assert first["next_after_seq"] == 4
     second = await run(registry, ctx, "recent_events", {"after_seq": first["next_after_seq"]})
-    assert [event["seq"] for event in second["events"]] == [3]
-    assert (await run(registry, ctx, "recent_events", {"after_seq": 3}))["events"] == []
+    assert [event["seq"] for event in second["events"]] == [5]
+    assert (await run(registry, ctx, "recent_events", {"after_seq": 5}))["events"] == []
+
+
+@pytest.mark.parametrize("args", [{}, {"after_seq": 0}])
+async def test_recent_events_recovers_persisted_events_before_a_torn_line(
+    registry, episode, bus, args, caplog
+) -> None:
+    await publish(bus, text="A king died\u2028The kingdom mourns", importance=70)
+    await publish(bus, importance=70)
+    with (episode.path / "events.jsonl").open("ab") as stream:
+        stream.write(b'{"seq":3,"text":"\xe2')
+    reopened = ServiceContainer()
+    reopened.set("episode", Episode.open(episode.path))
+
+    result = await run(registry, context(reopened), "recent_events", args)
+    assert [event["seq"] for event in result["events"]] == [1, 2]
+    assert result["events"][0]["text"] == "A king died\u2028The kingdom mourns"
+    assert result["next_after_seq"] == 2
+    assert "skipping invalid trailing jsonl line" in caplog.text
+
+
+async def test_recent_events_rejects_an_invalid_middle_line(registry, box, bus, episode) -> None:
+    await publish(bus, importance=70)
+    with (episode.path / "events.jsonl").open("ab") as stream:
+        stream.write(b"{}\n\n")
+    await publish(bus, importance=70)
+
+    with pytest.raises(HubError) as error:
+        await run(registry, context(box), "recent_events", {})
+    assert error.value.code == HubErrorCode.INTERNAL
+    assert "line 2" in error.value.message
 
 
 async def test_recent_events_needs_no_subscription(registry, box, bus) -> None:

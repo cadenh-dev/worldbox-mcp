@@ -21,17 +21,23 @@ the events published since the hub started.
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections import deque
 from collections.abc import Iterator
+from itertools import islice
 from pathlib import Path
+from typing import BinaryIO
+
+from pydantic import ValidationError
 
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Event
 from aigod.contracts.ports import EventBus
-from aigod.core.episode import JsonlReader
 from aigod.events.filters import EventFilter
 
-# CONTRACTS.md section 8.2: subscriptions per god, and events kept per god.
+logger = logging.getLogger(__name__)
+
+# h09 spec: subscriptions per god and capacity of the god's shared buffer.
 MAX_PER_GOD = 5
 BUFFER_SIZE = 500
 
@@ -43,6 +49,7 @@ class _GodState:
         self.subscriptions: dict[str, EventFilter] = {}
         # One entry per delivered event, with the subscriptions that accepted it.
         self.pending: deque[tuple[Event, frozenset[str]]] = deque(maxlen=buffer_size)
+        self.dropped = 0
         self.wakeup = asyncio.Event()
         self.next_id = 0
 
@@ -87,6 +94,7 @@ class SubscriptionStore:
         state = self._require(god_id, subscription_id)
         del state.subscriptions[subscription_id]
         state.pending = deque(_without(state.pending, subscription_id), maxlen=self._buffer_size)
+        state.wakeup.set()
 
     def count(self, god_id: str) -> int:
         """How many subscriptions this god holds."""
@@ -100,19 +108,23 @@ class SubscriptionStore:
         *,
         timeout_s: float,
         max_count: int,
-    ) -> tuple[list[Event], bool]:
-        """Return up to `max_count` buffered events, or wait. True when it timed out."""
-        state = self._require(god_id, subscription_id)
+    ) -> tuple[list[Event], bool, int]:
+        """Return events, whether the wait timed out, and drops since the last wait."""
         try:
             async with asyncio.timeout(timeout_s):
                 while True:
+                    state = self._require(god_id, subscription_id)
                     state.wakeup.clear()
                     events = self._take(state, subscription_id, max_count)
                     if events:
-                        return events, False
+                        break
                     await state.wakeup.wait()
         except TimeoutError:
-            return [], True
+            state = self._require(god_id, subscription_id)
+            events = []
+        dropped = state.dropped
+        state.dropped = 0
+        return events, not events, dropped
 
     def _require(self, god_id: str, subscription_id: str | None) -> _GodState:
         state = self._gods.get(god_id)
@@ -133,29 +145,38 @@ class SubscriptionStore:
         for event, matched in state.pending:
             wanted = subscription_id is None or subscription_id in matched
             if wanted and len(taken) < max_count:
-                # The god reads an event once, even when two of its
-                # subscriptions matched it.
                 taken.append(event)
-                continue
-            kept.append((event, matched))
+                if subscription_id is None:
+                    continue
+                matched = matched - {subscription_id}
+            if matched:
+                kept.append((event, matched))
         state.pending = kept
         return taken
 
     def _register(self) -> None:
         if self._registered is None:
+            # InMemoryEventBus calls predicates synchronously during publish.
+            # The EventBus protocol omits that guarantee. Real-bus tests cover it.
             self._registered = self._bus.subscribe(self._deliver)
 
     def _deliver(self, event: Event) -> bool:
         """Route one event to the gods whose filters accept it. Never queues."""
-        for state in self._gods.values():
-            matched = frozenset(
-                subscription_id
-                for subscription_id, event_filter in state.subscriptions.items()
-                if event_filter.matches(event)
-            )
+        for god_id, state in self._gods.items():
+            matched: set[str] = set()
+            for subscription_id, event_filter in state.subscriptions.items():
+                try:
+                    if event_filter.matches(event):
+                        matched.add(subscription_id)
+                except Exception:
+                    logger.exception(
+                        "event filter failed for god %s, id %s", god_id, subscription_id
+                    )
             if not matched:
                 continue
-            state.pending.append((event, matched))
+            if len(state.pending) == self._buffer_size:
+                state.dropped += 1
+            state.pending.append((event, frozenset(matched)))
             state.wakeup.set()
         return False
 
@@ -171,14 +192,38 @@ def read_recent(
     first `limit` matches after that seq, so a caller catching up loses none;
     it continues from the last `seq` it received.
     """
-    matches = [
-        event
-        for event in JsonlReader(path, Event)
-        if (after_seq is None or event.seq > after_seq) and event.importance >= min_importance
-    ]
     if limit <= 0:
         return []
-    return matches[-limit:] if after_seq is None else matches[:limit]
+    if not path.is_file():
+        raise HubError(HubErrorCode.NOT_FOUND, f"jsonl file not found: {path}")
+    with path.open("rb") as stream:
+        matches = (
+            event
+            for event in _read_events(stream, path)
+            if (after_seq is None or event.seq > after_seq) and event.importance >= min_importance
+        )
+        if after_seq is None:
+            return list(deque(matches, maxlen=limit))
+        return list(islice(matches, limit))
+
+
+def _read_events(stream: BinaryIO, path: Path) -> Iterator[Event]:
+    for line_number, line in enumerate(stream, start=1):
+        text = line.strip()
+        if not text:
+            continue
+        try:
+            yield Event.model_validate_json(text)
+        except ValidationError as exc:
+            # Only look ahead on an invalid line. A catch-up page stops at its last match.
+            if any(following.strip() for following in stream):
+                raise HubError(
+                    HubErrorCode.INTERNAL, f"invalid events.jsonl at line {line_number}"
+                ) from exc
+            logger.warning(
+                "skipping invalid trailing jsonl line in %s at line %d", path, line_number
+            )
+            return
 
 
 def _without(

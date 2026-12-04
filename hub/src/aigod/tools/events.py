@@ -25,7 +25,7 @@ from aigod.contracts.events import Event, EventSource
 from aigod.contracts.ports import EventBus
 from aigod.core.container import ServiceContainer
 from aigod.events.filters import EventFilter
-from aigod.events.subscriptions import MAX_PER_GOD, SubscriptionStore, read_recent
+from aigod.events.subscriptions import BUFFER_SIZE, MAX_PER_GOD, SubscriptionStore, read_recent
 from aigod.tools._registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
 
 # Where the store lives on the service container. Not a CONTRACTS port.
@@ -130,7 +130,7 @@ async def unsubscribe(ctx: ToolContext, args: UnsubscribeArgs) -> ToolResult:
 async def wait_events(ctx: ToolContext, args: WaitEventsArgs) -> ToolResult:
     """Return buffered events at once, or wait for the next one."""
     store = _store(ctx)
-    events, timed_out = await store.wait(
+    events, timed_out, dropped = await store.wait(
         ctx.god.god_id,
         args.subscription_id,
         timeout_s=args.timeout_s,
@@ -141,6 +141,7 @@ async def wait_events(ctx: ToolContext, args: WaitEventsArgs) -> ToolResult:
             "events": [compact(event) for event in events],
             "count": len(events),
             "timed_out": timed_out,
+            "dropped": dropped,
         }
     )
 
@@ -210,8 +211,9 @@ def register(registry: ToolRegistry) -> None:
             group="events",
             description=(
                 "Start receiving events that match a filter. You may hold "
-                f"{MAX_PER_GOD} subscriptions; each keeps the newest 500 matching events "
-                "until you read them. Free."
+                f"{MAX_PER_GOD} subscriptions that share one buffer of {BUFFER_SIZE} events. "
+                "If another event arrives while the buffer is full, the oldest event is dropped. "
+                "Free."
             ),
             params=SubscribeArgs,
             roles=None,
@@ -224,7 +226,10 @@ def register(registry: ToolRegistry) -> None:
         ToolSpec(
             name="unsubscribe",
             group="events",
-            description="Stop one of your subscriptions. Its unread events are dropped. Free.",
+            description=(
+                "Stop one of your subscriptions. Unread events stay buffered if they also "
+                "matched another subscription that still has them pending. Free."
+            ),
             params=UnsubscribeArgs,
             roles=None,
             acting=False,
@@ -238,7 +243,10 @@ def register(registry: ToolRegistry) -> None:
             group="events",
             description=(
                 "Long poll: return your buffered events now, or wait up to timeout_s "
-                "(at most 60 seconds) for the next one. Returns compact events. Free."
+                "(at most 60 seconds) for the next one. Returns compact events and a dropped "
+                "count for your shared buffer since your last wait. With a subscription id, "
+                "events stay pending for other matching subscriptions. Call subscribe again "
+                "after NOT_FOUND. Subscriptions expire when the hub restarts. Free."
             ),
             params=WaitEventsArgs,
             roles=None,
