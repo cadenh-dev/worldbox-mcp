@@ -7,6 +7,7 @@ registered. A missing port ends that loop without an error.
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 from pathlib import Path
 
@@ -27,11 +28,30 @@ async def forward_events(bus: object, hub: OverlaySink) -> None:
     subscribe = getattr(bus, "subscribe", None)
     if not callable(subscribe):
         return
-    stream = subscribe(lambda event: _important(event))
-    async for event in stream:
-        if not isinstance(event, Event) or event.importance < EVENT_IMPORTANCE_MIN:
-            continue
-        await hub.send(OverlayMessage(EventMessage(type="event", event=event)))
+    stream: object | None = None
+    try:
+        stream = subscribe(lambda event: _important(event))
+        async for event in stream:  # type: ignore[attr-defined]
+            if not isinstance(event, Event) or event.importance < EVENT_IMPORTANCE_MIN:
+                continue
+            await hub.send(OverlayMessage(EventMessage(type="event", event=event)))
+    finally:
+        if stream is not None:
+            await _close_stream(stream)
+
+
+async def _close_stream(stream: object) -> None:
+    aclose = getattr(stream, "aclose", None)
+    if callable(aclose):
+        result = aclose()
+        if inspect.isawaitable(result):
+            await result
+        return
+    close = getattr(stream, "close", None)
+    if callable(close):
+        result = close()
+        if inspect.isawaitable(result):
+            await result
 
 
 async def god_state_loop(
@@ -65,7 +85,9 @@ async def run_event_bridge(container: ServiceContainer, hub: OverlaySink) -> Non
         logger.exception("overlay event bridge stopped")
 
 
-async def run_god_state(container: ServiceContainer, hub: OverlaySink, data_dir: str) -> None:
+async def run_god_state(
+    container: ServiceContainer, hub: OverlaySink, data_dir: str | Path
+) -> None:
     """Publish `god_state` when both `god_registry` and `mana_ledger` exist."""
     if not container.contains("god_registry") or not container.contains("mana_ledger"):
         return

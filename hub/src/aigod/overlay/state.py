@@ -1,26 +1,33 @@
 """Build a `god_state` message from the god registry and the mana ledger.
 
+Lists enabled identities with speaking roles (`god`, `narrator`, `director`).
 Name and color come from the identity when it has them, then from
 `data/gods/<god_id>/character.json`, then from the god id and a neutral color.
-Portrait URLs are taken from the identity. The character sheet stores file
-paths, and the portrait route belongs to a later package.
+Portrait URLs come from the identity when present, else from the character
+sheet, else from portrait files under `data/gods/<god_id>/portraits/`.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
+import stat
 from pathlib import Path
 
 from pydantic import ValidationError
 
-from aigod.contracts.common import Role
+from aigod.contracts.common import Emotion, Role
+from aigod.contracts.errors import HubError
 from aigod.contracts.overlay import GodStateMessage, OverlayGod, OverlayMessage
 from aigod.contracts.studio import CharacterSheet
+from aigod.overlay.portraits import portrait_urls_for_god, portrait_urls_for_sheet
 
 logger = logging.getLogger(__name__)
 
 FALLBACK_COLOR = "#888888"
+_SPEAKING_ROLES = frozenset({Role.god.value, Role.narrator.value, Role.director.value})
+_SHEET_CACHE: dict[Path, tuple[int, int, CharacterSheet | None]] = {}
+_FAILED_BALANCE_GODS: set[str] = set()
 
 
 async def build_god_state(
@@ -28,51 +35,33 @@ async def build_god_state(
     ledger: object,
     data_dir: str | Path | None = None,
 ) -> OverlayMessage:
-    """One `god_state` for every non-human god the registry can list."""
+    """One `god_state` for every enabled speaking identity in `registry`."""
     root = None if data_dir is None else Path(data_dir)
     gods: list[OverlayGod] = []
-    for identity in iter_identities(registry):
-        god = await _one_god(identity, ledger, root)
+    for identity in registry.identities():  # type: ignore[attr-defined]
+        god_id = getattr(identity, "god_id", None)
+        if not isinstance(god_id, str):
+            continue
+        if not _is_speaking_role(identity):
+            continue
+        if not registry.is_enabled(god_id):  # type: ignore[attr-defined]
+            continue
+        god = await _one_god(identity, god_id, ledger, root)
         if god is not None:
             gods.append(god)
     return OverlayMessage(GodStateMessage(type="god_state", gods=gods))
 
 
-def iter_identities(registry: object) -> list[object]:
-    """Gods in registry order.
-
-    A public `identities`, `gods`, or `all` method wins. The h02 registry
-    stores ids on `_order` and returns each one from `get`.
-    """
-    for name in ("identities", "gods", "all"):
-        method = getattr(registry, name, None)
-        if not callable(method):
-            continue
-        found = method()
-        if isinstance(found, str | bytes):
-            continue
-        try:
-            return list(found)
-        except TypeError:
-            continue
-    order = getattr(registry, "_order", None)
-    getter = getattr(registry, "get", None)
-    if isinstance(order, list) and callable(getter):
-        return [getter(god_id) for god_id in order]
-    return []
-
-
 async def _one_god(
     identity: object,
+    god_id: str,
     ledger: object,
     data_dir: Path | None,
 ) -> OverlayGod | None:
-    god_id = getattr(identity, "god_id", None)
-    if not isinstance(god_id, str):
-        return None
-    if _is_human(identity, god_id):
-        return None
-    sheet = await asyncio.to_thread(_read_sheet, data_dir, god_id)
+    identity_portraits = _portraits(identity)
+    sheet, portrait_urls = await asyncio.to_thread(
+        _load_assets, data_dir, god_id, identity_portraits
+    )
     name = _name(identity, sheet, god_id)
     color = _color(identity, sheet)
     try:
@@ -83,19 +72,36 @@ async def _one_god(
             mana=await _balance(ledger, god_id),
             mana_max=_mana_max(identity),
             patron_kingdom_id=_patron(identity),
-            portrait_urls=_portraits(identity),
+            portrait_urls=portrait_urls,
         )
     except ValidationError:
         logger.warning("skipped god_state row for %s", god_id)
         return None
 
 
-def _is_human(identity: object, god_id: str) -> bool:
-    if god_id == "human":
-        return True
+def _is_speaking_role(identity: object) -> bool:
     role = getattr(identity, "role", None)
     value = role.value if isinstance(role, Role) else role
-    return value == Role.human.value
+    return value in _SPEAKING_ROLES
+
+
+def _load_assets(
+    data_dir: Path | None,
+    god_id: str,
+    identity_portraits: dict[Emotion, str],
+) -> tuple[CharacterSheet | None, dict[Emotion, str]]:
+    sheet = _read_sheet(data_dir, god_id)
+    if identity_portraits:
+        return sheet, identity_portraits
+    if data_dir is None:
+        return sheet, {}
+    try:
+        if sheet is not None:
+            return sheet, portrait_urls_for_sheet(sheet, data_dir=data_dir)
+        return sheet, portrait_urls_for_god(god_id, data_dir)
+    except HubError:
+        logger.warning("portrait lookup failed for %s", god_id)
+        return sheet, {}
 
 
 def _name(identity: object, sheet: CharacterSheet | None, god_id: str) -> str:
@@ -142,18 +148,20 @@ def _patron(identity: object) -> int | None:
     return patron
 
 
-def _portraits(identity: object) -> dict[str, str]:
+def _portraits(identity: object) -> dict[Emotion, str]:
     raw = getattr(identity, "portrait_urls", None)
     if not isinstance(raw, dict):
         return {}
-    cleaned: dict[str, str] = {}
+    cleaned: dict[Emotion, str] = {}
     for key, value in raw.items():
         name = key.value if hasattr(key, "value") else key
         if not isinstance(name, str) or not isinstance(value, str) or value == "":
             continue
-        if name not in ("neutral", "angry", "pleased", "shocked"):
+        try:
+            emotion = Emotion(name)
+        except ValueError:
             continue
-        cleaned[name] = value
+        cleaned[emotion] = value
     return cleaned
 
 
@@ -166,8 +174,11 @@ async def _balance(ledger: object, god_id: str) -> int:
     except asyncio.CancelledError:
         raise
     except Exception:
-        logger.warning("mana balance failed for %s", god_id)
+        if god_id not in _FAILED_BALANCE_GODS:
+            _FAILED_BALANCE_GODS.add(god_id)
+            logger.warning("mana balance failed for %s", god_id)
         return 0
+    _FAILED_BALANCE_GODS.discard(god_id)
     if not _nonneg_int(value):
         return 0
     return value
@@ -177,13 +188,33 @@ def _read_sheet(data_dir: Path | None, god_id: str) -> CharacterSheet | None:
     if data_dir is None:
         return None
     path = data_dir / "gods" / god_id / "character.json"
-    if not path.is_file():
-        return None
     try:
-        return CharacterSheet.model_validate_json(path.read_text(encoding="utf-8"))
-    except (OSError, ValidationError, UnicodeError):
-        logger.warning("character sheet for %s could not be read", god_id)
+        st = path.stat()
+    except OSError:
+        _SHEET_CACHE.pop(path, None)
         return None
+    if not stat.S_ISREG(st.st_mode):
+        _SHEET_CACHE.pop(path, None)
+        return None
+    cached = _SHEET_CACHE.get(path)
+    if cached is not None and cached[0] == st.st_mtime_ns and cached[1] == st.st_size:
+        return cached[2]
+    try:
+        sheet = CharacterSheet.model_validate_json(path.read_text(encoding="utf-8"))
+    except OSError:
+        return None
+    except (ValidationError, UnicodeError):
+        logger.warning("character sheet for %s could not be read", god_id)
+        _cache_sheet(path, st.st_mtime_ns, st.st_size, None)
+        return None
+    _cache_sheet(path, st.st_mtime_ns, st.st_size, sheet)
+    return sheet
+
+
+def _cache_sheet(path: Path, mtime_ns: int, size: int, sheet: CharacterSheet | None) -> None:
+    if len(_SHEET_CACHE) >= 256 and path not in _SHEET_CACHE:
+        _SHEET_CACHE.clear()
+    _SHEET_CACHE[path] = (mtime_ns, size, sheet)
 
 
 def _text(value: object) -> str | None:
