@@ -25,7 +25,7 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and m
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| g01-chronicle | 3 | review | Codex astra (high) | f04-bridge-core, f03-fake-bridge | wp/g01-chronicle | – | Pipelined from 19394f2 + x01 + f03. Builder done at 05cef40 (328 py, 73 C#); finishMakingWorld postfix. Gate 1 (Kiro) running. C#: needs live check |
+| g01-chronicle | 3 | review | Codex astra (high) | f04-bridge-core, f03-fake-bridge | wp/g01-chronicle | – | Pipelined from 19394f2 + x01 + f03. Builder done at 05cef40 (328 py, 73 C#); finishMakingWorld postfix. Gate 1 (Kiro): FAIL on a ValueTuple in EventRing.Since (fix round); x/y item overridden (int? in 0.51.2). Gate 2 (Sonnet) running in parallel so one fix round covers both. C#: needs live check |
 | g02-actor-editor | 3 | running | Cursor DeepSeek Flash (max) | f04-bridge-core, f03-fake-bridge | wp/g02-actor-editor | – | Pipelined from 19394f2 + x01 + f03. C#: needs live check |
 | g05-laws-ages | 2 | running | Cursor DeepSeek Flash (high) | f04-bridge-core, f03-fake-bridge | wp/g05-laws-ages | – | Area Laws. Pipelined from 19394f2 + x01 + f03. C#: needs live check |
 | g06-diplomacy | 3 | running | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | wp/g06-diplomacy | – | Pipelined from 1a556bc + f03. C#: needs live check |
