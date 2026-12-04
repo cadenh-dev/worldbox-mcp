@@ -692,3 +692,51 @@ async def test_livecheck_covers_actor_commands_against_a_loaded_world() -> None:
     assert restored.name == name
     assert restored.is_favorite is favorite
     assert restored.traits == traits
+
+
+async def test_livecheck_prefers_kingdom_member_from_events():
+    world = make_world()
+    king = next(actor for actor in world.actors if actor.is_king)
+    wild = a_plain_actor(world)
+    wild.kingdom_id = None
+    king.id = 9001
+    requested = []
+
+    async with FakeBridgeClient(make_app(world)) as client:
+
+        class EventBridge:
+            async def call(self, command, args):
+                if command == "aigod_events_since":
+                    return {"events": [{"unit_id": king.id}, {"unit_id": wild.id}]}
+                requested.append(args["actor_id"])
+                return await client.call(command, args)
+
+        detail, error = await g02_actors._first_living_actor(EventBridge())
+
+    assert error == ""
+    assert detail["id"] == king.id
+    assert requested == [wild.id, king.id]
+
+
+async def test_livecheck_reports_partial_restore_and_verifies_each_field():
+    world = make_world()
+    king = next(actor for actor in world.actors if actor.is_king)
+    initial_name, initial_favorite = king.name, king.is_favorite
+    king.traits = ["weak"]
+    async with FakeBridgeClient(make_app(world)) as client:
+
+        class PartialRestore:
+            async def call(self, command, args):
+                if command == "aigod_actor_set" and args.get("name") == initial_name:
+                    raise RuntimeError("rename failed")
+                if command == "aigod_actor_traits" and args.get("add") == ["weak"]:
+                    return {"rejected": [{"id": "weak", "reason": "game refused"}]}
+                return await client.call(command, args)
+
+        steps = await g02_actors.run(PartialRestore(), lambda _: True)
+
+    step, ok, detail = steps[-1]
+    assert step == "Restore the unit" and not ok
+    assert king.is_favorite is initial_favorite
+    for message in ("rename failed", "traits rejected", "name: expected", "traits: expected"):
+        assert message in detail

@@ -2,7 +2,7 @@
 
 Run with `uv run aigod livecheck g02` while WorldBox is up. The two catalogs
 (`aigod_traits_list`, `aigod_items_list`) are checked first because they work with no world.
-The rest needs a loaded world: the check finds a living unit from event unit ids or a bounded id scan,
+In a loaded world, the check finds a living unit from events or a bounded id scan,
 reads it with `aigod_actor_get`, renames it, flips its favorite flag and changes a trait,
 then asks the human to confirm the unit window shows the new name and traits. It restores
 the original name, favorite flag and traits at the end.
@@ -241,12 +241,13 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
         except Exception as error:  # noqa: BLE001
             steps.append(("aigod_actor_set name", False, str(error)))
         else:
-            ok = isinstance(renamed, Mapping) and renamed.get("name") == LIVE_NAME
+            name = renamed.get("name") if isinstance(renamed, Mapping) else None
+            ok = name == LIVE_NAME
             steps.append(
                 (
                     "aigod_actor_set name",
                     ok,
-                    f"name is now {renamed.get('name') if isinstance(renamed, Mapping) else renamed!r}",
+                    f"name is now {name!r}",
                 )
             )
             steps.append(
