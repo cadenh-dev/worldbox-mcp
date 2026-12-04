@@ -84,7 +84,13 @@ async def test_mcp_real_socket(app_with_action, mode, caplog):
         async def god_calls():
             async with mcp_client(url, GOD_TOKEN, mode) as god:
                 tools = {tool.name: tool for tool in (await god.list_tools()).tools}
-                assert set(tools) == {"whoami", "help", "test_action"}
+                assert set(tools) == {
+                    "whoami",
+                    "help",
+                    "stats_series",
+                    "history_summary",
+                    "test_action",
+                }
                 assert tools["test_action"].annotations.read_only_hint is False
                 assert tools["whoami"].annotations.read_only_hint is True
                 intent = tools["test_action"].input_schema["properties"]["intent"]
@@ -115,12 +121,19 @@ async def test_mcp_real_socket(app_with_action, mode, caplog):
                 assert {tool.name for tool in (await observer.list_tools()).tools} == {
                     "whoami",
                     "help",
+                    "stats_series",
+                    "history_summary",
                 }
                 identity = await observer.call_tool("whoami")
                 assert identity.structured_content["god_id"] == "watcher"
                 assert identity.structured_content["role"] == "observer"
                 help_result = await observer.call_tool("help")
-                assert set(help_result.structured_content["tools"]) == {"whoami", "help"}
+                assert set(help_result.structured_content["tools"]) == {
+                    "whoami",
+                    "help",
+                    "stats_series",
+                    "history_summary",
+                }
                 denied = await observer.call_tool("test_action", {"x": 3})
                 assert denied.is_error
                 assert json.loads(denied.content[0].text) == {
@@ -167,8 +180,8 @@ async def test_role_filtering_and_context_cleanup(app_with_action):
             transport=httpx.ASGITransport(app), base_url="http://localhost:8730"
         ) as http:
             for token, expected in (
-                (GOD_TOKEN, {"whoami", "help", "test_action"}),
-                (OBSERVER_TOKEN, {"whoami", "help"}),
+                (GOD_TOKEN, {"whoami", "help", "stats_series", "history_summary", "test_action"}),
+                (OBSERVER_TOKEN, {"whoami", "help", "stats_series", "history_summary"}),
             ):
                 response = await http.post(
                     "/mcp",
