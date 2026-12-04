@@ -26,8 +26,9 @@ internal sealed class BookSetCommand : AiGodCommandBase
 
     public override JObject Schema => new SchemaBuilder()
         .Long("book_id", 0, long.MaxValue)
-        // Read unbounded and checked after trimming, because the limit is on the name.
-        .Str("name", int.MaxValue)
+        // The length limit is checked again after trimming, because the contract's rule is
+        // about the name, not the padding around it.
+        .Str("name", BookName.MaxLength, minLength: BookName.MinLength)
         .Build();
 
     public override object Execute(JObject args)

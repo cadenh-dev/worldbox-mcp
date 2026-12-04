@@ -211,7 +211,7 @@ async def test_commands_reject_a_missing_world(bridge, fake_world: FakeWorld) ->
             {"author_id": 2},
             "unknown argument(s) author_id; accepted: limit, offset",
         ),
-        ("aigod_book_set", {"book_id": 1}, "name: must be a string"),
+        ("aigod_book_set", {"book_id": 1}, "name: is required"),
     ],
 )
 async def test_bad_arguments(bridge, name: str, args: dict, message: str) -> None:

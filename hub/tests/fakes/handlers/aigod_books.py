@@ -132,7 +132,9 @@ def aigod_book_set(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     book_id = _arg_int(args, "book_id", 0, LONG_MAX)
     if book_id is None:
         raise FakeBridgeError("BAD_ARGS", "book_id: is required")
-    name = _name(args.get("name"))
+    if args.get("name") is None:
+        raise FakeBridgeError("BAD_ARGS", "name: is required")
+    name = _name(args["name"])
     require_world(world)
     book = next((item for item in _books(world) if item["id"] == book_id), None)
     if book is None:
@@ -352,7 +354,10 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     },
     "aigod_book_set": {
         "type": "object",
-        "properties": {"book_id": _LONG, "name": {"type": "string", "maxLength": INT_MAX}},
+        "properties": {
+            "book_id": _LONG,
+            "name": {"type": "string", "minLength": NAME_MIN, "maxLength": NAME_MAX},
+        },
         "required": ["book_id", "name"],
         "additionalProperties": False,
     },
