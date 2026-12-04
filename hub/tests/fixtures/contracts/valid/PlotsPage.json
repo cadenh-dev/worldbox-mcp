@@ -3,7 +3,7 @@
     {
       "id": 1,
       "type_id": "value",
-      "author_actor_id": 1,
+      "author_actor_id": null,
       "state": "value",
       "progress": 1.0
     }

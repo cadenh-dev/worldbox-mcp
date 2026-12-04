@@ -1,10 +1,18 @@
 {
   "additionalProperties": false,
-  "description": "One plot in a list.",
+  "description": "One plot in a list.\n\n`author_actor_id` is null when the game has no founder id for the plot,\nand `state` is `unknown` for a state this build does not name.",
   "properties": {
     "author_actor_id": {
-      "title": "Author Actor Id",
-      "type": "integer"
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Author Actor Id"
     },
     "id": {
       "title": "Id",
@@ -28,7 +36,6 @@
   "required": [
     "id",
     "type_id",
-    "author_actor_id",
     "state",
     "progress"
   ],
