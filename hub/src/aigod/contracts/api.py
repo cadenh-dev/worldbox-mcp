@@ -42,7 +42,10 @@ class EpisodeRecording(ContractModel):
 
 
 class EpisodeRecord(ContractModel):
-    """`episode.json` as returned inside dashboard state."""
+    """`episode.json` as returned inside dashboard state.
+
+    `state` is hub bookkeeping (CONTRACTS.md section 10). It starts empty.
+    """
 
     episode_id: EpisodeId
     scenario_id: str | None = None
@@ -51,6 +54,7 @@ class EpisodeRecord(ContractModel):
     gods: list[GodId]
     world: dict[str, Any]
     recording: EpisodeRecording
+    state: dict[str, Any] = Field(default_factory=dict)
 
 
 class ApiGod(ContractModel):

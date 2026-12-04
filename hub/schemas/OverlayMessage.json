@@ -395,6 +395,28 @@
           },
           "title": "Portrait Urls",
           "type": "object"
+        },
+        "role": {
+          "default": "god",
+          "enum": [
+            "god",
+            "narrator",
+            "director"
+          ],
+          "title": "Role",
+          "type": "string"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
         }
       },
       "required": [

@@ -6,7 +6,7 @@ These models parse data. They do not read files.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
@@ -95,9 +95,29 @@ class TtsConfig(ContractModel):
 
 
 class ImagesConfig(ContractModel):
-    """`[images]` in `config/hub.toml`."""
+    """`[images]` in `config/hub.toml`.
+
+    `model` applies to `openai_images` only; the empty string means the backend
+    default, so it parses as `None`.
+    """
 
     backend: str = Field(min_length=1)
+    model: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_empty_strings(cls, data: Any) -> Any:
+        """`model = ""` means the backend default here, not a literal empty model."""
+        if isinstance(data, dict) and data.get("model") == "":
+            data = {**data, "model": None}
+        return super().reject_empty_strings(data)
+
+    @field_validator("model", mode="before")
+    @classmethod
+    def empty_model_is_default(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        return value.strip() or None
 
 
 class TimectlConfig(ContractModel):
@@ -242,16 +262,24 @@ DEFAULT_IMPORTANCE = 30
 
 StrictScore = Annotated[int, Field(strict=True, ge=0, le=100)]
 
+# The power categories of CONTRACTS.md section 3.3, and the keys `[attribution]`
+# uses. A `[power_categories]` value must be one of these.
+ATTRIBUTION_CATEGORIES: frozenset[str] = frozenset(
+    {"disaster", "spawn_monster", "diplomacy", "blessing", "curse"}
+)
+
 
 class ImportanceConfig(ContractModel):
     """`config/importance.toml`.
 
     Scores are strict ints from 0 to 100. A type missing from the file scores
-    `DEFAULT_IMPORTANCE`.
+    `DEFAULT_IMPORTANCE`. `power_categories` maps a power id glob to an
+    attribution category (CONTRACTS.md section 3.3). First match wins.
     """
 
     importance: dict[str, StrictScore]
     attribution: dict[str, list[str]]
+    power_categories: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("importance")
     @classmethod
@@ -269,6 +297,16 @@ class ImportanceConfig(ContractModel):
         for key, patterns in value.items():
             if key == "" or any(pattern == "" for pattern in patterns):
                 raise ValueError("attribution keys and patterns must not be empty")
+        return value
+
+    @field_validator("power_categories")
+    @classmethod
+    def power_categories_are_named(cls, value: dict[str, str]) -> dict[str, str]:
+        for key, category in value.items():
+            if key == "" or category == "":
+                raise ValueError("power category globs and names must not be empty")
+            if category not in ATTRIBUTION_CATEGORIES:
+                raise ValueError(f"{key} category must be one of {sorted(ATTRIBUTION_CATEGORIES)}")
         return value
 
 

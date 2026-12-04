@@ -12,5 +12,8 @@
   "recording": {
     "file": null,
     "started_wall": null
+  },
+  "state": {
+    "chronicle_cursor": 1532
   }
 }

@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "`config/importance.toml`.\n\nScores are strict ints from 0 to 100. A type missing from the file scores\n`DEFAULT_IMPORTANCE`.",
+  "description": "`config/importance.toml`.\n\nScores are strict ints from 0 to 100. A type missing from the file scores\n`DEFAULT_IMPORTANCE`. `power_categories` maps a power id glob to an\nattribution category (CONTRACTS.md section 3.3). First match wins.",
   "properties": {
     "attribution": {
       "additionalProperties": {
@@ -19,6 +19,13 @@
         "type": "integer"
       },
       "title": "Importance",
+      "type": "object"
+    },
+    "power_categories": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "title": "Power Categories",
       "type": "object"
     }
   },

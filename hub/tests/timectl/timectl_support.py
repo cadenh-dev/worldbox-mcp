@@ -14,7 +14,7 @@ from aigod.contracts.config import HubConfig
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core.app import HubApp, build_app
 from aigod.core.container import ServiceContainer
-from aigod.core.testing import FixedClock
+from aigod.core.testing import FixedClock, write_test_importance
 from aigod.gods.registry import DASHBOARD_TOKEN_ENV
 from aigod.tools._registry import ToolResult, ToolSpec
 
@@ -132,6 +132,7 @@ def build_hub(
     cfg_dir = tmp_path / f"config-{n}"
     cfg_dir.mkdir(parents=True)
     (cfg_dir / "gods.toml").write_text(gods_toml, encoding="utf-8")
+    write_test_importance(cfg_dir)
     monkeypatch.setenv("AIGOD_CONFIG_DIR", str(cfg_dir))
     for env, token in TOKENS.items():
         monkeypatch.setenv(env, token)
