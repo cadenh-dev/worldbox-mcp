@@ -411,6 +411,51 @@ async def test_unexpected_handler_exception_is_game_crash(tmp_path: Path) -> Non
     assert body["error"]["exception"]["type"] == "RuntimeError"
 
 
+async def test_a_crashed_handler_does_not_settle_a_pending_load(tmp_path: Path) -> None:
+    """M1 carve-out: GAME_CRASH means a handler bug with half-mutated state.
+
+    Every answered command settles a pending load, but a crash is not an
+    answer: the world may be half-mutated, so the load waits for a command
+    that finished cleanly.
+    """
+    package = _write_package(
+        tmp_path,
+        "crash_handlers",
+        {
+            "crash.py": """
+                def explode(world, args):
+                    raise RuntimeError("boom")
+
+                HANDLERS = {"explode": explode}
+                """,
+            "poll.py": """
+                def poll(world, args):
+                    return {"seen": world.tick}
+
+                HANDLERS = {"poll": poll}
+                """,
+        },
+    )
+    world = make_world()
+    world.save("slow")
+    world.load_latency_calls = 2
+    crash_app = make_app(world, package=package)
+
+    world.load("slow")
+    assert world.is_pending_load() is True
+    status, body = await post(crash_app, "explode")
+    assert (status, body["error"]["code"]) == (500, "GAME_CRASH")
+    # The crash settled nothing: both steps of the latency are still there.
+    assert world.is_pending_load() is True
+    # A command that answers cleanly settles, two steps to finish the load.
+    status, body = await post(crash_app, "poll")
+    assert (status, body["ok"]) == (200, True)
+    assert world.is_pending_load() is True
+    await post(crash_app, "poll")
+    assert world.is_pending_load() is False
+    assert world.is_playable is True
+
+
 # Null keys. Upstream serialises with NullValueHandling.Ignore.
 
 
