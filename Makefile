@@ -1,9 +1,15 @@
 # Makefile — repository-wide checks. Run from the repository root with GNU make.
 
 SHELL := bash
-DOTNET_ROOT := $(HOME)/.dotnet
+
+# User-local SDK only. A system-wide dotnet (for example /usr/share/dotnet) stays in use
+# when $(HOME)/.dotnet has no dotnet binary.
+DOTNET_USER := $(HOME)/.dotnet
+ifneq ($(shell test -x "$(DOTNET_USER)/dotnet" -o -x "$(DOTNET_USER)/dotnet.exe" && printf yes),)
+DOTNET_ROOT := $(DOTNET_USER)
 export DOTNET_ROOT
 export PATH := $(DOTNET_ROOT):$(PATH)
+endif
 
 HUB := hub
 BRIDGE := mods/AiGodBridge

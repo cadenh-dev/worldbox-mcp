@@ -18,6 +18,12 @@ test cannot pass here and fail live: handlers reject argument names the command
 does not declare (`reject_unknown`), and they enforce the ranges the upstream
 JSON schemas state. Where upstream itself clamps a value instead of rejecting it
 (`query_actors.limit`, `screenshot.quality`), the fake clamps too.
+
+`tick` advances only on mutations: every accepted action, every control change
+and every load or generate bumps it, and reads never do. The fake has no clock
+of its own, so a hub polling `tick` sees progress exactly when the world
+changed. The asynchronous load is modelled by `load_latency_calls` plus
+`settle_pending_load` / `settle_after_command` (see those docstrings).
 """
 
 from __future__ import annotations
@@ -25,6 +31,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from aigod.contracts.bridge import RawEvent
@@ -47,7 +54,10 @@ TILE_TYPES: list[dict[str, Any]] = [
     {"id": "lava0", "color_hex": "#c1440e", "has_biome_tags": False},
     {"id": "ice", "color_hex": "#cfe8f5", "has_biome_tags": False},
 ]
-TOP_TILE_IDS: list[str] = ["top_forest", "top_rock", "top_flowers"]
+# An immutable tuple, unlike the per-world catalogs above: a top tile is only a
+# paintable id string, so no test ever needs to patch it, and a tuple cannot leak
+# a mutation into the next world.
+TOP_TILE_IDS: tuple[str, ...] = ("top_forest", "top_rock", "top_flowers")
 WATER_TILES = frozenset({"deep_ocean", "shallow_ocean", "water"})
 
 ACTOR_ASSETS: list[dict[str, Any]] = [
@@ -261,13 +271,17 @@ class FakeWorld:
     `event_ring` is the Chronicle buffer: `add_event` appends with `next_seq`,
     which keeps rising across loads, and the ring keeps the newest
     `EVENT_RING_CAPACITY` lines. `world_replaced` appends the synthetic
-    `aigod_world_loaded` event and runs at the end of every load and generate.
+    `aigod_world_loaded` event: once per load and generate, at apply time when
+    the load is instant and at schedule time, before the world is playable,
+    when `load_latency_calls` holds it back.
 
     A handler that keeps state modelling *saved world data* (a marker placed in
     the world, a law a player switched) adds its `ext` key to `saved_ext_keys`.
-    Saves then carry that entry and a load puts it back. A handler whose state is
-    bridge-side (a cursor, a cache, an append-only log) leaves it out, and it
-    survives a load untouched, the same way `tick` and `power_log` do.
+    Saves then carry that entry and a load puts it back; when a snapshot lacks
+    the key (an older save), the load drops the live value instead of keeping
+    newer state as ghosts, and so does a generate. A handler whose state is
+    bridge-side (a cursor, a cache, an append-only log) leaves the key out,
+    and it survives a load untouched, the same way `tick` and `power_log` do.
     """
 
     width: int = 96
@@ -323,12 +337,18 @@ class FakeWorld:
     # rising across saves and loads (CONTRACTS.md 2.2).
     next_seq: int = 1
 
-    # How many state reads a scheduled load or generate takes to finish. 0 keeps
-    # loads instantaneous. See `settle_pending_load`.
+    # The latency knob: how many bridge commands the next scheduled load or
+    # generate takes to finish. 0 keeps loads instantaneous. The value stays
+    # put; the countdown of the load in flight is `_pending_reads`, which every
+    # new load resets to this number. See `settle_pending_load`.
     load_latency_calls: int = 0
     _pending_apply: Callable[[], None] | None = field(
         default=None, init=False, repr=False, compare=False
     )
+    # Commands left before the pending load applies, and how many loads have
+    # been scheduled with latency so far (the settle hook's marker).
+    _pending_reads: int = field(default=0, init=False, repr=False, compare=False)
+    _pending_serial: int = field(default=0, init=False, repr=False, compare=False)
 
     next_actor_id: int = 1
     terrain: dict[tuple[int, int], dict[str, str]] = field(default_factory=dict)
@@ -432,8 +452,12 @@ class FakeWorld:
     def world_replaced(self) -> RawEvent:
         """Append the synthetic `aigod_world_loaded` event for a new world.
 
-        Called after every load and every generate, so the hub learns that a new
-        world started, with the post-restore year and game time.
+        One event per load and per generate. With `load_latency_calls > 0` it
+        is emitted when the load is scheduled, before the world is playable,
+        as the real game can too (CONTRACTS.md 2.2: the event can arrive a few
+        frames early; consumers wait until `aigod_ping` says `world_loaded` or
+        they retry `GAME_REJECTED`). With latency 0 it is emitted when the
+        load applies, with the post-restore year and game time.
         """
         return self.add_event(WORLD_LOADED_ASSET_ID)
 
@@ -527,12 +551,17 @@ class FakeWorld:
         """Replace this world's state with a snapshot taken earlier."""
         for name in SNAPSHOT_FIELDS:
             setattr(self, name, copy.deepcopy(state[name]))
-        # `ext` keys the snapshot carries come back from it. Everything else is
-        # bridge-side and stays as it is, including a key a handler started using
-        # after the save was taken: the snapshot has no value for it, so there is
-        # nothing to restore and dropping it would lose live state.
+        # `ext` keys the snapshot carries come back from it. Every other key is
+        # bridge-side and stays as it is, EXCEPT keys in `saved_ext_keys` the
+        # snapshot lacks: those model saved world data (a marker placed in the
+        # world, a law a player switched), and loading an older save must not
+        # keep that newer live state as ghosts in the restored world, so they
+        # are popped.
         restored = {key: copy.deepcopy(value) for key, value in state.get("ext", {}).items()}
-        self.ext = {**self.ext, **restored}
+        for key in self.saved_ext_keys:
+            if key not in restored:
+                self.ext.pop(key, None)
+        self.ext.update(restored)
 
     def save(self, name: str) -> None:
         """Store a snapshot under a save name, with the byte size of its file."""
@@ -550,46 +579,88 @@ class FakeWorld:
         self._schedule(lambda: self._rebuild(width, height))
 
     def settle_pending_load(self) -> None:
-        """Count one state read against a load in flight; finish it at zero.
+        """Count one bridge command against a load in flight; finish it at zero.
 
-        `get_world_state` and `get_ui_state` are the upstream-documented polling
-        reads ("Poll get_world_state until tick advances", "Poll get_ui_state
-        until world_loading is false"), so those two call this at the end of
-        their handler, after they have read the state. A read therefore reports
-        what it saw and only then moves the load forward: with
-        `load_latency_calls = 1` the one read sees the loading world and the
-        next one sees the new world.
+        The upstream-documented polling reads call this at the end of their
+        handler, after they have read the state: `get_world_state` and
+        `get_ui_state` ("Poll get_world_state until tick advances", "Poll
+        get_ui_state until world_loading is false") and `aigod_ping`
+        (CONTRACTS.md 2.2: consumers wait until it says `world_loaded = true`).
+        A read therefore reports what it saw and only then moves the load
+        forward: with `load_latency_calls = 1` the one read sees the loading
+        world and the next one sees the new world.
 
-        With `load_latency_calls` at 0 nothing is pending and this is a no-op.
+        Every other command settles through `settle_after_command`, which the
+        bridge calls after each handler. With nothing pending this is a no-op.
         """
         if self._pending_apply is None:
             return
-        apply = self._pending_apply
-        self.load_latency_calls = max(0, self.load_latency_calls - 1)
-        if self.load_latency_calls > 0:
+        if self._pending_reads > 1:
+            self._pending_reads -= 1
             return
+        apply = self._pending_apply
         self._pending_apply = None
+        self._pending_reads = 0
         apply()
 
     def is_pending_load(self) -> bool:
         """True when a scheduled load or generate has not finished yet."""
         return self._pending_apply is not None
 
-    def _schedule(self, apply: Callable[[], None]) -> None:
-        """Run `apply` now, or hold it until the pending load latency runs out."""
-        if self.load_latency_calls > 0:
-            self._pending_apply = apply
-            self.loading = True
-            self.touch()
+    def pending_load_progress(self) -> tuple[int, int]:
+        """Marker for the bridge's settle hook: (loads scheduled, commands left).
+
+        `handle_cmd` records this before it calls a handler and hands it to
+        `settle_after_command` after; comparing the two says whether the
+        command scheduled the pending load or already settled it.
+        """
+        return self._pending_serial, self._pending_reads
+
+    def settle_after_command(self, before: tuple[int, int]) -> None:
+        """The bridge's settle hook: one answered command steps a pending load.
+
+        The real load takes wall-clock time, so every command a hub sends while
+        it waits moves the load forward, whatever the command is. This skips
+        the step only when the very command scheduled the load (a `load_world`
+        must not eat its own latency) or its handler already settled it
+        (`get_world_state`, `get_ui_state`, `aigod_ping`). A rejected command
+        still settles: retrying `GAME_REJECTED` in a loop is a documented wait
+        pattern (CONTRACTS.md 2.2) and must make progress.
+        """
+        if self._pending_apply is None or before != (self._pending_serial, self._pending_reads):
             return
-        apply()
+        self.settle_pending_load()
+
+    def _schedule(self, apply: Callable[[], None]) -> None:
+        """Run `apply` now, or hold it until the load latency has run out.
+
+        With `load_latency_calls > 0` the load is pending: `loading` turns
+        true, the countdown resets to the knob, and `aigod_world_loaded` is
+        emitted right away, before the world is playable (CONTRACTS.md 2.2).
+        Applying later adds no second event. With latency 0 the load applies
+        now and the event is emitted with the post-apply clock.
+
+        Overlapping loads: scheduling a new load or generate while one is
+        pending replaces it. The old world never arrives, and the latency
+        counter resets to `load_latency_calls`, so the new load takes the full
+        configured latency, not whatever the replaced one had left.
+        """
+        if self.load_latency_calls <= 0:
+            apply()
+            self.world_replaced()
+            return
+        self._pending_apply = apply
+        self._pending_reads = self.load_latency_calls
+        self._pending_serial += 1
+        self.loading = True
+        self.touch()
+        self.world_replaced()
 
     def _install(self, state: Mapping[str, Any]) -> None:
         self.restore(state)
         self.loading = False
         self.world_loaded = True
         self.touch()
-        self.world_replaced()
 
     def _rebuild(self, width: int | None, height: int | None) -> None:
         """Empty map at the requested size. Deterministic: terrain derives from the seed."""
@@ -621,8 +692,11 @@ class FakeWorld:
         self.current_window = None
         self.loading = False
         self.world_loaded = True
+        # A generated world is empty, so no handler's saved-world state may
+        # survive it; bridge-side keys do (the same rule `restore` applies).
+        for key in self.saved_ext_keys:
+            self.ext.pop(key, None)
         self.touch()
-        self.world_replaced()
 
 
 def find_asset(catalog: list[dict[str, Any]], asset_id: str) -> dict[str, Any] | None:
@@ -635,11 +709,31 @@ def render_save(state: Mapping[str, Any]) -> str:
 
     A real save is a zipped map; the fake's is canonical JSON, so the same
     snapshot is always the same number of bytes and `load_world` can report a
-    `bytes` value that matches the save that wrote it.
+    `bytes` value that matches the save that wrote it. Handler state is not
+    always plain JSON (a set, bytes, a datetime), so anything `json.dumps`
+    cannot encode goes through `_json_default` instead of crashing the save.
     """
     import json
 
-    return json.dumps(_jsonable(state), sort_keys=True, separators=(",", ":"))
+    return json.dumps(
+        _jsonable(state), sort_keys=True, separators=(",", ":"), default=_json_default
+    )
+
+
+def _json_default(value: Any) -> Any:
+    """`json.dumps` fallback for handler state that is not plain JSON.
+
+    Sets and frozensets become sorted lists, bytes become hex, a datetime
+    becomes its isoformat, and anything else falls back to `repr` so a save
+    never crashes on exotic handler state.
+    """
+    if isinstance(value, set | frozenset):
+        return sorted(value)
+    if isinstance(value, bytes | bytearray):
+        return value.hex()
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return repr(value)
 
 
 def _jsonable(value: Any) -> Any:

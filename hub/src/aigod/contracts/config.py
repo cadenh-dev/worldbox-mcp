@@ -54,7 +54,11 @@ class BridgeConfig(ContractModel):
 
 
 class GamePaths(ContractModel):
-    """`[game]` in `config/hub.toml`."""
+    """`[game]` in `config/hub.toml`.
+
+    `dir` and `stats_db` accept `"auto"` or a path. Resolution lives in
+    `aigod.core.config` (h01).
+    """
 
     dir: str = Field(min_length=1)
     stats_db: str = Field(min_length=1)
@@ -63,7 +67,7 @@ class GamePaths(ContractModel):
 class EventsConfig(ContractModel):
     """`[events]` in `config/hub.toml`."""
 
-    poll_interval_s: float = Field(gt=0)
+    poll_interval_s: float = Field(gt=0, allow_inf_nan=False)
 
 
 class SnapshotsConfig(ContractModel):
@@ -83,9 +87,10 @@ class ObsConfig(ContractModel):
 
 
 class TtsConfig(ContractModel):
-    """`[tts]` in `config/hub.toml`."""
+    """`[tts]` in `config/hub.toml`. `device` is `auto`, `cpu`, or `cuda`."""
 
     engine: str = Field(min_length=1)
+    device: Literal["auto", "cpu", "cuda"] = "auto"
     live_playback: bool
 
 
@@ -129,7 +134,7 @@ class RunnerConfig(ContractModel):
     routine_model: str = Field(min_length=1)
     major_model: str = Field(min_length=1)
     budget_usd: float = Field(ge=0)
-    think_every_s: float = Field(gt=0)
+    think_every_s: float = Field(gt=0, allow_inf_nan=False)
 
 
 class GodConfig(ContractModel):

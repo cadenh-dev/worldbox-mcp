@@ -37,9 +37,9 @@ class LlmResponse(ContractModel):
     content: str | None
     tool_calls: list[LlmToolCall] = Field(default_factory=list)
     model: str
-    tokens_in: int = Field(ge=0)
-    tokens_out: int = Field(ge=0)
-    usd: float | None = Field(default=None, ge=0)
+    tokens_in: int = Field(ge=0, allow_inf_nan=False)
+    tokens_out: int = Field(ge=0, allow_inf_nan=False)
+    usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
     @model_validator(mode="before")
     @classmethod

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import textwrap
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -182,6 +183,38 @@ async def test_auth_runs_before_routing(app: Starlette) -> None:
     status, body = await get(app, "/no-such-route", token=None)
     assert status == 401
     assert body["error"]["code"] == "UNAUTHORIZED"
+
+
+async def test_a_non_ascii_token_is_compared_as_utf8(app: Starlette, fake_world: FakeWorld) -> None:
+    """Non-ASCII tokens get an answer, never a TypeError (L7).
+
+    Header bytes reach the fake as latin-1 text, so a non-ASCII credential is
+    a live possibility on both sides of the compare. Upstream compares
+    strings and always answers; `hmac` refuses non-ASCII strings, so the fake
+    encodes both sides to UTF-8 first.
+    """
+
+    async def send(asked_app: Starlette, credential: bytes) -> tuple[int, dict[str, Any]]:
+        transport = httpx.ASGITransport(app=asked_app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://fake") as client:
+            response = await client.post(
+                "/cmd",
+                json={"name": "get_world_state", "args": {}},
+                headers={"Authorization": b"Bearer " + credential},
+            )
+        return response.status_code, response.json()
+
+    token = "tökën-ß"
+    unicode_app = make_app(fake_world, token=token)
+    # The right credential, as the header bytes it travels as.
+    status, body = await send(unicode_app, token.encode("latin-1"))
+    assert (status, body["ok"]) == (200, True)
+    # A wrong non-ASCII credential is a wrong answer, not a crash.
+    status, body = await send(unicode_app, "tökën-ẞ".encode())
+    assert (status, body["error"]["code"]) == (401, "UNAUTHORIZED")
+    # A non-ASCII credential against the default ASCII app likewise.
+    status, body = await send(app, "tökën".encode())
+    assert (status, body["error"]["code"]) == (401, "UNAUTHORIZED")
 
 
 async def test_unknown_route_is_unknown_command_404(app: Starlette) -> None:
@@ -376,6 +409,51 @@ async def test_unexpected_handler_exception_is_game_crash(tmp_path: Path) -> Non
     assert status == 500
     assert body["error"]["code"] == "GAME_CRASH"
     assert body["error"]["exception"]["type"] == "RuntimeError"
+
+
+async def test_a_crashed_handler_does_not_settle_a_pending_load(tmp_path: Path) -> None:
+    """M1 carve-out: GAME_CRASH means a handler bug with half-mutated state.
+
+    Every answered command settles a pending load, but a crash is not an
+    answer: the world may be half-mutated, so the load waits for a command
+    that finished cleanly.
+    """
+    package = _write_package(
+        tmp_path,
+        "crash_handlers",
+        {
+            "crash.py": """
+                def explode(world, args):
+                    raise RuntimeError("boom")
+
+                HANDLERS = {"explode": explode}
+                """,
+            "poll.py": """
+                def poll(world, args):
+                    return {"seen": world.tick}
+
+                HANDLERS = {"poll": poll}
+                """,
+        },
+    )
+    world = make_world()
+    world.save("slow")
+    world.load_latency_calls = 2
+    crash_app = make_app(world, package=package)
+
+    world.load("slow")
+    assert world.is_pending_load() is True
+    status, body = await post(crash_app, "explode")
+    assert (status, body["error"]["code"]) == (500, "GAME_CRASH")
+    # The crash settled nothing: both steps of the latency are still there.
+    assert world.is_pending_load() is True
+    # A command that answers cleanly settles, two steps to finish the load.
+    status, body = await post(crash_app, "poll")
+    assert (status, body["ok"]) == (200, True)
+    assert world.is_pending_load() is True
+    await post(crash_app, "poll")
+    assert world.is_pending_load() is False
+    assert world.is_playable is True
 
 
 # Null keys. Upstream serialises with NullValueHandling.Ignore.
@@ -931,6 +1009,11 @@ async def test_invoke_power_multi_pulse_shape(app: Starlette) -> None:
 @pytest.mark.parametrize(
     ("args", "code"),
     [
+        # x/y are required before anything else (InvokePowerCommand.ExecuteAsync
+        # reads them before it resolves the power id), so a missing coordinate
+        # is BAD_ARGS even with an unknown power.
+        ({"power_id": "nope"}, "BAD_ARGS"),
+        ({"power_id": "nope", "x": 1}, "BAD_ARGS"),
         # radius out of range is BAD_ARGS, even with an unknown power id.
         ({"power_id": "nope", "x": 1, "y": 1, "radius": 0}, "BAD_ARGS"),
         ({"power_id": "nope", "x": 1, "y": 1, "radius": 51}, "BAD_ARGS"),
@@ -943,7 +1026,7 @@ async def test_invoke_power_multi_pulse_shape(app: Starlette) -> None:
         ({"power_id": "rain", "x": 1, "y": 1, "x2": 2, "y2": 2}, "BAD_ARGS"),
         # a toggle cannot repeat.
         ({"power_id": "madness", "x": 1, "y": 1, "pulses": 2}, "BAD_ARGS"),
-        # an unknown power id is last.
+        # the power id resolves after the argument checks.
         ({"power_id": "nope", "x": 1, "y": 1}, "UNKNOWN_ASSET"),
         # the map ends at 96.
         ({"power_id": "rain", "x": 96, "y": 1}, "OUT_OF_BOUNDS"),
@@ -957,6 +1040,25 @@ async def test_invoke_power_validation_order(
     assert (status, body["error"]["code"]) == (
         422 if code == "GAME_REJECTED" else 400,
         code,
+    )
+
+
+def test_the_five_via_names_match_upstream() -> None:
+    """L8: the five `via` values are InvokePowerCommand's delegate switch verbatim."""
+    from fakes.handlers.upstream_action import (
+        BRUSH_VIA,
+        CLICK_VIA,
+        POWER_BRUSH_VIA,
+        POWER_CLICK_VIA,
+        TOGGLE_VIA,
+    )
+
+    assert (CLICK_VIA, POWER_CLICK_VIA, BRUSH_VIA, POWER_BRUSH_VIA, TOGGLE_VIA) == (
+        "click_action",
+        "click_power_action",
+        "click_brush_action",
+        "click_power_brush_action",
+        "toggle_action",
     )
 
 
@@ -1007,6 +1109,19 @@ async def test_spawn_all_refused_is_game_rejected(app: Starlette, fake_world: Fa
     assert body["error"]["code"] == "GAME_REJECTED"
     assert "refused all 1" in body["error"]["message"]
     assert len(fake_world.actors) == before
+
+
+async def test_a_refused_spawn_is_not_in_the_log(app: Starlette, fake_world: FakeWorld) -> None:
+    """`power_log` records only accepted calls; a refusal leaves no trace (L2).
+
+    A refused call changed nothing, so it must not advance the tick either.
+    """
+    before_log = list(fake_world.power_log)
+    before_tick = fake_world.tick
+    status, body = await post(app, "spawn", {"entity_id": "human", "x": 0, "y": 0})
+    assert (status, body["error"]["code"]) == (422, "GAME_REJECTED")
+    assert fake_world.power_log == before_log
+    assert fake_world.tick == before_tick
 
 
 async def test_spawn_a_water_actor_on_water(app: Starlette, fake_world: FakeWorld) -> None:
@@ -1117,7 +1232,7 @@ async def test_save_and_load_world_round_trip(app: Starlette, fake_world: FakeWo
         "scheduled": True,
         "bytes": fake_world.save_bytes["save1"],
         "source": "path",
-        "path": "save1",
+        "path": "/saves/save1",
         "note": "Load runs asynchronously. Poll get_world_state until tick advances.",
     }
     assert loaded["result"]["bytes"] > 0
@@ -1170,6 +1285,14 @@ async def test_save_world_accepts_a_path_and_keeps_the_folder_it_was_given(
     assert body["result"]["path"] == "/saves/named-slot"
 
 
+async def test_a_long_folder_is_not_rejected_on_length(app: Starlette) -> None:
+    """L5: upstream's ArgsSchema has no maxLength on `folder`; neither does the fake."""
+    folder = "f" * 300
+    status, body = await post(app, "save_world", {"folder": folder})
+    assert status == 200
+    assert body["result"]["path"] == f"/saves/{folder}"
+
+
 async def test_reads_do_not_advance_the_tick(app: Starlette, fake_world: FakeWorld) -> None:
     """`get_world_state.tick` must stay still unless something changes."""
     before = fake_world.tick
@@ -1184,17 +1307,23 @@ async def test_reads_do_not_advance_the_tick(app: Starlette, fake_world: FakeWor
 async def test_load_reports_the_size_of_the_save_it_read(
     app: Starlette, fake_world: FakeWorld
 ) -> None:
-    """Upstream reports `data.Length`: the save file's size, both load branches."""
+    """Upstream reports `data.Length`: what it read on each branch.
+
+    The path branch read the save file (the size save_world wrote); the bytes
+    branch hands the game the decoded payload, so it reports that length
+    (LoadWorldCommand.cs: `bytes = data.Length`).
+    """
     await post(app, "save_world", {"folder": "sized"})
     recorded = fake_world.save_bytes["sized"]
     assert recorded > 0
 
     _, by_path = await post(app, "load_world", {"path": "/saves/sized"})
     assert by_path["result"]["bytes"] == recorded
+    assert by_path["result"]["path"] == "/saves/sized"
 
     payload = base64.b64encode(b"sized").decode("ascii")
     _, by_bytes = await post(app, "load_world", {"bytes_b64": payload})
-    assert by_bytes["result"]["bytes"] == recorded
+    assert by_bytes["result"]["bytes"] == len(b"sized")
     # A different snapshot has a different size, so the number is not a constant.
     await post(app, "generate_world", {})
     await post(app, "save_world", {"folder": "sized"})
@@ -1216,10 +1345,11 @@ async def test_load_world_from_bytes_b64(app: Starlette, fake_world: FakeWorld) 
     status, body = await post(app, "load_world", {"bytes_b64": payload})
     assert status == 200
     assert body["result"]["source"] == "bytes_b64"
-    assert body["result"]["bytes"] == fake_world.save_bytes["save2"]
+    assert body["result"]["bytes"] == len(b"save2")
     assert body["result"]["scheduled"] is True
-    # `readFrom` stays null on the bytes branch, so the key is absent on the wire.
-    assert "path" not in body["result"]
+    # The payload decodes to the save name, so the response names the same
+    # /saves file a load by path would have read.
+    assert body["result"]["path"] == "/saves/save2"
     assert fake_world.paused is False
     assert (await post(app, "load_world", {"bytes_b64": "not-base64"}))[0] == 400
 
@@ -1427,20 +1557,66 @@ def test_saved_ext_keys_are_saved_and_restored() -> None:
     assert world.ext["bridge_only"] == 2
 
 
-def test_an_ext_key_opted_in_after_the_save_is_not_lost() -> None:
-    """A key the snapshot has no value for stays as it is, instead of vanishing."""
+def test_an_ext_key_opted_in_after_the_save_is_dropped_by_the_load() -> None:
+    """The load drops an opted-in key the snapshot lacks.
+
+    A key in `saved_ext_keys` models saved world data. Loading an older save
+    must not keep the newer live value as a ghost in the restored world, so a
+    key the snapshot carries no value for is popped; only bridge-side keys
+    (outside `saved_ext_keys`) survive a load.
+    """
     world = make_world(seed=1)
     world.save("early")
     world.saved_ext_keys = {"later"}
     world.ext["later"] = "live value"
     world.load("early")
-    assert world.ext["later"] == "live value"
+    assert "later" not in world.ext
+
+
+def test_a_generate_pops_every_saved_ext_key() -> None:
+    """A generated world is empty, so no saved-world handler state survives it."""
+    world = make_world(seed=1)
+    world.saved_ext_keys = {"markers"}
+    world.ext["markers"] = {"shrine": (10, 10)}
+    world.ext["bridge_only"] = 1
+    world.generate()
+    assert "markers" not in world.ext
+    # Bridge-side state is not world state, so it survives the generate.
+    assert world.ext["bridge_only"] == 1
 
 
 def test_ext_is_empty_in_a_snapshot_by_default() -> None:
     world = make_world(seed=1)
     world.ext["scratch"] = "value"
     assert world.snapshot()["ext"] == {}
+
+
+def test_render_save_serialises_set_bytes_and_datetime() -> None:
+    """M4: handler state that is not plain JSON still saves.
+
+    `json.dumps` gets a `default=`: sets and frozensets become sorted lists,
+    bytes become hex, a datetime becomes isoformat, anything else repr, so an
+    opted-in ext key holding them cannot crash the save.
+    """
+    import json
+
+    from fakes.fake_world import render_save
+
+    world = make_world(seed=1)
+    world.saved_ext_keys = {"weird"}
+    world.ext["weird"] = {
+        "tags": {"beta", "alpha"},
+        "frozen": frozenset({"b", "a"}),
+        "blob": b"\x00\xff",
+        "at": datetime(2024, 5, 4, 3, 2, 1),
+    }
+    world.save("odd")  # renders the snapshot; before the fix this raised TypeError
+    assert world.save_bytes["odd"] > 0
+    weird = json.loads(render_save(world.saves["odd"]))["ext"]["weird"]
+    assert weird["tags"] == ["alpha", "beta"]
+    assert weird["frozen"] == ["a", "b"]
+    assert weird["blob"] == "00ff"
+    assert weird["at"] == "2024-05-04T03:02:01"
 
 
 def test_a_load_of_an_older_save_leaves_a_bridge_note_in_place() -> None:
@@ -1456,45 +1632,103 @@ def test_a_load_of_an_older_save_leaves_a_bridge_note_in_place() -> None:
 async def test_a_latent_load_keeps_no_world_rules_until_it_finishes(
     app: Starlette, fake_world: FakeWorld
 ) -> None:
-    """`load_latency_calls` models the async load: no-world rules while it runs."""
+    """`load_latency_calls` models the async load; every command steps it.
+
+    The command that scheduled the load does not count against it, and no
+    command can leave a hub waiting forever: the polling reads settle the
+    load themselves, and the bridge settles every other command, rejections
+    included (retrying GAME_REJECTED is a documented wait pattern).
+    """
     await post(app, "save_world", {"folder": "slow"})
-    fake_world.load_latency_calls = 3
+    fake_world.load_latency_calls = 5
 
     status, loaded = await post(app, "load_world", {"path": "/saves/slow"})
     assert status == 200
     assert loaded["result"]["scheduled"] is True
     assert fake_world.loading is True
     assert fake_world.is_playable is False
+    # The knob is configuration, not a countdown: it stays, and a new load
+    # resets the countdown to it. The scheduling command does not settle.
+    assert fake_world.load_latency_calls == 5
+    assert fake_world.is_pending_load() is True
+    # CONTRACTS.md 2.2: the loaded event is already in the ring, before the
+    # world is playable.
+    loaded_events = [e for e in fake_world.event_ring if e.asset_id == "aigod_world_loaded"]
+    assert len(loaded_events) == 1
 
     # While loading: state reads answer zeros, a tile read is out of bounds.
     _, state = await post(app, "get_world_state")
     assert state["result"]["width"] == 0
     assert state["result"]["population_alive"] == 0
-    assert fake_world.load_latency_calls == 2
+    assert fake_world.is_pending_load() is True
     status, tile = await post(app, "get_tile", {"x": 10, "y": 10})
     assert (status, tile["error"]["code"]) == (400, "OUT_OF_BOUNDS")
-    # pause/resume still work, and are not poll reads.
+    assert fake_world.is_pending_load() is True
+    # aigod_world_time rejects, and the rejection still settles the load.
+    status, rejected = await post(app, "aigod_world_time")
+    assert (status, rejected["error"]["code"]) == (422, "GAME_REJECTED")
+    assert fake_world.is_pending_load() is True
+    # Any other command settles too, not only the polling reads.
     status, paused = await post(app, "pause")
     assert status == 200
     assert paused["result"]["paused"] is True
-    assert fake_world.load_latency_calls == 2
-    # aigod_world_time rejects.
-    status, rejected = await post(app, "aigod_world_time")
-    assert (status, rejected["error"]["code"]) == (422, "GAME_REJECTED")
-    # get_ui_state is the other documented poll, and answers "still loading".
+    assert fake_world.is_pending_load() is True
+    # get_ui_state is the other documented poll; it answers "still loading"
+    # and its settle applies the load (one command of latency was left).
     _, ui = await post(app, "get_ui_state")
     assert ui["result"]["world_loading"] is True
-    assert fake_world.load_latency_calls == 1
-
-    _, state = await post(app, "get_world_state")
-    assert fake_world.load_latency_calls == 0
     assert fake_world.loading is False
     assert fake_world.is_playable is True
+    assert fake_world.is_pending_load() is False
 
     _, ready = await post(app, "get_world_state")
     assert ready["result"]["width"] == 96
+    # Exactly one loaded event: the apply after the countdown adds none.
     loaded_events = [e for e in fake_world.event_ring if e.asset_id == "aigod_world_loaded"]
     assert len(loaded_events) == 1
+
+
+async def test_ping_polling_settles_a_pending_load(app: Starlette, fake_world: FakeWorld) -> None:
+    """A hub that polls aigod_ping until the world loads terminates.
+
+    CONTRACTS.md 2.2 names aigod_ping as the wait command, so ping settles a
+    load in flight; before the fix only the two state reads did, and a hub
+    polling ping waited forever.
+    """
+    await post(app, "save_world", {"folder": "slow"})
+    fake_world.load_latency_calls = 2
+    await post(app, "load_world", {"path": "/saves/slow"})
+    seen = []
+    for _ in range(10):
+        _, ping = await post(app, "aigod_ping")
+        seen.append(ping["result"]["world_loaded"])
+        if ping["result"]["world_loaded"]:
+            break
+    # One ping per step of the latency, plus the one that sees the new world.
+    assert seen == [False, False, True]
+    assert fake_world.is_pending_load() is False
+
+
+async def test_a_latent_load_emits_the_loaded_event_before_playability(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """CONTRACTS.md 2.2: aigod_world_loaded can precede a playable world.
+
+    With latency the event is emitted at schedule time, before the world is
+    playable, and finishing the load adds no second event. With latency 0
+    nothing changes: one event, at the load
+    (test_world_replaced_appears_once_per_load).
+    """
+    await post(app, "save_world", {"folder": "slow"})
+    fake_world.load_latency_calls = 1
+    await post(app, "load_world", {"path": "/saves/slow"})
+    assert fake_world.is_pending_load() is True
+    assert fake_world.is_playable is False
+    assert len([e for e in fake_world.event_ring if e.asset_id == "aigod_world_loaded"]) == 1
+    # The load applies on the next command; still exactly one event.
+    await post(app, "get_world_state")
+    assert fake_world.is_playable is True
+    assert len([e for e in fake_world.event_ring if e.asset_id == "aigod_world_loaded"]) == 1
 
 
 async def test_a_latent_generate_stays_unloaded_until_it_finishes(
@@ -1564,7 +1798,9 @@ async def test_control_commands_that_need_no_world_still_work(
     assert speed["result"]["speed_id"] == "x2"
     status, ui = await post(app, "get_ui_state")
     assert status == 200
-    assert ui["result"]["world_loading"] is True
+    # `Config.worldLoading` (GetUiStateCommand.cs via WorldAccess.IsWorldLoading)
+    # is false at the main menu: no world is not a load in progress.
+    assert ui["result"]["world_loading"] is False
 
 
 async def test_commands_that_need_a_world_reject_without_one(
@@ -1597,6 +1833,21 @@ async def test_read_lists_without_a_world_are_empty(app: Starlette, fake_world: 
         status, body = await post(app, name)
         assert status == 200, name
         assert body["result"]["items"] == [], name
+
+
+async def test_query_actors_without_a_world_returns_only_the_upstream_keys(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """L8: the manager-less early return has four keys, no paging fields.
+
+    `QueryActorsCommand` answers `{items, matched, returned, total_scanned}`
+    when it has no actor manager; `offset`, `limit` and `has_more` belong to
+    the full walk only.
+    """
+    fake_world.world_loaded = False
+    status, body = await post(app, "query_actors", {"limit": 3, "offset": 2})
+    assert status == 200
+    assert body["result"] == {"items": [], "matched": 0, "returned": 0, "total_scanned": 0}
 
 
 # Discovery handlers.
@@ -1655,6 +1906,45 @@ def test_per_world_catalogs_start_as_independent_copies() -> None:
 
     assert "plague" not in {entry["id"] for entry in module.GOD_POWERS}
     assert module.TIME_SCALES
+
+
+def test_top_tile_ids_is_an_immutable_tuple() -> None:
+    """L3: the top-tile catalog cannot be mutated into another world's test."""
+    from fakes.fake_world import TOP_TILE_IDS
+
+    assert TOP_TILE_IDS == ("top_forest", "top_rock", "top_flowers")
+    assert isinstance(TOP_TILE_IDS, tuple)
+
+
+def test_overlapping_loads_replace_each_other_and_reset_the_latency() -> None:
+    """L6: a new load while one is pending replaces it, countdown reset.
+
+    The replaced load never applies; the new one takes the full configured
+    latency again, not whatever the old one had left.
+    """
+    world = make_world(seed=1)
+    world.save("one")
+    world.add_actor("dragon", 40, 40)  # "two" is a different snapshot
+    world.save("two")
+    assert world.saves["one"]["next_actor_id"] != world.saves["two"]["next_actor_id"]
+    world.load_latency_calls = 2
+
+    world.load("one")
+    assert world.is_pending_load() is True
+    # One command steps the first load; one step of its latency is left.
+    world.settle_pending_load()
+    assert world.is_pending_load() is True
+
+    # The second load replaces the first and restarts the countdown.
+    world.load("two")
+    world.settle_pending_load()
+    assert world.is_pending_load() is True
+    world.settle_pending_load()
+    assert world.is_pending_load() is False
+    # The world that arrives is the second save's; the first never applied.
+    assert world.next_actor_id == world.saves["two"]["next_actor_id"]
+    loaded = [e for e in world.event_ring if e.asset_id == "aigod_world_loaded"]
+    assert len(loaded) == 2
 
 
 # aigod meta handlers.

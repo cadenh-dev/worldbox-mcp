@@ -50,7 +50,7 @@ class OverlayGod(ContractModel):
     color_hex: ColorHex
     mana: int = Field(ge=0)
     mana_max: int = Field(ge=0)
-    patron_kingdom_id: int | None = None
+    patron_kingdom_id: int | None = Field(default=None, ge=1)
     portrait_urls: dict[Emotion, str]
 
 
@@ -70,7 +70,7 @@ class SpeakStartMessage(ContractModel):
     text: str = Field(min_length=1, max_length=280)
     emotion: Emotion
     audio_url: str | None = None
-    duration_s: float = Field(gt=0)
+    duration_s: float = Field(gt=0, allow_inf_nan=False)
 
 
 class SpeakEndMessage(ContractModel):
@@ -87,7 +87,7 @@ class SubtitleMessage(ContractModel):
     type: Literal["subtitle"]
     text: str = Field(min_length=1)
     speaker: str | None = None
-    duration_s: float = Field(gt=0)
+    duration_s: float = Field(gt=0, allow_inf_nan=False)
 
 
 class TitleCardMessage(ContractModel):
@@ -96,7 +96,7 @@ class TitleCardMessage(ContractModel):
     type: Literal["title_card"]
     title: str = Field(min_length=1)
     subtitle: str | None = None
-    duration_s: float = Field(gt=0)
+    duration_s: float = Field(gt=0, allow_inf_nan=False)
     style: TitleStyle
 
 
@@ -129,7 +129,7 @@ class ChartMessage(ContractModel):
     chart_id: str = Field(min_length=1)
     title: str = Field(min_length=1)
     series: list[ChartSeries]
-    duration_s: float = Field(gt=0)
+    duration_s: float = Field(gt=0, allow_inf_nan=False)
 
 
 class EventMessage(ContractModel):

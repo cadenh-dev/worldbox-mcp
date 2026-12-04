@@ -25,10 +25,10 @@ internal static class WorldLogPatch
     }
 }
 
-[HarmonyPatch(typeof(MapBox), nameof(MapBox.finishMakingWorld))]
+[HarmonyPatch(typeof(global::MapBox), nameof(global::MapBox.finishMakingWorld))]
 internal static class WorldLoadedPatch
 {
-    private static void Postfix(MapBox __instance)
+    private static void Postfix(global::MapBox __instance)
     {
         try
         {

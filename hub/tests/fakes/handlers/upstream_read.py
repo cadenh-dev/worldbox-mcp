@@ -12,10 +12,14 @@ reference docs. The file each follows:
   `{name, asset_id, kingdom_id, x, y}`; the result is
   `{items, matched, returned, offset, limit, total_scanned, has_more}`. `limit`
   above the maximum is clamped to 5000, not rejected, and `offset` is clamped at
-  0. Richer per-actor fields belong in the `aigod_*` handlers, not here.
+  0. With no world the command answers the manager-less early return, four
+  keys only: `{items, matched, returned, total_scanned}`. Richer per-actor
+  fields belong in the `aigod_*` handlers, not here.
 - `get_tile` — `Commands/Read/GetTileCommand.cs`. OUT_OF_BOUNDS when the tile
   cannot be read, which includes "no world".
 - `get_ui_state` — `Commands/Read/GetUiStateCommand.cs`. No world needed.
+  `world_loading` is `Config.worldLoading` (`WorldAccess.IsWorldLoading`):
+  true only while a load or generate runs, false at the main menu.
 - `screenshot` — `Commands/Read/ScreenshotCommand.cs` + `ScreenshotScaler.cs`.
   Upstream captures the real screen; the fake draws a synthetic frame `4 x` the
   world size (384x384 for the fixture world) so the scaler and result fields
@@ -156,14 +160,13 @@ def query_actors(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     rect = _read_rect(args.get("in_rect"))
 
     if not world.is_playable:
+        # `QueryActorsCommand`'s early return when it has no actor manager:
+        # four keys only, no `offset` / `limit` / `has_more`.
         return {
             "items": [],
             "matched": 0,
             "returned": 0,
-            "offset": offset,
-            "limit": limit,
             "total_scanned": 0,
-            "has_more": False,
         }
 
     matched = 0
@@ -263,7 +266,11 @@ def get_ui_state(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
         "current_window": world.current_window,
         "config_paused": world.paused,
         "effective_paused": world.paused or world.window_active,
-        "world_loading": not world.is_playable,
+        # `GetUiStateCommand` reads `Config.worldLoading`
+        # (`WorldAccess.IsWorldLoading`): true only while a world load or
+        # generation runs, not merely because no world is playable. At the
+        # main menu it is false.
+        "world_loading": world.loading,
     }
     # See get_world_state: report what this read saw, then move a pending load on.
     world.settle_pending_load()

@@ -272,6 +272,8 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 
 ---
 
+**From g11 (2026-12-04)**: `MoveCamera.focusOnAndFollow` clears `Config.ui_main_hidden`. When a command starts a follow while the clean plate is on, re-apply it (CONTRACTS 2.10). Re-apply it through g11's `UiState.SetMainHidden(true)` (C#) or `aigod_ui_set {main_hidden: true}` (hub), never by writing `Config.ui_main_hidden` directly: g11's clean-plate flag would stay off and the unhide button would come back.
+
 ## g11-ui-layers — Clean plate and map layers
 
 | Field | Value |
