@@ -33,9 +33,18 @@ namespace AiGodBridge.Commands.Diplomacy
                 DiplomacyWorld.Check(world, defender),
                 DiplomacyWorld.AlreadyAtWar(world, attacker.id, defender.id)));
 
-            var war = world.diplomacy.startWar(attacker, defender, DiplomacyWorld.WarType(typeId), true);
+            var type = DiplomacyWorld.WarType(typeId);
+            if (type.total_war)
+                throw new WorldRejection("GAME_REJECTED", $"war type '{typeId}' is a total war and takes no defender");
+
+            var war = world.diplomacy.startWar(attacker, defender, type, true);
             if (war == null)
-                throw new WorldRejection("GAME_REJECTED", "war could not start");
+            {
+                var reason = attacker.id == defender.id
+                    ? "kingdoms must be different"
+                    : $"kingdoms {attacker.id} and {defender.id} are already at war as the main sides";
+                throw new WorldRejection("GAME_REJECTED", reason);
+            }
             return new JObject { ["war_id"] = war.id };
         }
     }

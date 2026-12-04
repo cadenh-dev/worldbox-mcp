@@ -62,24 +62,35 @@ async def test_wars_list_paginates(bridge: Any, fake_world: FakeWorld) -> None:
     assert second.has_more is False
 
 
-async def test_war_start_and_end_round_trip(bridge: Any) -> None:
+@pytest.mark.parametrize(
+    ("winner", "type_args", "type_id"),
+    [
+        ("attackers", {"type_id": "whisper_of_war"}, "whisper_of_war"),
+        ("defenders", {}, "normal"),
+        ("nobody", {"type_id": None}, "normal"),
+    ],
+)
+async def test_war_start_and_end_round_trip(
+    bridge: Any, fake_world: FakeWorld, winner: str, type_args: dict[str, Any], type_id: str
+) -> None:
     started = WarStartResult.model_validate(
         await _call(
             bridge,
             "aigod_war_start",
-            {"attacker_kingdom_id": 1, "defender_kingdom_id": 3, "type_id": "whisper_of_war"},
+            {"attacker_kingdom_id": 1, "defender_kingdom_id": 3, **type_args},
         )
     )
     page = WarsPage.model_validate(await _call(bridge, "aigod_wars_list", {"limit": 50}))
     created = next(war for war in page.wars if war.id == started.war_id)
-    assert created.type_id == "whisper_of_war"
+    assert created.type_id == type_id
     assert created.attackers == [1]
     assert created.defenders == [3]
 
     ended = WarEndResult.model_validate(
-        await _call(bridge, "aigod_war_end", {"war_id": started.war_id, "winner": "attackers"})
+        await _call(bridge, "aigod_war_end", {"war_id": started.war_id, "winner": winner})
     )
     assert ended.ended is True
+    assert fake_world.ext["diplomacy"]["war_winners"] == {started.war_id: winner}
     again = WarsPage.model_validate(await _call(bridge, "aigod_wars_list"))
     assert started.war_id not in [war.id for war in again.wars]
     error = await _error(bridge, "aigod_war_end", {"war_id": started.war_id, "winner": "nobody"})
@@ -114,7 +125,39 @@ async def test_war_start_rejects_bad_kingdoms(bridge: Any, fake_world: FakeWorld
     dead = await _error(
         bridge, "aigod_war_start", {"attacker_kingdom_id": 1, "defender_kingdom_id": 9}
     )
-    assert dead.message == "kingdom 9 is not alive"
+    assert dead.detail["bridge_code"] == "BAD_ARGS"
+    assert dead.message == "kingdom 9 not found"
+
+
+@pytest.mark.parametrize(
+    ("type_id", "code", "message"),
+    [
+        ("spite", "GAME_REJECTED", "war type 'spite' is a total war and takes no defender"),
+        ("", "BAD_ARGS", "type_id: length must be at least 1"),
+    ],
+)
+async def test_rejected_war_types(
+    bridge: Any, fake_world: FakeWorld, type_id: str, code: str, message: str
+) -> None:
+    error = await _error(
+        bridge,
+        "aigod_war_start",
+        {"attacker_kingdom_id": 1, "defender_kingdom_id": 3, "type_id": type_id},
+    )
+    assert error.detail["bridge_code"] == code
+    assert error.message == message
+    assert len(fake_world.wars) == 1
+
+
+async def test_named_rows_keep_explicit_nulls(bridge: Any, fake_world: FakeWorld) -> None:
+    fake_world.wars[0].name = ""
+    fake_world.wars[0].type_id = ""
+    fake_world.alliances[0].name = ""
+    war = (await _call(bridge, "aigod_wars_list"))["wars"][0]
+    alliance = (await _call(bridge, "aigod_alliances_list"))["alliances"][0]
+    assert war["name"] is None
+    assert war["type_id"] is None
+    assert alliance["name"] is None
 
 
 async def test_unknown_war_type_suggests_normal(bridge: Any) -> None:

@@ -46,6 +46,8 @@ def aigod_war_start(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     defender = _kingdom(world, defender_id)
     _reject(_war_start_problem(attacker, defender, _at_war(world, attacker.id, defender.id)))
     type_id = require_asset(type_id, WAR_TYPES, "war type", field_name="type_id")
+    if type_id == "spite":
+        _reject("war type 'spite' is a total war and takes no defender")
     war = War(
         id=_next_id(world.wars),
         name=f"{attacker.name}-{defender.name} War",
@@ -249,7 +251,7 @@ def _at_war(world: FakeWorld, left: int, right: int) -> bool:
 
 def _kingdom(world: FakeWorld, kingdom_id: int) -> Kingdom:
     kingdom = world.kingdom(kingdom_id)
-    if kingdom is None:
+    if kingdom is None or not kingdom.alive:
         raise FakeBridgeError("BAD_ARGS", f"kingdom {kingdom_id} not found")
     return kingdom
 
