@@ -180,7 +180,7 @@ A handler raises `FakeBridgeError(code, message)` for errors.
 
 **Acceptance**
 - `make check-cs` passes; tests cover Args, SchemaBuilder, Paging.
-- `dotnet build` copies `AiGodBridge.dll` into `BepInEx/plugins/`.
+- `make deploy` copies `AiGodBridge.dll` into `BepInEx/plugins/` (changed by x01: plain builds no longer deploy).
 - No reflection outside `UpstreamRegistryHook.cs` (grep for `GetField(`/`GetMethod(` finds only that file).
 - Live (human, later): log shows the registration line; `aigod_ping` answers through port 8723.
 

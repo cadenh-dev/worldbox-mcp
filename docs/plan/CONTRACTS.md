@@ -5,7 +5,9 @@ This is the single source of truth for shared shapes. f02 implements §3–§6 a
 ## 1. Conventions
 
 - JSON keys: `snake_case`. Enums: lowercase strings.
-- Optional fields are omitted or `null`; never empty strings as "no value".
+- Optional fields are omitted or `null`; never empty strings as "no value". Readers accept both. `aigod_*` commands always emit every result key, with an explicit `null` for no value.
+- Integer arguments accept JSON integers and integral floats (`5.0`); strings and non-integral floats are `BAD_ARGS`. The hub sends integers.
+- A missing object is `BAD_ARGS` with the message `"<kind> <id> not found"` (no field prefix).
 - Lists that can be long take `limit` (default 50, max 500) and `offset` (default 0) and return `has_more`. `aigod.contracts.common` has the shared `PageParams` model (`limit` 1..500 default 50, `offset` >= 0 default 0). Command and tool argument bounds (for example `name` 1..40) are owned by the WP that defines the command or tool, not by f02.
 - Time fields: see DECISIONS D-15. `year` is always present on anything that happens in the game.
 - Ids from the game (actor, kingdom, city, war, alliance, plot, book, meta objects) are `long` in C# and `int` in JSON.

@@ -10,13 +10,16 @@ Agents cannot run these. A human runs them and pastes results into STATUS.md.
    - `[Info: WorldBoxBridge] listening on http://127.0.0.1:8723`
    - `Unlock Everything 1.0.0 loaded`
    - (after f04) `AiGodBridge … registered N commands into WorldBoxBridge`
+   - (after f04) `AiGodBridge root alive` once the world has loaded, and no `AiGodBridge root destroyed` line during play
+
+The game has no main menu: boot runs straight into world generation. The bridge already answers during the boot loading screen, so checks that need "no world" must start before the game does.
 4. In the repo: `cd hub && uv run aigod livecheck --list`.
 
 ## f05 — baseline (before any of our code)
 
 Run from a Claude Code session in this repo (the `worldbox` MCP server is registered there):
 - [ ] `worldbox_health` → note `worldbox_version` (expected 0.51.2 on this machine, experimental mode on; upstream tested 0.51.2).
-- [ ] `worldbox_capabilities` → 29 commands.
+- [ ] `worldbox_capabilities` → 31 commands (29 upstream plus `aigod_ping` and `aigod_world_time`). For a pure upstream baseline, move `BepInEx/plugins/AiGodBridge.dll` out first; then 29.
 - [ ] `worldbox_list_powers` → count. `worldbox_list_actors` → count.
 - [ ] `worldbox_get_world_state`, `worldbox_list_kingdoms` return data.
 - [ ] `worldbox_invoke_power` with a harmless power (for example `tree` or `rain`) at a visible spot → `accepted: true`, visible in game.
@@ -34,7 +37,7 @@ Each C# WP adds `hub/livecheck/checks/<wp>.py`. Run `uv run aigod livecheck <wp-
 
 | WP | What you will see |
 |---|---|
-| f04 | `aigod_ping` answers with plugin and game version, also at the main menu (`world_loaded=false`); `aigod_world_time` at the main menu returns `GAME_REJECTED`, not `GAME_CRASH`; with a world loaded, its year matches the game; the log shows `AiGodBridge root alive` after the first frame (startup MonoBehaviours survive; g10 and g12 depend on it) |
+| f04 | Start `aigod livecheck f04` before the game (it waits for the bridge). During boot loading, `aigod_ping` says `world_loaded=false` and `aigod_world_time` returns `GAME_REJECTED`, not `GAME_CRASH` (if the world is already up, the check records this step as skipped). After the world loads, ping says `world_loaded=true`, ping and world_time give the same year, and it matches the game. The log shows `AiGodBridge root alive` after the world loads and no `root destroyed` line (startup MonoBehaviours survive; g10 and g12 depend on it) |
 | g01 | Start a war with the god power; the event appears in `aigod_events_since` within 2 s |
 | g02 | A unit's name and traits change; the unit window shows them |
 | g05 | A law toggles in the laws window; the age changes |

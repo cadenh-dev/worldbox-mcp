@@ -24,7 +24,11 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 **Rules:**
 - Game objects are touched only inside `Execute` (main thread) or Harmony patches / MonoBehaviours (main thread). Never from another thread.
 - Do not call `MainThreadDispatcher` yourself when `RequiresMainThread` is true; upstream already runs `ExecuteAsync` on the main thread.
-- Returned objects are plain `Dictionary<string, object?>`/anonymous objects/lists serializable by Newtonsoft. Never return game objects.
+- Returned objects are `Dictionary<string, object?>`, `JObject` or lists serializable by Newtonsoft. Never anonymous objects (upstream serializes with `NullValueHandling.Ignore`, which drops null members of anonymous objects) and never game objects. Emit every result key of the contract, with an explicit `null` for no value (CONTRACTS.md §1).
+- Area names (`<Area>` folders and their namespaces) must not equal a game or Unity type or namespace (`World`, `Camera`, `Actor`, `Kingdom`, `City`, `MapBox`, `Config`, ...). Reach the world through `WorldGuard.RequireWorld()`; write `global::` before a game type whenever a name could be ambiguous.
+- Every command declares its `Category` (`Read`, `Action`, `Control`, `Meta`, `Discovery`; upstream `CommandCategory`). Commands that change the world are `Action`; time and camera are `Control`.
+- Harmony: patch only your own classes (`ctx.Harmony.PatchAll(typeof(MyPatches))` or `CreateClassProcessor`). Never call `PatchAll()` with no argument: it would apply every area's patches a second time.
+- Build and test with `make check-cs`. Builds do not copy the DLL into the game; only the orchestrator deploys, with `make deploy` from the integration checkout.
 - Keep results within CONTRACTS limits (pagination).
 
 ---
@@ -140,7 +144,7 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 | Role · depth | implementation · 2 |
 | Target | Cursor · DeepSeek V4.1 Flash (reasoning_effort=high) |
 | Depends on | f04-bridge-core, f03-fake-bridge |
-| Area | `World` |
+| Area | `Laws` (not `World`: an `AiGodBridge.Game.World` namespace would hide the game's `World` class and break the build) |
 | Contracts | CONTRACTS.md §2.4 |
 | Game API | GAME_API.md §6 |
 
@@ -249,15 +253,15 @@ Each WP adds one area of `aigod_*` commands to the AiGodBridge plugin (built in 
 | Role · depth | implementation · 4 |
 | Target | Codex · gpt-6.2-sol (reasoningEffort=high) |
 | Depends on | f04-bridge-core |
-| Area | `Camera` |
+| Area | `CameraWork` (not `Camera`: it would hide `UnityEngine.Camera`) |
 | Contracts | CONTRACTS.md §2.9 |
 | Game API | GAME_API.md §10 |
 
 **Objective.** Move, zoom, follow and shake the camera smoothly so recordings look directed.
 
 **Spec**
-1. `Core/Camera/Easing.cs`: `Linear`, `InOutCubic`, `OutCubic`; `Core/Camera/Tween.cs`: given start (x, y, zoom), end, duration and easing, returns the state at time t. Tested.
-2. `Game/Camera/CameraDirector.cs`: a MonoBehaviour added to `ctx.RootObject` by `Game/Camera/CameraStartup.cs` (`IAiGodStartup`). Each `LateUpdate` it applies the active tween or follow. It must cooperate with `MoveCamera`: read `MoveCamera.update()` and decide whether to drive `MoveCamera`'s target fields (preferred) or the camera transform. While a tween runs, clear the game's own focus unit. Player input during a tween cancels the tween (check how `MoveCamera` detects input).
+1. `Core/CameraWork/Easing.cs`: `Linear`, `InOutCubic`, `OutCubic`; `Core/CameraWork/Tween.cs`: given start (x, y, zoom), end, duration and easing, returns the state at time t. Tested.
+2. `Game/CameraWork/CameraDirector.cs`: a MonoBehaviour added to `ctx.RootObject` by `Game/CameraWork/CameraStartup.cs` (`IAiGodStartup`). Each `LateUpdate` it applies the active tween or follow. It must cooperate with `MoveCamera`: read `MoveCamera.update()` and decide whether to drive `MoveCamera`'s target fields (preferred) or the camera transform. While a tween runs, clear the game's own focus unit. Player input during a tween cancels the tween (check how `MoveCamera` detects input).
 3. Tile → world position: use the same conversion the game uses when focusing a tile (find callers of `focusOn(`).
 4. `follow`: use `MoveCamera.setFocusUnit(actor)` if it follows smoothly enough; otherwise follow in `LateUpdate` with exponential smoothing (factor in Core, tested).
 5. `shake`: offset added after the tween each frame; decays linearly; deterministic noise from a seed (Core, tested).

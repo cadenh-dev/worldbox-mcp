@@ -40,6 +40,7 @@ Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/W
 | Current game time | `World.world.getCurWorldTime()` (double); `World.world.map_stats.world_time` |
 | Year | `Date.getCurrentYear()`; `Date.getYear(double timestamp)` |
 | Paused | `Config.paused` (static; upstream `pause`/`resume` write it as a property). This is the explicit pause; upstream `get_world_state.paused` also counts open windows |
+| Boot | No main menu: boot runs `MapBox.startTheGame(pForceGenerate: true)` (`SmoothLoader.cs:128`); the main scene loads with `SceneManager.LoadSceneAsync("World")` (`LoadingScreen.cs:237`). `Config.game_loaded` is true once the game is up |
 | World loading | `Config.worldLoading` (static bool, `SmoothLoader.isLoading()`); upstream `WorldAccess.IsWorldLoading` (`WorldAccess.cs:123-134`), surfaced as `get_ui_state.world_loading` |
 | Speed | `Config.time_scale_asset` (static field), then `.id` (string); upstream `GameSpeedAccess.CurrentSpeedId` (`GameSpeedAccess.cs:42-56`) |
 | Current age id | `World.world.era_manager.getCurrentAge().id` (compiles against 0.51.2; not used by upstream). Guard `era_manager` for null |

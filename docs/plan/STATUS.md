@@ -11,10 +11,11 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2: f04 accepted 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
 | f01-scaffold | 2 | accepted-build | Cursor DeepSeek Flash (high) | – | wp/f01-scaffold-r2 (cd1106f) | – | Merged into ai-god-plan. Gates: Kiro PASS x2, Sonnet approve after 1 fix round. Contract fix b05f782. Open nits for a Kiro test-hardening unit: pin the CHOOSE_MODEL placeholder in a test; Iterator[str] on probe_package |
-| f02-contracts | 3 | review | Cursor Grok 4.7 (high) | f01-scaffold | wp/f02-contracts | – | Wave 2 from 8f06f62; builder done at c39ebf0 (216 tests). Its 5 contract gaps settled in fc19c58. Gate 1 (Kiro): K1/K2 PASS, K3 flagged EventMatch extra=allow; orchestrator override (section 6.1 open keys, validator-checked). Gate 2 (Sonnet): changes, 4 blockers. Contract decisions fea4372. Fix round 1 running on wp/f02-contracts-r2 |
+| f02-contracts | 3 | review | Cursor Grok 4.7 (high) | f01-scaffold | wp/f02-contracts | – | Wave 2 from 8f06f62; builder done at c39ebf0 (216 tests). Its 5 contract gaps settled in fc19c58. Gate 1 (Kiro): K1/K2 PASS, K3 flagged EventMatch extra=allow; orchestrator override (section 6.1 open keys, validator-checked). Gate 2 (Sonnet): changes, 4 blockers. Contract decisions fea4372. Fix round 1 done on wp/f02-contracts-r2 (7dd6e96, 240 tests). Gate 1 re-run (Kiro) PASS (13/13). Gate 2 re-review (Sonnet) running |
 | f03-fake-bridge | 3 | todo | Cursor DeepSeek Flash (max) | f02-contracts | – | – |  |
 | f04-bridge-core | 4 | accepted-build | Codex sol (high) | f01-scaffold | wp/f04-bridge-core-r2 (8c61402) | – | Merged. Kiro PASS x2, Sonnet approve after 1 fix round, Opus sign-off (plugin core). Live check queued (LIVE_TESTS.md f04: registration line, ping at menu, GAME_REJECTED at menu, year, root alive). Follow-up nits: add RootProbe only after CommandLoader.Load succeeds; log each LoaderExceptions entry; read age id once in WorldTimeCommand |
 | f05-live-baseline | 1 | ready | Human | – | – | – | human; LIVE_TESTS.md. WorldBox 0.51.2 + BepInEx + WorldBoxBridge 0.6.0 + UnlockEverything installed, game not started yet |
+| x01-foundation-hardening | 3 | ready | Codex sol (high) | f01-scaffold, f04-bridge-core | – | – | Extra unit from the Opus max review (2026-12-04): area-name collision fix, RootObject rename, deploy opt-in, cached schemas, root probe timing, f04 live check, Core API gaps, f01 test and gitignore fixes. Must merge before g05, g10, g12 |
 | h01-hub-skeleton | 3 | todo | Cursor Grok 4.7 (high) | f02-contracts | – | – |  |
 
 ## Phase 1
@@ -104,7 +105,7 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2: f04 accepted 
 | p11-interviews | 2 | needs-refine | Antigravity Hydrogen (medium) | g02, c03, g12 | – | – |  |
 | o06-dashboard | 3 | needs-refine | Antigravity Hydrogen (high) | o01, h10, h06, h02 | – | – |  |
 | o07-family-tree | 3 | needs-refine | Antigravity Hydrogen (high) | g08, o01 | – | – |  |
-| a01-twitch | 3 | needs-refine | Antigravity Hydrogen (high) | h08 | – | – |  |
+| a01-twitch | 3 | needs-refine | Antigravity Hydrogen (high) | h08 | – | – | uv.lock resolved twitchio 3.3.2 (API rewrite) from >=2.10; pin or adapt during refine |
 | a02-youtube | 3 | needs-refine | Antigravity Hydrogen (high) | h08 | – | – |  |
 | a03-voting | 3 | needs-refine | Antigravity Hydrogen (high) | a01 or a02, o01, h05 | – | – |  |
 | a04-voice-commands | 3 | needs-refine | Antigravity Hydrogen (high) | c04 | – | – |  |
