@@ -282,11 +282,12 @@ def aigod_plot_types_list(world: FakeWorld, args: dict[str, Any]) -> dict[str, A
 
 def aigod_plots_list(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Every plot the world holds, paginated."""
+    # Arguments first: a bad page window is BAD_ARGS even with no world.
     reject_unknown(args, {"limit", "offset"})
-    require_world(world)
     limit = opt_int(args, "limit", default=50, minimum=1, maximum=500)
     offset = opt_int(args, "offset", default=0, minimum=0)
     assert limit is not None and offset is not None
+    require_world(world)
 
     _sync_with_world(world)
     plots = _state(world)["plots"]
@@ -299,12 +300,15 @@ def aigod_plots_list(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
 def aigod_plot_start(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Start a forced plot with an actor as author. Returns the new plot id."""
+    # Arguments first, then the world, matching the C# command's order.
     reject_unknown(args, {"author_actor_id", "type_id"})
-    require_world(world)
     author_id = req_int(args, "author_actor_id", minimum=1)
     type_id = args.get("type_id")
     if not isinstance(type_id, str) or type_id == "":
         raise FakeBridgeError("BAD_ARGS", "type_id must be a non-empty string")
+    if len(type_id) > 64:
+        raise FakeBridgeError("BAD_ARGS", "type_id must be at most 64 characters")
+    require_world(world)
 
     actor = world.actor(author_id)
     if actor is None:
@@ -343,9 +347,10 @@ def aigod_plot_start(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
 def aigod_plot_cancel(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Cancel one active plot."""
+    # Arguments first, then the world, matching the C# command's order.
     reject_unknown(args, {"plot_id"})
-    require_world(world)
     plot_id = req_int(args, "plot_id", minimum=1)
+    require_world(world)
 
     _sync_with_world(world)
     plot = _plot(world, plot_id)

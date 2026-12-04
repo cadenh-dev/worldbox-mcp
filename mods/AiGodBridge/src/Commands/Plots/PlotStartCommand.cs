@@ -37,7 +37,8 @@ internal sealed class PlotStartCommand : AiGodCommandBase
 
         var author = world.units?.get(authorId) ?? throw ArgError.NotFound("actor", authorId);
         if (!author.isAlive())
-            throw new WorldRejection("GAME_REJECTED", FormattableString.Invariant($"actor {authorId} is dead"));
+            throw new WorldRejection(
+                "GAME_REJECTED", FormattableString.Invariant($"actor {authorId} is dead"));
 
         var library = global::AssetManager.plots_library;
         var asset = library?.get(typeId);
@@ -51,7 +52,21 @@ internal sealed class PlotStartCommand : AiGodCommandBase
         // "missing start requirements" and returns true). The author's plot link
         // is the only handle on the new plot, so compare it with the old one.
         var previous = author.plot;
-        if (!plotManager.tryStartPlot(author, asset, true))
+        bool started;
+        try
+        {
+            started = plotManager.tryStartPlot(author, asset, true);
+        }
+        catch (Exception error)
+        {
+            // A plot's own checks run game code on loose data (a wild actor has no
+            // city, a city can lack a leader). That is a refusal, not a bridge bug.
+            throw new WorldRejection(
+                "GAME_REJECTED",
+                PlotMessages.CouldNotStart($"{error.GetType().Name}: {error.Message}"));
+        }
+
+        if (!started)
         {
             var reason = PlotStartCheck.Reason(author, asset);
             throw new WorldRejection("GAME_REJECTED", PlotMessages.CouldNotStart(reason));
@@ -59,7 +74,8 @@ internal sealed class PlotStartCommand : AiGodCommandBase
 
         var plot = author.plot;
         if (plot == null || ReferenceEquals(plot, previous))
-            throw new WorldRejection("GAME_REJECTED", PlotMessages.CouldNotStart("the game created no plot"));
+            throw new WorldRejection(
+                "GAME_REJECTED", PlotMessages.CouldNotStart("the game created no plot"));
 
         return new JObject { ["plot_id"] = plot.getID() };
     }

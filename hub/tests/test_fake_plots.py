@@ -102,6 +102,34 @@ async def test_plot_types_list_rejects_unknown_args(app: Starlette) -> None:
     assert body["error"]["code"] == "BAD_ARGS"
 
 
+async def test_a_bad_page_window_beats_a_missing_world(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    """Arguments are read first, so this is BAD_ARGS, not GAME_REJECTED."""
+    fake_world.world_loaded = False
+    status, body = await post(app, "aigod_plots_list", {"limit": 0})
+    assert status == 400
+    assert body["error"]["code"] == "BAD_ARGS"
+
+
+async def test_a_bad_start_argument_beats_a_missing_world(
+    app: Starlette, fake_world: FakeWorld
+) -> None:
+    fake_world.world_loaded = False
+    status, body = await post(app, "aigod_plot_start", {"author_actor_id": 0, "type_id": METEOR})
+    assert status == 400
+    assert body["error"]["code"] == "BAD_ARGS"
+
+
+async def test_plot_start_rejects_an_overlong_type_id(app: Starlette) -> None:
+    status, body = await post(
+        app, "aigod_plot_start", {"author_actor_id": LEADER_ID, "type_id": "x" * 65}
+    )
+    assert status == 400
+    assert body["error"]["code"] == "BAD_ARGS"
+    assert "64" in body["error"]["message"]
+
+
 # aigod_plots_list.
 
 

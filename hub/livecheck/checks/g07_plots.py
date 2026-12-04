@@ -170,12 +170,13 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
         return steps
     steps.append(("aigod_plots_list", True, f"{len(listed['plots'])} plots"))
 
-    # 3. Find an author.
+    # 3. Find an author. The acceptance names a city leader, which is what a plot
+    #    started from the plots window uses when the human follows the prompt.
     author_id = await _author_from_env() or await _author_from_plots(bridge)
     if author_id is None:
         if not ask(
-            "Start any plot from a city leader in the game's plots window, then answer y. "
-            "The check reads the new author's id from aigod_plots_list."
+            "Open the game's plots window, pick a city leader that is not the king, "
+            "and start any plot with it. Answer y when it started."
         ):
             steps.append(("Find an author", False, "No author id available"))
             return steps

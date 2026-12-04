@@ -9,16 +9,19 @@ using WorldBoxBridge.Commands;
 namespace AiGodBridge.Commands.Plots;
 
 /// <summary>
-/// Every plot the world holds, newest manager order first is not promised, so
-/// the list follows the manager's own order and paginates (CONTRACTS.md §1).
+/// Every plot the world's manager holds. The game removes a plot a moment after
+/// it finishes, so the list is effectively the active plots; the `state` field
+/// says which is which. Order is plot id so pages stay stable.
 /// </summary>
 [AiGodCommand]
 internal sealed class PlotsListCommand : AiGodCommandBase
 {
     public override string Name => "aigod_plots_list";
     public override string Description =>
-        "Lists plots: id, type_id, author_actor_id, state (active|finished|cancelled) "
-        + "and progress (0..1 of the plot's target). Paginated with limit/offset.";
+        "Lists the world's plots: id, type_id, author_actor_id, state "
+        + "(active|finished|cancelled) and progress (0..1 of the plot's target). "
+        + "The game drops a plot a moment after it finishes, so the list is "
+        + "effectively the active plots. Paginated with limit/offset.";
     public override CommandCategory Category => CommandCategory.Read;
 
     public override JObject Schema => new SchemaBuilder()
@@ -28,6 +31,10 @@ internal sealed class PlotsListCommand : AiGodCommandBase
 
     public override object Execute(JObject args)
     {
+        // Arguments first: a bad page window is BAD_ARGS even with no world.
+        var limit = Args.Int(args, "limit", 1, Paging.MaxLimit, Paging.DefaultLimit);
+        var offset = Args.Int(args, "offset", 0, int.MaxValue, 0);
+
         var world = WorldGuard.RequireWorld();
         var plotManager = world.plots;
         var plots = plotManager == null
@@ -39,7 +46,7 @@ internal sealed class PlotsListCommand : AiGodCommandBase
                 .Select(PlotMapper.Entry)
                 .ToList();
 
-        var page = Paging.Apply(plots, args);
+        var page = Paging.Apply(plots, limit, offset);
         return new JObject
         {
             ["plots"] = new JArray(page.Items),
