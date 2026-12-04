@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping
+from time import perf_counter
 from typing import Any
 
 WP_ID = "g13"
@@ -58,14 +60,18 @@ def _problem(result: object, *, cell: int, layer: str) -> str | None:
             return f"legend key {glyph!r} is outside 0-9a-zA-Z"
         if not isinstance(value, str) or value == "":
             return f"legend[{glyph}] must be a non-empty string"
-        if layer == "kingdom" and not value.isdigit():
-            return f"kingdom legend[{glyph}] must be a decimal id, got {value!r}"
+        if layer == "kingdom" and (not value.isdecimal() or int(value) <= 0):
+            return f"kingdom legend[{glyph}] must be a positive decimal id, got {value!r}"
 
     allowed = set(legend) | _SPECIAL
     for row in rows:
         foreign = sorted({glyph for glyph in row if glyph not in allowed})
         if foreign:
             return f"row uses {''.join(foreign)} with no legend entry"
+    if layer == "terrain":
+        glyphs = set("".join(rows))
+        if "~" not in glyphs or not glyphs.intersection(set(legend) | {"?"}):
+            return "Load a map with both visible water and land cells"
     return None
 
 
@@ -75,18 +81,31 @@ def _grid_text(result: Mapping[str, Any]) -> str:
     return "\n".join(lines) + f"\nlegend: {legend}"
 
 
+async def _timed_call(bridge: Any, args: dict[str, Any]) -> tuple[Any, float]:
+    for attempt in range(2):
+        start = perf_counter()
+        try:
+            result = await bridge.call("aigod_map_grid", args)
+            return result, (perf_counter() - start) * 1000
+        except Exception as error:
+            if attempt or _bridge_error_code(error) != "MAIN_THREAD_TIMEOUT":
+                raise
+        await asyncio.sleep(1)
+    raise AssertionError("unreachable")
+
+
 async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, str]]:
     """Fetch every layer, reject a bad cell, and ask whether the terrain shape matches."""
     steps: list[tuple[str, bool, str]] = []
     try:
-        terrain = await bridge.call("aigod_map_grid", {"layer": "terrain"})
+        terrain, elapsed_ms = await _timed_call(bridge, {"layer": "terrain"})
     except Exception as error:
         code = _bridge_error_code(error)
         if code == "GAME_REJECTED":
             if not ask("No world is loaded. Load one, then answer yes to continue."):
                 return [("aigod_map_grid terrain", False, "no world loaded")]
             try:
-                terrain = await bridge.call("aigod_map_grid", {"layer": "terrain"})
+                terrain, elapsed_ms = await _timed_call(bridge, {"layer": "terrain"})
             except Exception as retry_error:
                 return [("aigod_map_grid terrain", False, str(retry_error))]
         else:
@@ -105,9 +124,13 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
     if problem is not None:
         return steps
 
+    width, height = terrain["width"], terrain["height"]
+    mode = "Full" if width * height <= 512 * 512 else "CornersAndCenter"
+    steps.append(("terrain bridge timing", True, f"{width}x{height} {mode} {elapsed_ms:.2f} ms"))
+
     for layer in _LAYERS[1:]:
         try:
-            result = await bridge.call("aigod_map_grid", {"layer": layer, "cell": cell})
+            result, _ = await _timed_call(bridge, {"layer": layer, "cell": cell})
         except Exception as error:
             steps.append((f"aigod_map_grid {layer}", False, str(error)))
             return steps
@@ -117,13 +140,21 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
         if problem is not None:
             return steps
 
-    try:
-        await bridge.call("aigod_map_grid", {"layer": "terrain", "cell": 1})
-    except Exception as error:
-        code = _bridge_error_code(error)
-        steps.append(("reject cell 1", code == "BAD_ARGS", code or str(error)))
-    else:
-        steps.append(("reject cell 1", False, "Expected BAD_ARGS"))
+        if layer == "kingdom":
+            matches = ask(f"{detail}\nDoes this grid match the in-game kingdom map layer?")
+            steps.append(("kingdom ownership matches the map", matches, "human"))
+
+    for label, args in (
+        ("reject cell 1", {"layer": "terrain", "cell": 1}),
+        ("reject bad layer", {"layer": "invalid"}),
+    ):
+        try:
+            await _timed_call(bridge, args)
+        except Exception as error:
+            code = _bridge_error_code(error)
+            steps.append((label, code == "BAD_ARGS", code or str(error)))
+        else:
+            steps.append((label, False, "Expected BAD_ARGS"))
 
     shape = ask(
         "Terrain grid, highest y first. ~ is water and . is empty.\n"
