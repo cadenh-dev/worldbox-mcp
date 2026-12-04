@@ -120,7 +120,7 @@ A new `move` cancels a running move or follow.
 | `aigod_ui_get` | – | `{main_hidden, layers:{<layer_id>: bool}}` |
 | `aigod_ui_set` | `main_hidden?:bool`, `layers?:{<layer_id>: bool}` | same as get |
 
-`layer_id` values are found by g11 research. g11 reports them; the parent then adds them here and to GAME_API.md §11.
+`layer_id` values (from the g11 research on 0.51.2): `kingdoms`, `cities`, `clans`, `religions`, `cultures`, `subspecies`, `families`, `languages`, `alliances`, `armies`. The game allows at most one map layer at a time (turning one on turns the others off, as the in-game buttons do). `aigod_ui_set` with two or more layers set to `true` is rejected with `BAD_ARGS` before anything changes; `false` values are applied in any combination. Turning a layer on keeps that layer's display mode preference (borders, units, ...); `aigod_ui_get` reports every layer id. g11 records the game setting behind each id in GAME_API.md §11.
 
 ### 2.11 Markers (g12)
 | Command | Args | Result |
