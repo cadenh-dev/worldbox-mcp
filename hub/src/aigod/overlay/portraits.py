@@ -90,7 +90,17 @@ def make_portrait_routes(data_dir: str | Path) -> list[BaseRoute]:
         found = await asyncio.to_thread(safe_portrait_path, data_dir, god_id, filename)
         if found is None:
             return Response(status_code=404)
-        return FileResponse(found, media_type="image/png")
+        try:
+            stat = await asyncio.to_thread(found.stat)
+        except FileNotFoundError:
+            return Response(status_code=404)
+        headers = {"Cache-Control": "no-cache"}
+        response = FileResponse(found, media_type="image/png", stat_result=stat, headers=headers)
+        etag = response.headers["etag"]
+        validators = request.headers.get("if-none-match", "").split(",")
+        if any(tag.strip().removeprefix("W/") in {"*", etag} for tag in validators):
+            return Response(status_code=304, headers={**headers, "ETag": etag})
+        return response
 
     return [
         Route("/portraits/{god_id}/{file_path:path}", portrait_endpoint, methods=["GET"]),

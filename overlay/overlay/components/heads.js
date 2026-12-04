@@ -21,18 +21,19 @@ function defaultPortraitUrls(godId) {
   return urls;
 }
 
-function resolvePortraitUrl(god, emotion) {
-  const urls = god && god.portrait_urls;
-  if (!urls || typeof urls !== "object") {
-    return "";
-  }
-  if (typeof urls[emotion] === "string" && urls[emotion]) {
-    return urls[emotion];
-  }
-  if (typeof urls.neutral === "string" && urls.neutral) {
-    return urls.neutral;
-  }
-  return "";
+function resolvePortraitUrl(god, emotion, failedUrls) {
+  const urls = god?.portrait_urls;
+  return [urls?.[emotion], urls?.neutral].find(
+    url => typeof url === "string" && url && !failedUrls.has(url)
+  ) || "";
+}
+
+function dockPriority(god) {
+  // The websocket omits role. Recognize the standard narrator and director ids.
+  const role = god.role ?? god.god_id;
+  if (role === "narrator") return 1;
+  if (role === "director") return 2;
+  return 0;
 }
 
 function clampManaPercent(mana, manaMax) {
@@ -51,6 +52,7 @@ export function mount(layer, ws) {
   dock.className = "heads-dock";
   layer.replaceChildren(dock);
 
+  let lastState = "";
   let hasGodState = false;
   let godsOrder = [];
   const godsById = new Map();
@@ -114,7 +116,9 @@ export function mount(layer, ws) {
       titleEl,
       manaFillEl,
       currentSrc: "",
-      triedNeutralFallback: false,
+      failedUrls: new Set(),
+      preloadedUrls: new Set(),
+      details: "",
     };
 
     imgEl.addEventListener("load", () => {
@@ -126,27 +130,22 @@ export function mount(layer, ws) {
     });
 
     imgEl.addEventListener("error", () => {
-      const god = godsById.get(godId);
-      const neutralUrl = god && god.portrait_urls ? god.portrait_urls.neutral : "";
-      if (!card.triedNeutralFallback && neutralUrl && card.currentSrc !== neutralUrl) {
-        card.triedNeutralFallback = true;
-        card.currentSrc = neutralUrl;
-        imgEl.src = neutralUrl;
-        return;
-      }
+      if (!card.currentSrc) return;
+      card.failedUrls.add(card.currentSrc);
       imgEl.hidden = true;
       discEl.hidden = false;
+      const emotion = activeSpeech?.godId === godId ? activeSpeech.emotion : "neutral";
+      updateCardImage(card, godsById.get(godId), emotion);
     });
 
     return card;
   }
 
   function updateCardImage(card, god, emotion) {
-    const targetSrc = resolvePortraitUrl(god, emotion);
+    const targetSrc = resolvePortraitUrl(god, emotion, card.failedUrls);
     if (!targetSrc) {
       if (card.currentSrc) {
         card.currentSrc = "";
-        card.triedNeutralFallback = false;
         card.imgEl.removeAttribute("src");
       }
       card.imgEl.hidden = true;
@@ -155,7 +154,6 @@ export function mount(layer, ws) {
     }
     if (card.currentSrc !== targetSrc) {
       card.currentSrc = targetSrc;
-      card.triedNeutralFallback = targetSrc === (god.portrait_urls && god.portrait_urls.neutral);
       card.imgEl.src = targetSrc;
     }
   }
@@ -193,7 +191,7 @@ export function mount(layer, ws) {
         continue;
       }
       const isSpeaker = speakerId !== null && godId === speakerId;
-      const isDimmed = speakerId !== null && godId !== speakerId;
+      const isDimmed = cardsById.has(speakerId) && !isSpeaker;
       card.root.classList.toggle("is-speaking", isSpeaker);
       card.root.classList.toggle("is-dimmed", isDimmed);
       updateCardImage(card, god, isSpeaker ? speakerEmotion : "neutral");
@@ -209,8 +207,7 @@ export function mount(layer, ws) {
       }
     }
 
-    const fragment = document.createDocumentFragment();
-    for (const godId of godsOrder) {
+    for (const [index, godId] of godsOrder.entries()) {
       const god = godsById.get(godId);
       if (!god) {
         continue;
@@ -220,10 +217,22 @@ export function mount(layer, ws) {
         card = createCard(godId);
         cardsById.set(godId, card);
       }
-      updateCardDetails(card, god);
-      fragment.appendChild(card.root);
+      const details = JSON.stringify(god);
+      if (card.details !== details) {
+        card.details = details;
+        updateCardDetails(card, god);
+        for (const emotion of EMOTIONS) {
+          const url = god.portrait_urls?.[emotion];
+          if (typeof url !== "string" || !url || card.preloadedUrls.has(url)) continue;
+          card.preloadedUrls.add(url);
+          const image = new Image();
+          image.onerror = () => card.failedUrls.add(url);
+          image.src = url;
+        }
+      }
+      const current = dock.children[index];
+      if (current !== card.root) dock.insertBefore(card.root, current || null);
     }
-    dock.replaceChildren(fragment);
     applySpeechState();
   }
 
@@ -312,7 +321,12 @@ export function mount(layer, ws) {
     activeAudio = session;
 
     try {
-      const response = await fetch(audioUrl, { signal: abort.signal });
+      const url = new URL(audioUrl, window.location.href);
+      if (url.origin !== window.location.origin || !["http:", "https:"].includes(url.protocol)) {
+        startSineBounce(godId, durationS);
+        return;
+      }
+      const response = await fetch(url, { mode: "same-origin", signal: abort.signal });
       if (!response.ok) {
         throw new Error(`audio fetch failed: ${response.status}`);
       }
@@ -418,18 +432,33 @@ export function mount(layer, ws) {
       return;
     }
     hasGodState = true;
-    const nextGods = msg.gods.slice(0, MAX_GODS);
+    const valid = new Map();
+    for (const god of msg.gods) {
+      if (typeof god?.god_id === "string" && /^[a-z][a-z0-9_]{1,31}$/.test(god.god_id)) {
+        valid.set(god.god_id, god);
+      }
+    }
+    const nextGods = [...valid.values()]
+      .sort((a, b) => dockPriority(a) - dockPriority(b))
+      .slice(0, MAX_GODS);
+    const state = JSON.stringify(nextGods);
+    if (state === lastState) return;
+    lastState = state;
     godsOrder = [];
     godsById.clear();
     for (const god of nextGods) {
-      if (!god || typeof god.god_id !== "string" || !god.god_id) {
-        continue;
-      }
       godsOrder.push(god.god_id);
       godsById.set(god.god_id, god);
     }
     renderDock();
   });
+
+  function endSpeech() {
+    returnTimer = null;
+    stopBounce();
+    activeSpeech = null;
+    applySpeechState();
+  }
 
   ws.on("speak_start", (msg) => {
     if (!msg || typeof msg.god_id !== "string" || !msg.god_id) {
@@ -450,6 +479,9 @@ export function mount(layer, ws) {
     };
     applySpeechState();
 
+    const duration = Number.isFinite(msg.duration_s) ? Math.max(0, msg.duration_s) : 1;
+    returnTimer = setTimeout(endSpeech, (duration + 2) * 1000);
+    if (!cardsById.has(msg.god_id)) return;
     if (typeof msg.audio_url === "string" && msg.audio_url) {
       startAudioBounce(msg.god_id, msg.audio_url, msg.duration_s);
     } else {
@@ -471,11 +503,7 @@ export function mount(layer, ws) {
     if (returnTimer !== null) {
       clearTimeout(returnTimer);
     }
-    returnTimer = setTimeout(() => {
-      returnTimer = null;
-      activeSpeech = null;
-      applySpeechState();
-    }, NEUTRAL_RETURN_MS);
+    returnTimer = setTimeout(endSpeech, NEUTRAL_RETURN_MS);
   });
 
   ws.on("clear", (msg) => {
