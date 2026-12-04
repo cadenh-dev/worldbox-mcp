@@ -1,0 +1,95 @@
+{
+  "goal": "Wave 2 of the AI God plan: shared Python contracts (f02) and the AiGodBridge C# plugin core (f04), in parallel.",
+  "mode": "delegated",
+  "ignore_cost": false,
+  "units": [
+    {
+      "id": "f02-contracts",
+      "title": "f02-contracts: Shared data contracts",
+      "role": "implementation",
+      "objective": "Implement every CONTRACTS.md shape as pydantic v2 models with JSON-schema export, fixtures and tests.",
+      "depends_on": [],
+      "isolation": "worktree",
+      "mode": "async",
+      "target": {
+        "providerInstanceId": "cursor",
+        "model": "grok-4.7",
+        "options": {
+          "reasoning_effort": "high"
+        }
+      },
+      "write_scope": [
+        "hub/src/aigod/contracts/**",
+        "hub/tests/contracts/**",
+        "hub/tests/fixtures/contracts/**",
+        "hub/schemas/**"
+      ],
+      "acceptance": [
+        "All shapes in CONTRACTS.md sections 2-6, 8.3, 9, 11 and 12 exist with the exact field names and types.",
+        "GodConfig follows the CONTRACTS.md section 9.2 notes: patron_kingdom and mana are optional with default None (not \"auto\"), runner is optional, and config/gods.example.toml parses into GodsFile.",
+        "uv run python -m aigod.contracts.export_schemas regenerates hub/schemas/ with no diff (make schemas && git diff --exit-code hub/schemas).",
+        "Every valid fixture parses and round-trips; every invalid fixture (at least 10) fails; schema export is stable across two runs.",
+        "Coverage of aigod.contracts >= 90 % only if pytest-cov is installed. It is not in the dev group, so skip this line and say so; do not add it."
+      ],
+      "commands": [
+        "make check-py",
+        "make schemas && git diff --exit-code hub/schemas",
+        "make check"
+      ],
+      "deliverable": "Commits on branch wp/f02-contracts in the delegate worktree; report with test output.",
+      "brief": "ROLE: implementation\nOBJECTIVE: Complete work package f02-contracts (\"Shared data contracts\") exactly as its section specifies.\n\nCONTEXT\n- Repository: C:\\Users\\minisforum-zach\\worldbox-mcp (use the worktree you are given)\n- Base branch: ai-god-plan at <BASE> (your worktree starts there; check with `git log -1 --oneline`). Create and work on branch wp/f02-contracts.\n- Read first, in this order, and nothing else unless the WP says so:\n  1. AGENTS.md\n  2. docs/plan/tasks/E0-foundation.md: the \"Epic context\" section, then the \"f02-contracts\" section\n  3. docs/plan/CONTRACTS.md (all of it)\n  4. docs/plan/DECISIONS.md D-15\n- Environment: Windows 11; run every command in Git Bash. .NET SDK in ~/.dotnet: run `export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH` first. uv for Python 3.12. GNU make 4.4.1 is on PATH. WorldBox 0.51.2 (experimental mode on) is installed at C:\\Program Files (x86)\\Steam\\steamapps\\common\\worldbox with BepInEx 5.4.23.6 and WorldBoxBridge 0.6.0. You must not start the game.\n- f04-bridge-core runs in parallel and does not touch your files. aigod.contracts.ports is the shared interface later WPs import; keep names exactly as CONTRACTS.md section 7 gives them.\n\nWRITE SCOPE\n- hub/src/aigod/contracts/**\n- hub/tests/contracts/**\n- hub/tests/fixtures/contracts/**\n- hub/schemas/**\n\nDO NOT TOUCH\n- Any path outside the write scope, including docs/plan/**, docs/upstream/**, AGENTS.md, Makefile, hub/pyproject.toml, hub/uv.lock, the f01 csproj files unless listed above, and mods/UnlockEverything/**.\n- Do not add dependencies. Do not reformat unrelated files.\n\nACCEPTANCE\n- All shapes in CONTRACTS.md sections 2-6, 8.3, 9, 11 and 12 exist with the exact field names and types.\n- GodConfig follows the CONTRACTS.md section 9.2 notes: patron_kingdom and mana are optional with default None (not \"auto\"), runner is optional, and config/gods.example.toml parses into GodsFile.\n- uv run python -m aigod.contracts.export_schemas regenerates hub/schemas/ with no diff (make schemas && git diff --exit-code hub/schemas).\n- Every valid fixture parses and round-trips; every invalid fixture (at least 10) fails; schema export is stable across two runs.\n- Coverage of aigod.contracts >= 90 % only if pytest-cov is installed. It is not in the dev group, so skip this line and say so; do not add it.\n- git diff --name-only <BASE>...wp/f02-contracts lists only paths inside the write scope.\n- make check passes.\n\nCOMMANDS\n- make check-py\n- make schemas && git diff --exit-code hub/schemas\n- make check\n\nDELIVERABLE\n- Commits on wp/f02-contracts in your worktree. Do not push and do not open a PR; the orchestrator merges. Never push to main.\n\nREPORT\n- Changed files; commands and results (paste the last lines of test output); what needs the live game; any game or upstream API you used that is not in GAME_API.md; open questions.\n\nRULES\n- Do the work yourself. Do not start subagents.\n- Use the checkout you are given; do not create a worktree.\n- Do not modify files outside the write scope. Do not touch secrets. Do not start WorldBox, Steam or OBS.\n- If the WP is unclear or conflicts with CONTRACTS.md, stop and ask one specific question with the options you considered.\n"
+    },
+    {
+      "id": "f04-bridge-core",
+      "title": "f04-bridge-core: AiGodBridge plugin core",
+      "role": "implementation",
+      "objective": "Load AiGodBridge after WorldBoxBridge, hook its command registry by reflection and register every [AiGodCommand], starting with aigod_ping and aigod_world_time.",
+      "depends_on": [],
+      "isolation": "worktree",
+      "mode": "async",
+      "target": {
+        "providerInstanceId": "codex",
+        "model": "gpt-6.2-sol",
+        "options": {
+          "reasoningEffort": "high",
+          "serviceTier": "default"
+        }
+      },
+      "write_scope": [
+        "mods/AiGodBridge/src/AiGodBridgePlugin.cs",
+        "mods/AiGodBridge/src/Core/**",
+        "mods/AiGodBridge/src/Game/**",
+        "mods/AiGodBridge/src/Commands/Meta/**",
+        "mods/AiGodBridge/tests/AiGodBridge.Tests/**",
+        "hub/livecheck/checks/f04_ping.py"
+      ],
+      "acceptance": [
+        "make check-cs passes; tests cover Args, SchemaBuilder, Paging and Suggest.",
+        "A plain dotnet build mods/AiGodBridge -c Release copies AiGodBridge.dll into BepInEx/plugins/ (make check-cs deliberately builds with -p:DeployToWorldBox=false).",
+        "No reflection outside Game/UpstreamRegistryHook.cs: grep for GetField( and GetMethod( finds only that file.",
+        "The reflection path (Plugin._bridge -> HttpBridge._registry -> CommandRegistry.Register(ICommand)) and the BepInDependency GUID match the upstream v0.6.0 source; cite the upstream file:line for each.",
+        "hub/livecheck/checks/f04_ping.py follows the live check module shape in the epic context and passes ruff.",
+        "Live (human, later, not yours): the log shows the registration line and aigod_ping answers through port 8723."
+      ],
+      "commands": [
+        "make check-cs",
+        "dotnet build mods/AiGodBridge -c Release",
+        "make check"
+      ],
+      "deliverable": "Commits on branch wp/f04-bridge-core in the delegate worktree; report with test output.",
+      "brief": "ROLE: implementation\nOBJECTIVE: Complete work package f04-bridge-core (\"AiGodBridge plugin core\") exactly as its section specifies.\n\nCONTEXT\n- Repository: C:\\Users\\minisforum-zach\\worldbox-mcp (use the worktree you are given)\n- Base branch: ai-god-plan at <BASE> (your worktree starts there; check with `git log -1 --oneline`). Create and work on branch wp/f04-bridge-core.\n- Read first, in this order, and nothing else unless the WP says so:\n  1. AGENTS.md\n  2. docs/plan/tasks/E0-foundation.md: the \"Epic context\" section, then the \"f04-bridge-core\" section\n  3. docs/plan/DECISIONS.md D-01, D-03, D-14\n  4. docs/plan/GAME_API.md sections 1 and 2\n  5. docs/plan/CONTRACTS.md section 2 intro and 2.1\n  6. docs/upstream/worldbox-mcp/examples/*\n- Environment: Windows 11; run every command in Git Bash. .NET SDK in ~/.dotnet: run `export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH` first. uv for Python 3.12. GNU make 4.4.1 is on PATH. WorldBox 0.51.2 (experimental mode on) is installed at C:\\Program Files (x86)\\Steam\\steamapps\\common\\worldbox with BepInEx 5.4.23.6 and WorldBoxBridge 0.6.0. You must not start the game.\n- Upstream WorldBoxBridge 0.6.0 source is in this repository's history at commit ec3dbab (the upstream v0.6.0 tag). Read it without checking it out, for example `git show ec3dbab:mod/src/WorldBoxBridge/Plugin.cs`, `git show ec3dbab:mod/src/WorldBoxBridge/Http/HttpBridge.cs`, `git show ec3dbab:mod/src/WorldBoxBridge/Commands/CommandRegistry.cs`, `git ls-tree -r --name-only ec3dbab mod/src`. It is the source of truth for ICommand, CommandCategory, BridgeRejectionException, MainThreadDispatcher and the private fields you reflect on. Do not copy upstream code into this repo; reference the WorldBoxBridge.dll the csproj already lists.\n- f02-contracts runs in parallel. Do not import aigod.contracts in f04_ping.py (it may not exist on your branch); annotate the bridge parameter loosely and say so in a comment.\n\nWRITE SCOPE\n- mods/AiGodBridge/src/AiGodBridgePlugin.cs\n- mods/AiGodBridge/src/Core/**\n- mods/AiGodBridge/src/Game/**\n- mods/AiGodBridge/src/Commands/Meta/**\n- mods/AiGodBridge/tests/AiGodBridge.Tests/**\n- hub/livecheck/checks/f04_ping.py\n\nDO NOT TOUCH\n- Any path outside the write scope, including docs/plan/**, docs/upstream/**, AGENTS.md, Makefile, hub/pyproject.toml, hub/uv.lock, the f01 csproj files unless listed above, and mods/UnlockEverything/**.\n- Do not add dependencies. Do not reformat unrelated files.\n\nACCEPTANCE\n- make check-cs passes; tests cover Args, SchemaBuilder, Paging and Suggest.\n- A plain dotnet build mods/AiGodBridge -c Release copies AiGodBridge.dll into BepInEx/plugins/ (make check-cs deliberately builds with -p:DeployToWorldBox=false).\n- No reflection outside Game/UpstreamRegistryHook.cs: grep for GetField( and GetMethod( finds only that file.\n- The reflection path (Plugin._bridge -> HttpBridge._registry -> CommandRegistry.Register(ICommand)) and the BepInDependency GUID match the upstream v0.6.0 source; cite the upstream file:line for each.\n- hub/livecheck/checks/f04_ping.py follows the live check module shape in the epic context and passes ruff.\n- Live (human, later, not yours): the log shows the registration line and aigod_ping answers through port 8723.\n- git diff --name-only <BASE>...wp/f04-bridge-core lists only paths inside the write scope.\n- make check passes.\n\nCOMMANDS\n- make check-cs\n- dotnet build mods/AiGodBridge -c Release\n- make check\n\nDELIVERABLE\n- Commits on wp/f04-bridge-core in your worktree. Do not push and do not open a PR; the orchestrator merges. Never push to main.\n\nREPORT\n- Changed files; commands and results (paste the last lines of test output); what needs the live game; any game or upstream API you used that is not in GAME_API.md; open questions.\n\nRULES\n- Do the work yourself. Do not start subagents.\n- Use the checkout you are given; do not create a worktree.\n- Do not modify files outside the write scope. Do not touch secrets. Do not start WorldBox, Steam or OBS.\n- Main-thread rule: game access runs on the Unity main thread through upstream MainThreadDispatcher (GAME_API.md section 1).\n- If the WP is unclear or conflicts with CONTRACTS.md, stop and ask one specific question with the options you considered.\n"
+    }
+  ],
+  "integration": {
+    "order": [
+      "f02-contracts",
+      "f04-bridge-core"
+    ],
+    "tests": [
+      "make check"
+    ],
+    "review": true,
+    "notes": "Each unit: Kiro (kiro:claude-haiku-5.5) K1-K3, then Sonnet 5.5 on claudePersonal. f02 changes a shared interface (aigod.contracts), so Sonnet escalates it to Opus for sign-off (HANDOFF.md 4.2). f04 is the AiGodBridge plugin core: also an Opus sign-off; accepted build-verified and queued for LIVE_TESTS.md. Merge f02 first, then f04, each with a merge commit and make check. Wave 3 is f03 and h01 (both need f02)."
+  },
+  "fallback": "f02 (Cursor Grok 4.7) rate-limited: pre-approved overflow is claudePersonal:claude-sonnet-5-5 (effort=high). f04 (Codex gpt-6.2-sol) rate-limited: claudePersonal:claude-sonnet-5-5 is pre-approved only for E1/E2/E3/E5, and f04 is E0, so ask the user. Claude Zach to Claude Caden on a rate limit is pre-approved. Never route a unit to Opus."
+}
