@@ -13,6 +13,7 @@ from traceback import format_tb
 from typing import Any, Protocol
 
 from anyio import CancelScope, move_on_after
+from anyio.lowlevel import checkpoint_if_cancelled
 from pydantic import BaseModel, ValidationError
 
 from aigod.contracts.errors import HubError, HubErrorCode
@@ -231,6 +232,7 @@ class ToolPipeline:
                 )
                 if cancelled is not None:
                     raise cancelled
+                await checkpoint_if_cancelled()
             for hook in hooks:
                 await hook(ctx, spec, args)
             result = await spec.handler(ctx, args)

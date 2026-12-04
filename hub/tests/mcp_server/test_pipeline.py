@@ -5,6 +5,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
+from anyio import CancelScope
 from conftest import DASHBOARD_TOKEN
 
 from aigod.contracts.common import ContractModel
@@ -19,8 +20,9 @@ class ActionArgs(ContractModel):
 
 
 class SpyLedger:
-    def __init__(self, calls):
+    def __init__(self, calls, expected_seq=1):
         self.calls = calls
+        self.expected_seq = expected_seq
         self.amount = 20
 
     def price(self, god, tool, args, *, price_key, units):
@@ -31,7 +33,7 @@ class SpyLedger:
 
     async def reserve(self, god, amount, tool, ref_seq):
         self.calls.append("reserve")
-        assert (god, amount, tool, ref_seq) == ("ignis", 7, "test_action", 1)
+        assert (god, amount, tool, ref_seq) == ("ignis", 7, "test_action", self.expected_seq)
         self.amount -= amount
         return "reservation"
 
@@ -364,6 +366,99 @@ async def test_only_registry_issued_dashboard_identity_can_call(hub_app):
     with pytest.raises(HubError) as error:
         await pipeline.call(replace(identity), "whoami", {}, via="dashboard")
     assert error.value.code == HubErrorCode.UNAUTHORIZED
+
+
+async def test_nonacting_call_skips_action_ports_and_rejects_invalid_via(hub_app):
+    container = hub_app.container
+    identity = container.get("god_registry").get("watcher")
+    for port_name in ("turn_gate", "mana_ledger", "decision_log", "event_bus"):
+        container.set(port_name, object())
+
+    async def must_skip(*_args):
+        pytest.fail("non-acting tools skip action hooks")
+
+    container.get("pre_action_hooks").append(must_skip)
+    calls = []
+
+    async def observe(ctx, args):
+        calls.append(ctx.god.god_id)
+        return ToolResult({"x": args.x})
+
+    container.get("tool_registry").add(
+        ToolSpec("test_observe", "observe", "Test.", ActionArgs, None, False, None, observe)
+    )
+    pipeline = container.get("tool_pipeline")
+    with pytest.raises(HubError) as error:
+        await pipeline.call(identity, "test_observe", {"x": 3}, via="invalid")
+    assert error.value.code == HubErrorCode.BAD_ARGS
+    assert calls == []
+    result = await pipeline.call(identity, "test_observe", {"x": "3"}, via="runner")
+    assert result.data == {"x": 3}
+    assert calls == ["watcher"]
+
+
+async def test_world_time_and_event_publish_are_best_effort(hub_app, caplog):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    calls = []
+    events = []
+
+    async def handler(_ctx, _args):
+        return ToolResult({"acted": True})
+
+    class Bridge:
+        async def call(self, name, args):
+            assert (name, args) == ("aigod_world_time", {})
+            raise HubError(HubErrorCode.NOT_FOUND, "world time unavailable")
+
+    class Bus:
+        async def publish(self, event):
+            events.append(event)
+            raise RuntimeError("publish failed")
+
+    ledger = SpyLedger(calls, expected_seq=None)
+    container.set("bridge_port", Bridge())
+    container.set("mana_ledger", ledger)
+    container.set("event_bus", Bus())
+    container.get("tool_registry").add(
+        ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, "power", handler)
+    )
+    result = await container.get("tool_pipeline").call(
+        identity, "test_action", {"x": 5}, via="runner"
+    )
+    assert result.data == {"acted": True, "mana_left": 13}
+    assert calls == ["price", "reserve", "commit"]
+    (event,) = events
+    assert event.year == 0
+    assert "action publish failed" in caplog.text
+
+
+async def test_anyio_cancel_during_reserve_skips_handler(hub_app):
+    container = hub_app.container
+    identity = container.get("god_registry").get("ignis")
+    calls = []
+
+    with CancelScope() as scope:
+
+        class Ledger(SpyLedger):
+            async def reserve(self, *args, **kwargs):
+                reservation_id = await super().reserve(*args, **kwargs)
+                scope.cancel()
+                await asyncio.sleep(0)
+                return reservation_id
+
+        async def handler(_ctx, _args):
+            pytest.fail("the handler ran after cancellation")
+
+        ledger = Ledger(calls, expected_seq=None)
+        container.set("mana_ledger", ledger)
+        container.get("tool_registry").add(
+            ToolSpec("test_action", "act", "Test.", ActionArgs, None, True, "power", handler)
+        )
+        await container.get("tool_pipeline").call(identity, "test_action", {"x": 5}, via="runner")
+    assert scope.cancelled_caught
+    assert calls == ["price", "reserve", "refund"]
+    assert ledger.amount == 20
 
 
 @pytest.mark.parametrize("stage", ["reserve", "handler", "commit"])
