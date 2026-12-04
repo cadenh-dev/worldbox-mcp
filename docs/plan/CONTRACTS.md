@@ -275,7 +275,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | `EventBus` | `publish(Event)`, `subscribe(filter) -> AsyncIterator[Event]` | `aigod.events.bus` | in-memory |
 | `ManaLedger` | `price(god, tool, args) -> int` (sync; patron checks use a cached ownership grid), `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id) -> None`, `refund(reservation_id) -> None`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None) -> None` | `aigod.mana` | – |
 | `ServiceContainer` | `get(port_name)`, `set(port_name, impl)` (sync) | `aigod.core.container` | plain dict |
-| `TtsEngine` | `synthesize(text, voice) -> Path` (wav), `voices() -> list` | `aigod.studio.tts.*` | `NullTts` (writes silence) |
+| `TtsEngine` | `synthesize(text, voice) -> Path` (wav), `voices() -> list`. `voice` is the `voice_id` string; implementations may add keyword-only `speed: float = 1.0, pitch: float = 0.0` (from `CharacterSheet.voice`). Callers get the duration from the WAV with `aigod.studio.tts.wav_duration(path)` | `aigod.studio.tts.*` | `NullTts` (writes silence) |
 | `ImageBackend` | `generate(prompt, width: int, height: int, seed: int\|None = None) -> bytes` (png) | `aigod.studio.images.*` | `SolidColorImages` |
 | `LlmClient` | `chat(messages, tools, model, max_tokens) -> LlmResponse`. `LlmResponse = {content: str\|null, tool_calls: [{id, name, args: dict}], model, tokens_in: int, tokens_out: int, usd: float\|null}` (`usd` from the price table; null when the model has no price) | `aigod.runner.llm` | `ScriptedLlm` |
 | `ObsPort` | `start_record()`, `stop_record() -> Path`, `set_scene(name)`, `record_status()` | `aigod.studio.obs` | `FakeObs` |

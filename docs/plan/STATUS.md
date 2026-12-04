@@ -4,7 +4,7 @@ Owned by the orchestrating agent. Delegated agents never edit this file. Update 
 
 States: `todo` (dependencies not accepted) · `ready` (can launch) · `needs-refine` (run a design unit first, HANDOFF.md §6) · `running` · `review` · `accepted-build` (C#: built and tested without the game) · `accepted-live` (C#: live checks passed) · `accepted` (Python/web) · `blocked`.
 
-Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and merged (f04 build-verified). Wave 3 (f03, h01) and x01 next. Targets follow the fleet routing matrix in HANDOFF.md §2 (re-read on DESKTOP-BQN5VN2: Claude roles on Claude Zach, Kiro on Haiku 5.5, tier E and the DeepSeek low-context slot on Mistral Vibe). The plan is committed on branch `ai-god-plan`, not on `main`. `origin` has it up to c5c33ed; later commits are local until the user asks for a push.
+Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and merged (f04 build-verified). Wave 3 (f03, h01) and x01 running. Targets follow the fleet routing matrix in HANDOFF.md §2 (re-read on DESKTOP-BQN5VN2: Claude roles on Claude Zach, Kiro on Haiku 5.5, tier E and the DeepSeek low-context slot on Mistral Vibe). The plan is committed on branch `ai-god-plan`, not on `main`. `origin` has it up to c5c33ed; later commits are local until the user asks for a push.
 
 ## Phase 0
 
@@ -12,11 +12,11 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and m
 |---|---|---|---|---|---|---|---|
 | f01-scaffold | 2 | accepted-build | Cursor DeepSeek Flash (high) | – | wp/f01-scaffold-r2 (cd1106f) | – | Merged into ai-god-plan. Gates: Kiro PASS x2, Sonnet approve after 1 fix round. Contract fix b05f782. Open nits for a Kiro test-hardening unit: pin the CHOOSE_MODEL placeholder in a test; Iterator[str] on probe_package |
 | f02-contracts | 3 | accepted | Cursor Grok 4.7 (high) | f01-scaffold | wp/f02-contracts-r2 (7dd6e96) | – | Merged. Kiro K3 override (EventMatch open keys, approved by Sonnet), Sonnet approve after 1 fix round, Opus sign-off (shared interface). Contract decisions fc19c58, fea4372, 6.1 typing. Follow-up x02: EventMatch strict types (no bool/str coercion), finite params values and LlmResponse.usd, schema minimum for patron int, sharper fixture pins |
-| f03-fake-bridge | 3 | todo | Cursor DeepSeek Flash (max) | f02-contracts | – | – |  |
+| f03-fake-bridge | 3 | running | Cursor DeepSeek Flash (max) | f02-contracts | wp/f03-fake-bridge | – | Wave 3, launched from d1d2fc0 |
 | f04-bridge-core | 4 | accepted-build | Codex sol (high) | f01-scaffold | wp/f04-bridge-core-r2 (8c61402) | – | Merged. Kiro PASS x2, Sonnet approve after 1 fix round, Opus sign-off (plugin core). Live check queued (LIVE_TESTS.md f04: registration line, ping at menu, GAME_REJECTED at menu, year, root alive). Follow-up nits: add RootProbe only after CommandLoader.Load succeeds; log each LoaderExceptions entry; read age id once in WorldTimeCommand |
 | f05-live-baseline | 1 | ready | Human | – | – | – | human; LIVE_TESTS.md. WorldBox 0.51.2 + BepInEx + WorldBoxBridge 0.6.0 + UnlockEverything installed, game not started yet |
-| x01-foundation-hardening | 3 | ready | Codex sol (high) | f01-scaffold, f04-bridge-core | – | – | Extra unit from the Opus max review (2026-12-04): area-name collision fix, RootObject rename, deploy opt-in, cached schemas, root probe timing, f04 live check, Core API gaps, f01 test and gitignore fixes. Must merge before g05, g10, g12 |
-| h01-hub-skeleton | 3 | todo | Cursor Grok 4.7 (high) | f02-contracts | – | – |  |
+| x01-foundation-hardening | 3 | running | Codex sol (high) | f01-scaffold, f04-bridge-core | wp/x01-foundation-hardening | – | Extra unit from the Opus max review (2026-12-04): area-name collision fix, RootObject rename, deploy opt-in, cached schemas, root probe timing, f04 live check, Core API gaps, f01 test and gitignore fixes. Must merge before g05, g10, g12 |
+| h01-hub-skeleton | 3 | running | Cursor Grok 4.7 (high) | f02-contracts | wp/h01-hub-skeleton | – | Wave 3, launched from d1d2fc0 |
 
 ## Phase 1
 
