@@ -34,3 +34,19 @@ def fixture_db(tmp_path: Path) -> Path:
 def long_fixture_db(tmp_path: Path) -> Path:
     """A 250-year fixture; Yearly1 has too many rows for the auto interval."""
     return _builder().build_fixture_db(tmp_path / "stats.s3db", years=250)
+
+
+@pytest.fixture
+def empty_db(tmp_path: Path) -> Path:
+    """The full schema with zero rows in every table."""
+    return _builder().build_fixture_db(tmp_path / "stats.s3db", years=0, log_rows=())
+
+
+@pytest.fixture
+def burst_db(tmp_path: Path) -> Path:
+    """Five log messages inside one game-second, for rowid cursor paging."""
+    burst = tuple(
+        ("city_new", 1, 7, f"City {index}", None, -1, 1, 10 + index, 20 + index)
+        for index in range(5)
+    )
+    return _builder().build_fixture_db(tmp_path / "stats.s3db", log_rows=burst)

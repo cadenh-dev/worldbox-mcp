@@ -244,12 +244,15 @@ LOG_MESSAGES: tuple[LogRow, ...] = (
 )
 
 
-def build_fixture_db(path: str | Path, *, years: int = 30) -> Path:
+def build_fixture_db(
+    path: str | Path, *, years: int = 30, log_rows: tuple[LogRow, ...] | None = None
+) -> Path:
     """Write a synthetic stats database with the real schema shape.
 
     Kingdom 1 lives for `years` years, kingdom 2 only for the first ten,
     war 100 for the first twenty. Yearly5 and Yearly10 carry the same
-    kingdom values sampled every 5 and 10 years.
+    kingdom values sampled every 5 and 10 years. `log_rows` replaces the
+    default log messages (empty means an empty `WorldLogMessage` table).
     """
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -262,7 +265,7 @@ def build_fixture_db(path: str | Path, *, years: int = 30) -> Path:
         _create_yearly_table(connection, "WarYearly1", WAR_YEARLY_COLUMNS)
         _create_log_table(connection)
         _fill_yearly(connection, years)
-        _fill_log(connection)
+        _fill_log(connection, LOG_MESSAGES if log_rows is None else log_rows)
         connection.commit()
     finally:
         connection.close()
@@ -317,9 +320,9 @@ def _fill_yearly(connection: sqlite3.Connection, years: int) -> None:
     _insert(connection, "WarYearly1", WAR_YEARLY_COLUMNS, rows)
 
 
-def _fill_log(connection: sqlite3.Connection) -> None:
+def _fill_log(connection: sqlite3.Connection, rows_to_log: tuple[LogRow, ...]) -> None:
     rows = []
-    for asset_id, year, offset, special1, special2, unit_id, kingdom_id, x, y in LOG_MESSAGES:
+    for asset_id, year, offset, special1, special2, unit_id, kingdom_id, x, y in rows_to_log:
         timestamp = (year - 1) * SECONDS_PER_YEAR + offset
         rows.append(
             (

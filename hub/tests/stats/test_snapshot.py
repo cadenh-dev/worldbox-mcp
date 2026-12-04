@@ -211,9 +211,7 @@ def test_serves_the_cached_copy_when_a_refresh_fails(
     assert info.value.code == HubErrorCode.INTERNAL
 
 
-def test_close_sweeps_the_cached_copy_and_retired_ones(
-    fixture_db: Path, copies_dir: Path
-) -> None:
+def test_close_sweeps_the_cached_copy_and_retired_ones(fixture_db: Path, copies_dir: Path) -> None:
     clock = FakeClock()
     copier = SnapshotCopier(clock=clock, sleep=lambda _seconds: None, cache_dir=copies_dir)
     first = copier.snapshot_copy(fixture_db)

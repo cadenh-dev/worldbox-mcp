@@ -152,9 +152,7 @@ class SnapshotCopier:
         The caller holds the lock and owns `self._cached`. A failed attempt
         removes its own temp file, so copies never pile up on failure.
         """
-        handle, name = tempfile.mkstemp(
-            dir=self._cache_dir, prefix=COPY_PREFIX, suffix=COPY_SUFFIX
-        )
+        handle, name = tempfile.mkstemp(dir=self._cache_dir, prefix=COPY_PREFIX, suffix=COPY_SUFFIX)
         os.close(handle)
         target = Path(name)
         try:
@@ -175,11 +173,7 @@ class SnapshotCopier:
         with self._lock:
             now = self._clock()
             cached = self._cached
-            if (
-                cached is not None
-                and cached.source == source
-                and now - cached.at < STALE_GRACE_S
-            ):
+            if cached is not None and cached.source == source and now - cached.at < STALE_GRACE_S:
                 logger.warning(
                     "stats copy of %s failed (%s); serving the cached copy from %.1f s ago",
                     source,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from pathlib import Path
 
 import pytest
@@ -31,9 +32,9 @@ class CountingCopier(SnapshotCopier):
         super().__init__(clock=_FakeClock(), sleep=lambda _seconds: None, cache_dir=cache_dir)
         self.copies = 0
 
-    def _copy_and_check(self, path, now):  # type: ignore[override]
+    def _copy_and_install(self, path, now):  # type: ignore[override]
         self.copies += 1
-        return super()._copy_and_check(path, now)
+        return super()._copy_and_install(path, now)
 
 
 def test_tables_lists_the_fixture_tables(reader: StatsReader) -> None:
@@ -68,6 +69,26 @@ def test_series_auto_falls_back_to_a_coarser_table(long_fixture_db: Path) -> Non
     assert points[-1] == (246, 3450)
 
 
+def test_series_caps_an_explicit_interval_at_max_points(long_fixture_db: Path) -> None:
+    reader = StatsReader(long_fixture_db, cache_dir=long_fixture_db.parent / "copies")
+    points = reader.series("Kingdom", 1, "population", interval=1)  # 250 rows
+    assert len(points) <= AUTO_MAX_POINTS  # the cap is enforced in the reader
+    years = [year for year, _value in points]
+    assert years == sorted(set(years))
+    assert points[0] == (1, 1000)
+    assert points[-1] == (250, 3490)  # the newest point is always kept
+
+
+def test_series_max_points_argument(reader: StatsReader) -> None:
+    points = reader.series("Kingdom", 1, "population", interval=1, max_points=10)
+    assert len(points) == 10
+    assert points[0] == (1, 1000)
+    assert points[-1] == (30, 1290)
+    with pytest.raises(HubError) as info:
+        reader.series("Kingdom", 1, "population", max_points=0)
+    assert info.value.code == HubErrorCode.BAD_ARGS
+
+
 def test_series_respects_the_year_span(reader: StatsReader) -> None:
     points = reader.series("Kingdom", 1, "population", from_year=10, to_year=20)
     assert [year for year, _value in points] == list(range(10, 21))
@@ -87,6 +108,15 @@ def test_series_world_and_war_metas(reader: StatsReader) -> None:
 def test_series_meta_names_are_case_insensitive(reader: StatsReader) -> None:
     points = reader.series("kingdom", 1, "population")
     assert points[0] == (1, 1000)
+
+
+def test_series_accepts_a_numeric_string_interval(reader: StatsReader) -> None:
+    points = reader.series("Kingdom", 1, "population", interval="1")
+    assert points == reader.series("Kingdom", 1, "population", interval=1)
+    with pytest.raises(HubError) as info:
+        reader.series("Kingdom", 1, "population", interval="7")
+    assert info.value.code == HubErrorCode.BAD_ARGS
+    assert "unknown interval 7" in info.value.message
 
 
 def test_series_unknown_id_returns_no_points(reader: StatsReader) -> None:
@@ -139,13 +169,19 @@ def test_latest_of_an_unknown_id_is_empty(reader: StatsReader) -> None:
     assert reader.latest("Kingdom", 999) == {}
 
 
-def test_top_orders_by_the_latest_value(reader: StatsReader) -> None:
+def test_top_ranks_only_alive_objects_by_default(reader: StatsReader) -> None:
+    # Kingdom 2 died at year 10, so it has no row at the newest year 30.
     entries = reader.top("Kingdom", "population", n=5)
+    assert entries == [{"id": 1, "year": 30, "population": 1290}]
+    assert reader.top("Kingdom", "population", n=1) == entries[:1]
+
+
+def test_top_alive_only_false_ranks_extinct_objects_too(reader: StatsReader) -> None:
+    entries = reader.top("Kingdom", "population", n=5, alive_only=False)
     assert entries == [
         {"id": 1, "year": 30, "population": 1290},
         {"id": 2, "year": 10, "population": 545},
     ]
-    assert reader.top("Kingdom", "population", n=1) == entries[:1]
 
 
 def test_top_rejects_bad_arguments(reader: StatsReader) -> None:
@@ -154,6 +190,9 @@ def test_top_rejects_bad_arguments(reader: StatsReader) -> None:
     assert info.value.code == HubErrorCode.BAD_ARGS
     with pytest.raises(HubError) as info:
         reader.top("Kingdom", "population", n=0)
+    assert info.value.code == HubErrorCode.BAD_ARGS
+    with pytest.raises(HubError) as info:
+        reader.top("Kingdom", "population", n=5, alive_only="yes")  # type: ignore[arg-type]
     assert info.value.code == HubErrorCode.BAD_ARGS
 
 
@@ -190,6 +229,41 @@ def test_log_messages_limit(reader: StatsReader) -> None:
     assert info.value.code == HubErrorCode.BAD_ARGS
 
 
+def test_log_messages_pages_a_same_second_burst_without_loss(burst_db: Path) -> None:
+    """Five messages in one second, limit 2, paged to the end: all 5 once."""
+    reader = StatsReader(burst_db, cache_dir=burst_db.parent / "copies")
+    seen: list[tuple[int, int]] = []
+    after_timestamp, after_rowid = 0, None
+    for _ in range(10):
+        page = reader.log_messages(after_timestamp, after_rowid, limit=2)
+        if not page:
+            break
+        for message in page:
+            assert isinstance(message["rowid"], int)
+            seen.append((message["timestamp"], message["rowid"]))
+        last = page[-1]
+        after_timestamp, after_rowid = last["timestamp"], last["rowid"]
+    assert [timestamp for timestamp, _rowid in seen] == [7] * 5
+    assert len({rowid for _timestamp, rowid in seen}) == 5
+
+
+def test_log_messages_timestamp_cursor_skips_a_same_second_burst(burst_db: Path) -> None:
+    """The old timestamp-only cursor is unchanged: it can skip same-second rows."""
+    reader = StatsReader(burst_db, cache_dir=burst_db.parent / "copies")
+    first_page = reader.log_messages(0, limit=2)
+    assert [message["timestamp"] for message in first_page] == [7, 7]
+    assert reader.log_messages(7) == []
+
+
+def test_log_messages_rejects_bad_cursor_arguments(reader: StatsReader) -> None:
+    with pytest.raises(HubError) as info:
+        reader.log_messages(0, after_rowid="one")  # type: ignore[arg-type]
+    assert info.value.code == HubErrorCode.BAD_ARGS
+    with pytest.raises(HubError) as info:
+        reader.log_messages("now")  # type: ignore[arg-type]
+    assert info.value.code == HubErrorCode.BAD_ARGS
+
+
 def test_missing_database_fails_on_use_not_on_construction(tmp_path: Path) -> None:
     missing = tmp_path / "missing.s3db"
     reader = StatsReader(missing)  # no I/O at startup
@@ -205,6 +279,35 @@ def test_reader_reuses_the_snapshot_copy(fixture_db: Path) -> None:
     assert reader.tables()
     assert reader.latest("Kingdom", 1)["year"] == 30
     assert copier.copies == 1
+
+
+def test_empty_tables_return_empty_results(empty_db: Path) -> None:
+    reader = StatsReader(empty_db, cache_dir=empty_db.parent / "copies")
+    assert reader.series("Kingdom", 1, "population") == []
+    assert reader.latest("Kingdom", 1) == {}
+    assert reader.top("Kingdom", "population") == []
+    assert reader.top("Kingdom", "population", alive_only=False) == []
+    assert reader.log_messages(0) == []
+
+
+def test_paths_with_special_characters_work(tmp_path: Path, fixture_db: Path) -> None:
+    parent = tmp_path / "weird #50% dir"
+    parent.mkdir()
+    db = parent / "stats.s3db"
+    shutil.copyfile(fixture_db, db)
+    reader = StatsReader(db, cache_dir=parent / "copies")
+    assert "KingdomYearly1" in reader.tables()
+    assert reader.latest("Kingdom", 1)["year"] == 30
+    reader.close()
+    assert list((parent / "copies").glob("aigod-stats-*.s3db")) == []
+
+
+def test_close_sweeps_the_snapshot_copies(fixture_db: Path) -> None:
+    reader = StatsReader(fixture_db, cache_dir=fixture_db.parent / "copies")
+    assert reader.latest("Kingdom", 1)["year"] == 30
+    reader.close()
+    reader.close()  # idempotent
+    assert list((fixture_db.parent / "copies").glob("aigod-stats-*.s3db")) == []
 
 
 def test_auto_max_points_constant() -> None:

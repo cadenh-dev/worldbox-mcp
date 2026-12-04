@@ -4,6 +4,9 @@ The database has one `<Meta>Yearly<N>` table per meta type (Kingdom, World,
 War, ...) and interval N (1, 5, 10, ... years per row), plus `WorldLogMessage`.
 All access goes through a validated copy from `SnapshotCopier`, so a world
 load never pulls the file from under a query.
+
+Every method is blocking (a file copy plus SQLite queries); async callers
+must run them with `asyncio.to_thread`.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from aigod.contracts.errors import HubError, HubErrorCode
-from aigod.stats.snapshot import SnapshotCopier
+from aigod.stats.snapshot import SnapshotCopier, read_only_uri
 from aigod.stats.years import game_year, year_end_time, year_start_time
 
 AUTO_INTERVAL = "auto"
@@ -30,8 +33,9 @@ _YEARLY_RE = re.compile(r"^(?P<meta>[A-Za-z]+)Yearly(?P<interval>[0-9]+)$")
 class StatsReader:
     """Read-only view of the game's stats database through a temp copy.
 
-    Building the reader does no I/O; every query copies (or reuses) the
-    database first, so a missing file fails on use, never at startup.
+    Blocking: every method copies (or reuses) the database and runs SQLite
+    queries, so async code must call it through `asyncio.to_thread`. Building
+    the reader does no I/O; a missing file fails on use, never at startup.
     """
 
     def __init__(
@@ -60,15 +64,20 @@ class StatsReader:
         interval: int | str = AUTO_INTERVAL,
         from_year: int | None = None,
         to_year: int | None = None,
+        max_points: int = AUTO_MAX_POINTS,
     ) -> list[tuple[int, int | float]]:
         """Yearly `(year, value)` rows of one meta object's counter.
 
-        `interval` picks the `<Meta>Yearly<N>` table; `"auto"` uses the
-        smallest interval whose row count for the span is at most 200.
-        The year span is inclusive on both ends.
+        `interval` picks the `<Meta>Yearly<N>` table (an int or a numeric
+        string like `"5"`); `"auto"` uses the smallest interval whose row
+        count for the span is at most 200. The result is strided down to
+        `max_points` (default 200) after the query, always keeping the newest
+        point. The year span is inclusive on both ends.
         """
         if not _is_int(id):
             raise HubError(HubErrorCode.BAD_ARGS, "id must be an integer")
+        if not _is_int(max_points) or max_points < 1:
+            raise HubError(HubErrorCode.BAD_ARGS, "max_points must be an integer >= 1")
         start_ts, end_ts = _year_span(from_year, to_year)
         with self._connect() as connection:
             meta_name, intervals = self._resolve_meta(connection, meta)
@@ -88,7 +97,8 @@ class StatsReader:
                 params.append(end_ts)
             sql += " ORDER BY timestamp"
             rows = connection.execute(sql, params).fetchall()
-        return [(game_year(timestamp), value) for timestamp, value in rows]
+        capped = _cap_rows([(timestamp, value) for timestamp, value in rows], max_points)
+        return [(game_year(timestamp), value) for timestamp, value in capped]
 
     def latest(self, meta: str, id: int) -> dict[str, Any]:
         """Full latest yearly row of one meta object, plus its `year`.
@@ -112,10 +122,19 @@ class StatsReader:
         result["year"] = game_year(row[columns.index("timestamp")])
         return result
 
-    def top(self, meta: str, field: str, n: int = 10) -> list[dict[str, Any]]:
-        """The `n` meta objects with the highest latest `field` value."""
+    def top(
+        self, meta: str, field: str, n: int = 10, *, alive_only: bool = True
+    ) -> list[dict[str, Any]]:
+        """The `n` meta objects with the highest latest `field` value.
+
+        With `alive_only` (the default) only objects with a row at the
+        table's newest timestamp are ranked, so an extinct kingdom drops out.
+        `alive_only=False` ranks every object by its own last row instead.
+        """
         if not _is_int(n) or not 1 <= n <= MAX_ROWS:
             raise HubError(HubErrorCode.BAD_ARGS, f"n must be 1..{MAX_ROWS}")
+        if not isinstance(alive_only, bool):
+            raise HubError(HubErrorCode.BAD_ARGS, "alive_only must be a boolean")
         with self._connect() as connection:
             meta_name, intervals = self._resolve_meta(connection, meta)
             table = _table_name(meta_name, intervals[0])
@@ -123,27 +142,49 @@ class StatsReader:
             _require_field(table, columns, field)
             quoted_table = _quote(table)
             quoted_field = _quote(field)
-            rows = connection.execute(
-                f'SELECT t.id, t.timestamp, t."{quoted_field}" AS value '
-                f'FROM "{quoted_table}" t JOIN ('
-                f'SELECT id, MAX(timestamp) AS ts FROM "{quoted_table}" GROUP BY id'
-                ") m ON m.id = t.id AND m.ts = t.timestamp "
-                "ORDER BY value DESC, t.id ASC LIMIT ?",
-                (n,),
-            ).fetchall()
+            if alive_only:
+                sql = (
+                    f'SELECT t.id, t.timestamp, t."{quoted_field}" AS value '
+                    f'FROM "{quoted_table}" t '
+                    f'WHERE t.timestamp = (SELECT MAX(timestamp) FROM "{quoted_table}") '
+                    "ORDER BY value DESC, t.id ASC LIMIT ?"
+                )
+                params: list[int] = [n]
+            else:
+                sql = (
+                    f'SELECT t.id, t.timestamp, t."{quoted_field}" AS value '
+                    f'FROM "{quoted_table}" t JOIN ('
+                    f'SELECT id, MAX(timestamp) AS ts FROM "{quoted_table}" GROUP BY id'
+                    ") m ON m.id = t.id AND m.ts = t.timestamp "
+                    "ORDER BY value DESC, t.id ASC LIMIT ?"
+                )
+                params = [n]
+            rows = connection.execute(sql, params).fetchall()
         return [
             {"id": row_id, "year": game_year(timestamp), field: value}
             for row_id, timestamp, value in rows
         ]
 
-    def log_messages(self, after_timestamp: int, limit: int = 50) -> list[dict[str, Any]]:
-        """`WorldLogMessage` rows with `timestamp > after_timestamp`, oldest first.
+    def log_messages(
+        self,
+        after_timestamp: int = 0,
+        after_rowid: int | None = None,
+        limit: int = 50,
+    ) -> list[dict[str, Any]]:
+        """`WorldLogMessage` rows after a `(timestamp, rowid)` cursor, oldest first.
 
-        `x` and `y` are None for messages without a place. The result is
-        capped by `limit` (1..500); callers paginate on the last timestamp.
+        Each record carries its `rowid`; page with the last record's
+        `timestamp` and `rowid`, which yields every message exactly once even
+        inside a same-second burst. With `after_rowid=None` only
+        `timestamp > after_timestamp` applies, which can skip same-second
+        rows left by an earlier page. A caller that keeps a cursor must reset
+        it when a world load replaces the database. `x` and `y` are None for
+        messages without a place; `limit` caps the page (1..500).
         """
         if not _is_int(after_timestamp):
             raise HubError(HubErrorCode.BAD_ARGS, "after_timestamp must be an integer")
+        if after_rowid is not None and not _is_int(after_rowid):
+            raise HubError(HubErrorCode.BAD_ARGS, "after_rowid must be an integer or None")
         if not _is_int(limit) or not 1 <= limit <= MAX_ROWS:
             raise HubError(HubErrorCode.BAD_ARGS, f"limit must be 1..{MAX_ROWS}")
         with self._connect() as connection:
@@ -153,23 +194,37 @@ class StatsReader:
                     f"table {LOG_TABLE} missing from stats database",
                 )
             columns = self._columns(connection, LOG_TABLE)
-            rows = connection.execute(
-                f'SELECT * FROM "{_quote(LOG_TABLE)}" WHERE timestamp > ? '
-                "ORDER BY timestamp, rowid LIMIT ?",
-                (after_timestamp, limit),
-            ).fetchall()
+            if after_rowid is None:
+                sql = (
+                    f'SELECT rowid, * FROM "{_quote(LOG_TABLE)}" WHERE timestamp > ? '
+                    "ORDER BY timestamp, rowid LIMIT ?"
+                )
+                params: list[int] = [after_timestamp, limit]
+            else:
+                sql = (
+                    f'SELECT rowid, * FROM "{_quote(LOG_TABLE)}" '
+                    "WHERE timestamp > ? OR (timestamp = ? AND rowid > ?) "
+                    "ORDER BY timestamp, rowid LIMIT ?"
+                )
+                params = [after_timestamp, after_timestamp, after_rowid, limit]
+            rows = connection.execute(sql, params).fetchall()
         results: list[dict[str, Any]] = []
         for row in rows:
-            record = dict(zip(columns, row, strict=True))
+            record = dict(zip(columns, row[1:], strict=True))
+            record["rowid"] = row[0]
             record["year"] = game_year(record["timestamp"])
             results.append(record)
         return results
+
+    def close(self) -> None:
+        """Sweep the snapshot copies made by the reader's copier. Idempotent."""
+        self._copier.close()
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
         """Open a read-only connection to a fresh-enough snapshot copy."""
         snapshot = self._copier.snapshot_copy(self._db_path)
-        connection = sqlite3.connect(f"file:{snapshot.as_posix()}?mode=ro", uri=True)
+        connection = sqlite3.connect(read_only_uri(snapshot), uri=True)
         try:
             yield connection
         finally:
@@ -215,15 +270,14 @@ class StatsReader:
                 if count <= AUTO_MAX_POINTS:
                     return candidate
             return intervals[-1]
-        if not _is_int(interval):
-            raise HubError(HubErrorCode.BAD_ARGS, 'interval must be an integer or "auto"')
-        if interval not in intervals:
+        chosen = _coerce_interval(interval)
+        if chosen not in intervals:
             available = ", ".join(str(value) for value in intervals)
             raise HubError(
                 HubErrorCode.BAD_ARGS,
-                f"unknown interval {interval} for meta {meta} (available: {available})",
+                f"unknown interval {chosen} for meta {meta} (available: {available})",
             )
-        return interval
+        return chosen
 
     @staticmethod
     def _count_rows(
@@ -256,6 +310,29 @@ class StatsReader:
 
 def _table_name(meta: str, interval: int) -> str:
     return f"{meta}Yearly{interval}"
+
+
+def _coerce_interval(interval: int | str) -> int:
+    """Accept an interval given as an int or a numeric string like `"5"`."""
+    if _is_int(interval):
+        return interval
+    if isinstance(interval, str):
+        try:
+            return int(interval)
+        except ValueError:
+            pass
+    raise HubError(HubErrorCode.BAD_ARGS, 'interval must be an integer or "auto"')
+
+
+def _cap_rows(rows: list[tuple[Any, Any]], max_points: int) -> list[tuple[Any, Any]]:
+    """Stride-sample `rows` to at most `max_points`, keeping the newest row."""
+    if len(rows) <= max_points:
+        return rows
+    stride = -(-len(rows) // max_points)
+    indices = list(range(0, len(rows), stride))
+    if indices[-1] != len(rows) - 1:
+        indices[-1] = len(rows) - 1
+    return [rows[index] for index in indices]
 
 
 def _quote(identifier: str) -> str:

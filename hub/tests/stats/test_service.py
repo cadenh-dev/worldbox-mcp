@@ -58,3 +58,33 @@ def test_missing_database_fails_on_use_not_at_startup(tmp_path: Path) -> None:
 
 def test_stats_service_runs_after_the_core_services() -> None:
     assert stats_service.PRIORITY > core_service.PRIORITY
+
+
+def test_close_is_registered_via_atexit(monkeypatch: pytest.MonkeyPatch, fixture_db: Path) -> None:
+    registered: list[object] = []
+    monkeypatch.setattr(stats_service.atexit, "register", registered.append)
+    container = ServiceContainer()
+    stats_service.provide(container, hub_config(fixture_db.parent, fixture_db))
+    reader = container.get("stats_reader")
+    assert registered == [reader.close]
+
+
+def test_close_uses_the_container_shutdown_hook_when_h01_provides_one(
+    fixture_db: Path,
+) -> None:
+    class HookedContainer:
+        def __init__(self) -> None:
+            self.ports: dict[str, object] = {}
+            self.hooks: list[object] = []
+
+        def set(self, port_name: str, impl: object) -> None:
+            self.ports[port_name] = impl
+
+        def add_shutdown_hook(self, hook: object) -> None:
+            self.hooks.append(hook)
+
+    container = HookedContainer()
+    stats_service.provide(container, hub_config(fixture_db.parent, fixture_db))  # type: ignore[arg-type]
+    reader = container.ports["stats_reader"]
+    assert isinstance(reader, StatsReader)
+    assert container.hooks == [reader.close]
