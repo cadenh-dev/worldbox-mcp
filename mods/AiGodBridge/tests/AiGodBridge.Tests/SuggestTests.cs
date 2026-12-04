@@ -1,4 +1,6 @@
 using System;
+using System.Linq;
+using System.Threading.Tasks;
 using AiGodBridge.Core;
 using Xunit;
 
@@ -13,6 +15,20 @@ public sealed class SuggestTests
 
         Assert.Equal(new[] { "cat", "bat", "can", "cast", "rat" }, Suggest.Top("cat", candidates));
         Assert.Equal(new[] { "cat", "bat" }, Suggest.Top("cat", candidates, 2));
+    }
+
+    [Fact]
+    public async Task RanksUsingOnlyTheFirst64CharactersOfLargeInputs()
+    {
+        var prefix = new string('a', 64);
+        var input = prefix + new string('b', 1024 * 1024 - prefix.Length);
+        var candidates = Enumerable.Range(0, 298).Select(i => $"option{i:D3}")
+            .Append(prefix + "b").Append(prefix).ToArray();
+
+        var suggestions = await Task.Run(() => Suggest.Top(input, candidates, 2))
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(new[] { prefix, prefix + "b" }, suggestions);
     }
 
     [Fact]

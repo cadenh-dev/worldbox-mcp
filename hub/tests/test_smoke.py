@@ -407,9 +407,10 @@ def f04_ping(monkeypatch: pytest.MonkeyPatch) -> ModuleType:
 
 
 class _LiveCheckError(Exception):
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, *, code_only: bool = False) -> None:
         super().__init__(code)
-        self.detail = {"bridge_code": code}
+        self.code = code if code_only else None
+        self.detail = {} if code_only else {"bridge_code": code}
 
 
 class _LiveCheckBridge:
@@ -425,13 +426,21 @@ class _LiveCheckBridge:
         return response
 
 
-_UNLOADED = {"plugin_version": "0.1.0", "game_version": "0.51.2", "world_loaded": False}
+_UNLOADED = {
+    "plugin_version": "1.2.3-rc.1+build.2",
+    "game_version": "0.51.2",
+    "world_loaded": False,
+}
 _LOADED = {**_UNLOADED, "world_loaded": True, "year": 42}
 _TIME = {"year": 42, "game_time": 100.0, "paused": False, "age_id": "age_hope"}
 
 
+@pytest.mark.parametrize(
+    "code", ["BRIDGE_UNAVAILABLE", "UNKNOWN_COMMAND", "BUSY", "MAIN_THREAD_TIMEOUT"]
+)
+@pytest.mark.parametrize("code_only", [True, False])
 async def test_f04_retries_until_bridge_responds(
-    f04_ping: ModuleType, monkeypatch: pytest.MonkeyPatch
+    f04_ping: ModuleType, monkeypatch: pytest.MonkeyPatch, code: str, code_only: bool
 ) -> None:
     sleeps = []
 
@@ -440,17 +449,74 @@ async def test_f04_retries_until_bridge_responds(
 
     monkeypatch.setattr(f04_ping.asyncio, "sleep", skip_sleep)
     bridge = _LiveCheckBridge(
-        ("aigod_ping", _LiveCheckError("BRIDGE_UNAVAILABLE")),
-        ("aigod_ping", _LiveCheckError("UNKNOWN_COMMAND")),
+        ("aigod_ping", _LiveCheckError(code, code_only=code_only)),
         ("aigod_ping", _LOADED),
         ("aigod_ping", _LOADED),
         ("aigod_world_time", _TIME),
     )
     steps = await f04_ping.run(bridge, lambda _: True)
 
-    assert sleeps == [1, 1]
+    assert sleeps == [1]
     assert not bridge.pending
     assert all(passed for _, passed, _ in steps)
+
+
+async def test_f04_timeout_reports_last_error(
+    f04_ping: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asyncio = f04_ping.asyncio
+    loop = asyncio.get_running_loop()
+    timeout = asyncio.timeout(None)
+    real_sleep = asyncio.sleep
+    sleeps = 0
+
+    async def expire_after_second_error(seconds: float) -> None:
+        nonlocal sleeps
+        sleeps += 1
+        if sleeps == 2:
+            timeout.reschedule(loop.time())
+            await real_sleep(0)
+
+    monkeypatch.setattr(asyncio, "timeout", lambda _: timeout)
+    monkeypatch.setattr(asyncio, "sleep", expire_after_second_error)
+    bridge = _LiveCheckBridge(
+        ("aigod_ping", _LiveCheckError("BRIDGE_UNAVAILABLE", code_only=True)),
+        ("aigod_ping", _LiveCheckError("BUSY")),
+    )
+
+    steps = await f04_ping.run(bridge, lambda _: pytest.fail("Unexpected prompt"))
+
+    assert not bridge.pending
+    assert steps == [
+        ("aigod_ping", False, "aigod_ping did not respond within 180 seconds. Last error: BUSY")
+    ]
+
+
+async def test_f04_fails_immediately_on_non_retryable_error(
+    f04_ping: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def unexpected_sleep(seconds: float) -> None:
+        pytest.fail("Unexpected retry")
+
+    monkeypatch.setattr(f04_ping.asyncio, "sleep", unexpected_sleep)
+    bridge = _LiveCheckBridge(("aigod_ping", _LiveCheckError("BAD_ARGS", code_only=True)))
+
+    steps = await f04_ping.run(bridge, lambda _: pytest.fail("Unexpected prompt"))
+
+    assert not bridge.pending
+    assert steps == [("aigod_ping", False, "BAD_ARGS")]
+
+
+@pytest.mark.parametrize("version", ["01.2.3", "1.2", "1.2.3-01", "1.2.3+", None])
+async def test_f04_rejects_invalid_plugin_versions(
+    f04_ping: ModuleType, version: str | None
+) -> None:
+    bridge = _LiveCheckBridge(("aigod_ping", {**_LOADED, "plugin_version": version}))
+
+    steps = await f04_ping.run(bridge, lambda _: pytest.fail("Unexpected prompt"))
+
+    assert not bridge.pending
+    assert steps == [("aigod_ping", False, "Invalid fields: plugin_version")]
 
 
 async def test_f04_records_already_loaded_skip(f04_ping: ModuleType) -> None:
@@ -504,13 +570,22 @@ async def test_f04_requires_world_loaded_after_confirmation(f04_ping: ModuleType
     assert steps[-1] == ("aigod_ping after load", False, "world_loaded=false")
 
 
-async def test_f04_fails_when_the_two_reported_years_differ(f04_ping: ModuleType) -> None:
+@pytest.mark.parametrize("world_time_year", [43, 44])
+async def test_f04_rereads_both_years_once_on_mismatch(
+    f04_ping: ModuleType, world_time_year: int
+) -> None:
     bridge = _LiveCheckBridge(
         ("aigod_ping", _LOADED),
+        ("aigod_ping", _LOADED),
+        ("aigod_world_time", {**_TIME, "year": 43}),
         ("aigod_ping", {**_LOADED, "year": 43}),
-        ("aigod_world_time", _TIME),
+        ("aigod_world_time", {**_TIME, "year": world_time_year}),
     )
     steps = await f04_ping.run(bridge, lambda _: True)
 
     assert not bridge.pending
-    assert steps[-1] == ("Compare bridge years", False, "ping=43, world_time=42")
+    if world_time_year == 43:
+        assert all(passed for _, passed, _ in steps)
+        assert steps[-1] == ("Compare game year", True, "Reported year: 43")
+    else:
+        assert steps[-1] == ("Compare bridge years", False, "ping=43, world_time=44")

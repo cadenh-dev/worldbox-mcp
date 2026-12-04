@@ -73,17 +73,18 @@ internal static class CommandLoader
     private sealed class CommandWithCachedSchema : ICommand
     {
         private readonly ICommand _command;
+        private readonly JObject _argsSchema;
 
         public CommandWithCachedSchema(ICommand command)
         {
             _command = command;
-            ArgsSchema = command.ArgsSchema ?? throw new InvalidOperationException("Command schema is null.");
+            _argsSchema = command.ArgsSchema ?? throw new InvalidOperationException("Command schema is null.");
         }
 
         public string Name => _command.Name;
         public CommandCategory Category => _command.Category;
         public string Description => _command.Description;
-        public JObject ArgsSchema { get; }
+        public JObject ArgsSchema => (JObject)_argsSchema.DeepClone();
         public bool RequiresMainThread => _command.RequiresMainThread;
 
         public Task<object?> ExecuteAsync(JObject args, RequestContext ctx, CancellationToken cancellationToken) =>
