@@ -300,12 +300,12 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | history (h12, h13) | `stats_series`, `history_summary`, `highlights` | all |
 | speech (c04) | `speak` | god, narrator, director, human |
 | memory (c05, c06) | `journal_write`, `journal_read`, `bible_read`, `bible_propose` | all |
-| rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god (list tools: all) |
+| rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god, human (list tools: all) |
 | camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean` | director, human |
 | snapshots (h11) | `snapshots`, `branch_from` | director, human |
-| lore (l01) | `write_book` | god, narrator |
+| lore (l01) | `write_book` | god, narrator, human |
 
-Every acting tool accepts an optional `intent` string (§4.1).
+Every acting tool accepts an optional `intent` string (§4.1). The `human` role (§8.1) appears in every row: it may use every tool group.
 
 ### 8.3 Hub error codes (`HubError.code`)
 `UNAUTHORIZED`, `FORBIDDEN_ROLE`, `NOT_YOUR_TURN`, `INSUFFICIENT_MANA`, `COOLDOWN`, `BAD_ARGS`, `NOT_FOUND`, `BRIDGE_UNAVAILABLE`, `GAME_REJECTED`, `BUDGET_EXCEEDED`, `RATE_LIMITED`, `INTERNAL`. Bridge error codes pass through in `detail.bridge_code`.
