@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 from collections.abc import Iterator
@@ -15,6 +16,8 @@ from pydantic import BaseModel, ValidationError
 
 from aigod.contracts.api import EpisodeRecord, EpisodeRecording
 from aigod.contracts.errors import HubError, HubErrorCode
+
+logger = logging.getLogger(__name__)
 
 _SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 _JSONL_NAMES = ("events.jsonl", "decisions.jsonl", "mana.jsonl", "cues.jsonl")
@@ -58,7 +61,13 @@ class Episode:
             )
         except ValidationError as exc:
             raise HubError(HubErrorCode.BAD_ARGS, f"invalid episode: {exc}") from exc
-        folder.mkdir(parents=True)
+        try:
+            folder.mkdir(parents=True)
+        except FileExistsError:
+            raise HubError(
+                HubErrorCode.BAD_ARGS,
+                f"episode already exists: {episode_id}",
+            ) from None
         for name in ("audio", "images", "exports"):
             (folder / name).mkdir()
         for name in _JSONL_NAMES:
@@ -68,6 +77,14 @@ class Episode:
         payload = record.model_dump_json(indent=2) + "\n"
         (folder / "episode.json").write_text(payload, encoding="utf-8")
         return cls(path=folder, record=EpisodeRecord.model_validate_json(payload))
+
+    def save(self) -> None:
+        """Replace `episode.json` in one step."""
+        payload = self.record.model_dump_json(indent=2) + "\n"
+        target = self.path / "episode.json"
+        temporary = self.path / ".episode.json.tmp"
+        temporary.write_text(payload, encoding="utf-8")
+        os.replace(temporary, target)
 
     @classmethod
     def open(cls, path: str | Path) -> Episode:
@@ -98,9 +115,10 @@ class Episode:
 class JsonlWriter:
     """Append one JSON object per line. Concurrent tasks take an asyncio lock."""
 
-    def __init__(self, path: str | Path) -> None:
+    def __init__(self, path: str | Path, *, fsync: bool = False) -> None:
         self._path = Path(path)
         self._lock = asyncio.Lock()
+        self._fsync = fsync
 
     async def append(self, model: BaseModel) -> None:
         """Write `model_dump_json()` as one flushed line."""
@@ -113,7 +131,8 @@ class JsonlWriter:
         with self._path.open("a", encoding="utf-8", newline="\n") as handle:
             handle.write(line)
             handle.flush()
-            os.fsync(handle.fileno())
+            if self._fsync:
+                os.fsync(handle.fileno())
 
 
 class JsonlReader[ModelT: BaseModel]:
@@ -126,12 +145,23 @@ class JsonlReader[ModelT: BaseModel]:
     def __iter__(self) -> Iterator[ModelT]:
         if not self._path.is_file():
             raise HubError(HubErrorCode.NOT_FOUND, f"jsonl file not found: {self._path}")
-        with self._path.open(encoding="utf-8") as handle:
-            for line in handle:
-                text = line.strip()
-                if text == "":
-                    continue
+        texts = [
+            line.strip()
+            for line in self._path.read_text(encoding="utf-8").splitlines()
+            if line.strip() != ""
+        ]
+        for index, text in enumerate(texts):
+            try:
                 yield self._model.model_validate_json(text)
+            except (json.JSONDecodeError, ValidationError) as exc:
+                if index == len(texts) - 1:
+                    logger.warning(
+                        "skipping invalid trailing jsonl line in %s: %s",
+                        self._path,
+                        exc,
+                    )
+                    return
+                raise
 
 
 def _as_utc(moment: datetime) -> datetime:
