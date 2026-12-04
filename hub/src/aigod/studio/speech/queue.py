@@ -6,7 +6,7 @@ import asyncio
 import inspect
 import logging
 import shutil
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from math import isfinite
@@ -39,6 +39,7 @@ MARKER_MAX_TEXT = 120
 MARKER_MIN_DURATION_S = 0.5
 MARKER_MAX_DURATION_S = 60.0
 MIN_AUDIO_DURATION_S = 1.0 / 24000.0
+PLAYBACK_TIMEOUT_GRACE_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -58,6 +59,8 @@ class _QueuedSpeech:
     focus: Focus | None
     target_actor_id: int | None
     audience: Audience
+    enqueued_at: datetime
+    previous_spoken_at: datetime | None
 
 
 class SpeechQueue:
@@ -73,6 +76,7 @@ class SpeechQueue:
         live_playback: bool = False,
         rate_limit_s: float = DEFAULT_RATE_LIMIT_S,
         max_queue_size: int = DEFAULT_MAX_QUEUE_SIZE,
+        playback_timeout_grace_s: float = PLAYBACK_TIMEOUT_GRACE_S,
         container: ServiceContainer | None = None,
         character_store: Any | None = None,
         cue_log: CueLog | None = None,
@@ -87,6 +91,8 @@ class SpeechQueue:
             raise ValueError("rate_limit_s must be finite and non-negative")
         if max_queue_size < 1:
             raise ValueError("max_queue_size must be at least 1")
+        if playback_timeout_grace_s < 0 or not isfinite(playback_timeout_grace_s):
+            raise ValueError("playback_timeout_grace_s must be finite and non-negative")
 
         self._engine = engine
         self._engine_name = (
@@ -96,6 +102,8 @@ class SpeechQueue:
         self._episode = episode
         self._live_playback = live_playback
         self._rate_limit_s = float(rate_limit_s)
+        self._max_queue_size = max_queue_size
+        self._playback_timeout_grace_s = float(playback_timeout_grace_s)
         self._container = container
         self._character_store = character_store
         self._cue_log = cue_log
@@ -112,12 +120,24 @@ class SpeechQueue:
         self._fallback_seq = 0
         self._marker_supported: bool | None = None
         self._warmed_up = False
+        self._warmup_error: str | None = None
+        self._warmup_error_logged = False
+        self._voices_error_logged = False
+        self._closed = False
+        self._processing = False
+        self._worker_task: asyncio.Task[None] | None = None
+        self._installed_voices: tuple[str, ...] | None = None
         self._supports_speed_pitch = _accepts_speed_pitch(engine.synthesize)
 
     @property
     def pending(self) -> int:
         """Number of lines currently waiting in the queue."""
         return self._queue.qsize()
+
+    @property
+    def in_flight(self) -> int:
+        """Number of waiting lines plus the line currently being processed."""
+        return self._queue.qsize() + (1 if self._processing else 0)
 
     @property
     def warmed_up(self) -> bool:
@@ -130,11 +150,26 @@ class SpeechQueue:
             return
         warmup_fn = getattr(self._engine, "warmup", None)
         if callable(warmup_fn):
-            await warmup_fn()
+            try:
+                await warmup_fn()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                reason = _sanitize_error_reason(exc)
+                self._warmup_error = reason
+                if not self._warmup_error_logged:
+                    logger.error("TTS warmup failed: %s", reason)
+                    self._warmup_error_logged = True
+                raise
+        self._warmup_error = None
         self._warmed_up = True
 
     async def enqueue(self, god_id: str, request: SpeechRequest) -> EnqueueResult:
         """Validate, enforce rate/queue limits, and push one line onto the FIFO queue."""
+        if self._closed:
+            raise HubError(HubErrorCode.INTERNAL, "speech queue is closed")
+        if self._warmup_error is not None:
+            raise HubError(HubErrorCode.INTERNAL, f"TTS unavailable: {self._warmup_error}")
         if len(request.text) > MAX_SPEECH_CHARS:
             raise HubError(
                 HubErrorCode.BAD_ARGS,
@@ -151,7 +186,7 @@ class SpeechQueue:
                 HubErrorCode.RATE_LIMITED,
                 f"{god_id} may speak at most once every {self._rate_limit_s:g} seconds",
             )
-        if self._queue.full():
+        if self.in_flight >= self._max_queue_size:
             raise HubError(HubErrorCode.RATE_LIMITED, "speech queue is full")
 
         self._last_spoken_at[god_id] = now
@@ -163,6 +198,8 @@ class SpeechQueue:
                 focus=request.focus,
                 target_actor_id=request.target_actor_id,
                 audience=request.audience,
+                enqueued_at=now,
+                previous_spoken_at=last,
             )
         )
         return EnqueueResult(
@@ -171,51 +208,117 @@ class SpeechQueue:
             queue_position=self._queue.qsize(),
         )
 
+    def clear(self) -> int:
+        """Drop all waiting lines from the queue and return how many were dropped."""
+        dropped = 0
+        while True:
+            try:
+                self._queue.get_nowait()
+            except asyncio.QueueEmpty:
+                break
+            self._queue.task_done()
+            dropped += 1
+        return dropped
+
     async def drain(self) -> None:
         """Wait until every currently queued line has finished processing."""
         await self._queue.join()
 
+    async def aclose(self) -> None:
+        """Stop the worker task if active, drop waiting lines, and close the queue."""
+        self._closed = True
+        self.clear()
+        worker = self._worker_task
+        if worker is not None and not worker.done() and worker is not asyncio.current_task():
+            worker.cancel()
+            try:
+                await worker
+            except asyncio.CancelledError:
+                pass
+            except Exception:
+                pass
+
     async def run(self) -> None:
         """Warm up TTS, then process queued speech lines in FIFO order until cancelled."""
-        await self.warmup()
-        while True:
-            item = await self._queue.get()
+        self._worker_task = asyncio.current_task()
+        try:
             try:
-                await self._process_item(item)
+                await self.warmup()
             except asyncio.CancelledError:
                 raise
             except Exception:
-                logger.exception("speech queue item failed for god %s", item.god_id)
-            finally:
-                self._queue.task_done()
+                self.clear()
+                raise
+            while not self._closed:
+                item = await self._queue.get()
+                self._processing = True
+                try:
+                    await self._process_item(item)
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    logger.exception("speech queue item failed for god %s", item.god_id)
+                finally:
+                    self._processing = False
+                    self._queue.task_done()
+        finally:
+            if self._worker_task is asyncio.current_task():
+                self._worker_task = None
 
     async def _process_item(self, item: _QueuedSpeech) -> None:
         sheet = self._get_character_sheet(item.god_id)
         speaker_name = sheet.name if sheet is not None else item.god_id
-        voice_id = _select_voice(sheet, self._engine_name)
+        installed_voices = await self._get_installed_voices()
+        voice_id, used_sheet_voice, fallback_voice = _select_voice(
+            sheet,
+            self._engine_name,
+            installed_voices=installed_voices,
+        )
         speed = sheet.voice.speed if sheet is not None else 1.0
         pitch = sheet.voice.pitch if sheet is not None else 0.0
         color_hex = sheet.color_hex if sheet is not None else DEFAULT_SPEAKER_COLOR
 
-        wav_path = await self._synthesize(item.text, voice_id, speed=speed, pitch=pitch)
-        duration_s = max(MIN_AUDIO_DURATION_S, await asyncio.to_thread(wav_duration, wav_path))
+        try:
+            wav_path = await self._synthesize_with_fallback(
+                item.text,
+                god_id=item.god_id,
+                voice_id=voice_id,
+                used_sheet_voice=used_sheet_voice,
+                fallback_voice=fallback_voice,
+                speed=speed,
+                pitch=pitch,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            self._refund_rate_limit(item)
+            raise
 
-        raw_rec = self._clock.rec_time()
-        is_recording = raw_rec is not None
-        base_rec = raw_rec if raw_rec is not None else 0.0
-        start_rec = max(base_rec, self._queue_end_rec)
-        end_rec = start_rec + duration_s
-        self._queue_end_rec = end_rec
+        try:
+            duration_s = max(MIN_AUDIO_DURATION_S, await asyncio.to_thread(wav_duration, wav_path))
 
-        cue_id = await self._record_cue(
-            item,
-            speaker_name=speaker_name,
-            duration_s=duration_s,
-            start_rec=start_rec,
-            end_rec=end_rec,
-        )
-        dest_wav = self._episode.path / "audio" / f"{cue_id}.wav"
-        await asyncio.to_thread(_copy_wav, wav_path, dest_wav)
+            raw_rec = self._clock.rec_time()
+            is_recording = raw_rec is not None
+            if is_recording:
+                start_rec = max(raw_rec, self._queue_end_rec)
+                end_rec = start_rec + duration_s
+                self._queue_end_rec = end_rec
+            else:
+                self._queue_end_rec = 0.0
+                start_rec = 0.0
+                end_rec = duration_s
+
+            cue_id = await self._record_cue(
+                item,
+                speaker_name=speaker_name,
+                duration_s=duration_s,
+                start_rec=start_rec,
+                end_rec=end_rec,
+            )
+            dest_wav = self._episode.path / "audio" / f"{cue_id}.wav"
+            await asyncio.to_thread(_copy_wav, wav_path, dest_wav)
+        finally:
+            await asyncio.to_thread(self._cleanup_temp_wav, wav_path)
         audio_url = f"/media/{self._episode.record.episode_id}/audio/{cue_id}.wav"
 
         bridge = self._resolve("bridge_port", self._bridge)
@@ -228,6 +331,7 @@ class SpeechQueue:
             color_hex=color_hex,
             duration_s=duration_s,
         )
+        # audience=gods is treated like all for now; a later WP defines private god speech.
         await self._publish_god_spoke(
             event_bus,
             bridge,
@@ -272,6 +376,70 @@ class SpeechQueue:
                 except Exception:
                     logger.exception("failed to send speak_end for cue %s", cue_id)
 
+    async def _get_installed_voices(self) -> tuple[str, ...] | None:
+        if self._installed_voices is not None:
+            return self._installed_voices
+        voices_fn = getattr(self._engine, "voices", None)
+        if not callable(voices_fn):
+            return None
+        try:
+            voices = await voices_fn()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            if not self._voices_error_logged:
+                logger.warning("failed to list installed TTS voices: %s", exc)
+                self._voices_error_logged = True
+            return None
+        self._installed_voices = tuple(voices)
+        return self._installed_voices
+
+    async def _synthesize_with_fallback(
+        self,
+        text: str,
+        *,
+        god_id: str,
+        voice_id: str,
+        used_sheet_voice: bool,
+        fallback_voice: str,
+        speed: float,
+        pitch: float,
+    ) -> Path:
+        try:
+            return await self._synthesize(text, voice_id, speed=speed, pitch=pitch)
+        except HubError as exc:
+            if (
+                used_sheet_voice
+                and voice_id != fallback_voice
+                and exc.code in (HubErrorCode.NOT_FOUND, HubErrorCode.BAD_ARGS)
+            ):
+                logger.warning(
+                    "synthesis failed with %s for %s voice %r; retrying with default voice %r",
+                    exc.code,
+                    god_id,
+                    voice_id,
+                    fallback_voice,
+                )
+                return await self._synthesize(text, fallback_voice, speed=speed, pitch=pitch)
+            raise
+
+    def _refund_rate_limit(self, item: _QueuedSpeech) -> None:
+        if self._last_spoken_at.get(item.god_id) != item.enqueued_at:
+            return
+        if item.previous_spoken_at is None:
+            self._last_spoken_at.pop(item.god_id, None)
+        else:
+            self._last_spoken_at[item.god_id] = item.previous_spoken_at
+
+    def _cleanup_temp_wav(self, wav_path: Path) -> None:
+        tmp_dir = (self._episode.path / "audio" / "tmp").resolve()
+        try:
+            resolved = Path(wav_path).resolve()
+        except OSError:
+            return
+        if resolved.is_relative_to(tmp_dir):
+            resolved.unlink(missing_ok=True)
+
     async def _synthesize(
         self,
         text: str,
@@ -295,6 +463,7 @@ class SpeechQueue:
     ) -> str:
         cue_log = self._resolve("cue_log", self._cue_log)
         if cue_log is not None and not cue_log.finished:
+            # audience=gods is treated like all for now; a later WP defines private god speech.
             params: dict[str, Any] = {
                 "speaker": speaker_name,
                 "duration_s": duration_s,
@@ -397,17 +566,33 @@ class SpeechQueue:
         except Exception:
             logger.exception("failed to publish god_spoke event for cue %s", cue_id)
 
+    async def _play_with_timeout(self, wav_path: Path, duration_s: float) -> None:
+        timeout_s = duration_s + self._playback_timeout_grace_s
+        try:
+            await asyncio.wait_for(
+                play_wav(
+                    wav_path,
+                    platform=self._platform,
+                    runner=self._playback_runner,
+                ),
+                timeout=timeout_s,
+            )
+        except TimeoutError:
+            logger.warning(
+                "live playback timed out after %.2fs for %s",
+                timeout_s,
+                wav_path.name,
+            )
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("live playback failed for %s", wav_path.name)
+
     async def _play_and_wait(self, wav_path: Path, duration_s: float) -> None:
         if not self._live_playback:
             await self._sleep(duration_s)
             return
-        play_task = asyncio.create_task(
-            play_wav(
-                wav_path,
-                platform=self._platform,
-                runner=self._playback_runner,
-            )
-        )
+        play_task = asyncio.create_task(self._play_with_timeout(wav_path, duration_s))
         sleep_task = asyncio.create_task(self._sleep(duration_s))
         try:
             await asyncio.gather(play_task, sleep_task)
@@ -446,10 +631,57 @@ def _accepts_speed_pitch(fn: Any) -> bool:
     return "speed" in params and "pitch" in params
 
 
-def _select_voice(sheet: CharacterSheet | None, engine_name: str) -> str:
-    if sheet is not None and (engine_name == "null" or sheet.voice.engine == engine_name):
-        return sheet.voice.voice_id
-    return default_voice(engine_name)
+def _default_voice_for_engine(
+    engine_name: str, installed_voices: Sequence[str] | None = None
+) -> str:
+    configured = default_voice(engine_name)
+    if installed_voices:
+        if configured in installed_voices:
+            return configured
+        return installed_voices[0]
+    return configured
+
+
+def _select_voice(
+    sheet: CharacterSheet | None,
+    engine_name: str,
+    *,
+    installed_voices: Sequence[str] | None = None,
+) -> tuple[str, bool, str]:
+    """Return `(voice_id, used_sheet_voice, fallback_voice)` for one speech line."""
+    fallback = _default_voice_for_engine(engine_name, installed_voices)
+    if sheet is None:
+        return fallback, False, fallback
+    if sheet.voice.engine != engine_name:
+        logger.warning(
+            "character %s uses voice engine %r, active engine is %s; falling back to %r",
+            sheet.god_id,
+            sheet.voice.engine,
+            engine_name,
+            fallback,
+        )
+        return fallback, False, fallback
+    candidate = sheet.voice.voice_id
+    if installed_voices is not None and candidate not in installed_voices:
+        logger.warning(
+            "voice %r for %s is not installed on %s; falling back to %r",
+            candidate,
+            sheet.god_id,
+            engine_name,
+            fallback,
+        )
+        return fallback, False, fallback
+    return candidate, True, fallback
+
+
+def _sanitize_error_reason(exc: BaseException, *, max_len: int = 200) -> str:
+    raw = exc.message if isinstance(exc, HubError) else str(exc)
+    cleaned = " ".join("".join(ch if ch.isprintable() else " " for ch in raw).split())
+    if not cleaned:
+        cleaned = type(exc).__name__
+    if len(cleaned) > max_len:
+        cleaned = cleaned[: max_len - 3].rstrip() + "..."
+    return cleaned
 
 
 def _copy_wav(src: Path, dst: Path) -> Path:

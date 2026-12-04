@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 from aigod.contracts.config import HubConfig
 from aigod.core.container import ServiceContainer
 from aigod.studio.speech.queue import SpeechQueue
@@ -37,4 +39,15 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
         container=container,
     )
     container.set("speech_queue", queue)
-    container.add_task(queue.run)
+
+    async def _run_speech_worker() -> None:
+        try:
+            await queue.run()
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            # Warmup already recorded and logged the error once; enqueue() raises INTERNAL.
+            return
+
+    container.add_task(_run_speech_worker)
+    container.add_shutdown_hook(queue.aclose)
