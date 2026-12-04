@@ -116,9 +116,13 @@ def test_bad_replay_file(tmp_path: Path) -> None:
 
 def test_fake_hub_command_parses_replay_and_speed() -> None:
     parser = build_parser()
-    args = parser.parse_args(["dev", "fake-hub", "--replay", "events.jsonl", "--speed", "4"])
+    args = parser.parse_args(
+        ["dev", "fake-hub", "--replay", "events.jsonl", "--speed", "4", "--loop"]
+    )
     assert args.handler is _fake_hub
     assert args.replay == "events.jsonl"
     assert args.speed == 4.0
+    assert args.loop is True
     stopped = parser.parse_args(["dev", "fake-hub", "--speed", "0"])
+    assert stopped.loop is False
     assert stopped.handler(stopped) == 2

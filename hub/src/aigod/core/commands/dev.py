@@ -31,7 +31,7 @@ def _fake_hub(args: argparse.Namespace) -> int:
         return fail(exc)
     from aigod.overlay.fakehub import serve_fake_hub
 
-    serve_fake_hub(config, schedule, args.speed)
+    serve_fake_hub(config, schedule, args.speed, loop=args.loop)
     return 0
 
 
@@ -51,6 +51,12 @@ def register(subparsers: argparse._SubParsersAction) -> None:
         type=float,
         default=1.0,
         help="replay speed (1 is realtime, 4 is four times faster)",
+    )
+    fake.add_argument(
+        "--loop",
+        action="store_true",
+        default=False,
+        help="repeat the replay until stopped",
     )
     add_config_argument(fake)
     fake.set_defaults(handler=_fake_hub)
