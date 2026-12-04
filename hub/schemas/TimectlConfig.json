@@ -1,0 +1,25 @@
+{
+  "additionalProperties": false,
+  "description": "`[timectl]` in `config/hub.toml` (h07; DECISIONS D-11).\n\n`turns` enables round-robin turn-taking over the enabled gods.\n`turn_timeout_s` is how long a god may hold the turn without acting.\n`auto_apply_every_s` rate-limits the automatic application of\n`request_time_change` when no director is enabled.",
+  "properties": {
+    "auto_apply_every_s": {
+      "default": 30,
+      "exclusiveMinimum": 0,
+      "title": "Auto Apply Every S",
+      "type": "number"
+    },
+    "turn_timeout_s": {
+      "default": 60,
+      "exclusiveMinimum": 0,
+      "title": "Turn Timeout S",
+      "type": "number"
+    },
+    "turns": {
+      "default": false,
+      "title": "Turns",
+      "type": "boolean"
+    }
+  },
+  "title": "TimectlConfig",
+  "type": "object"
+}
