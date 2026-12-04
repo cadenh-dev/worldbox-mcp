@@ -75,3 +75,7 @@ The hub, the plugin build and the live setup must work on Windows and Linux PCs 
 | O-06 | Content tone limits for gods (violence wording, insults between gods) | PG-13 wording rules in persona prompts | h15 |
 | O-07 | Video formats to prioritize first (long documentary, Shorts, live stream) | long documentary first | phase order of p05–p11 |
 | O-08 | ~~Web-research target `antigravity:gemini-3.8-flash` is not offered~~ **Resolved 2026-12-03:** web research goes to `antigravity:gemini-4-hydrogen` (routing policy updated) | – | none |
+
+## O-09 Open: new episode replay and game session id (2026-12-04)
+- A new episode starts reading the chronicle from cursor 0, so up to 5000 older lines reach overlays and chapters on the first polls. Kept for now (the fake-world tests rely on it). Revisit after the first live runs: if stale events show, a new episode starts at the ring tail.
+- Game-restart detection uses the probe `aigod_events_since(cursor = saved - 1, limit = 1)`. A restart whose new head already passed the saved cursor cannot be seen from the chronicle alone; a boot or session id in `aigod_ping` would fix it (a g01/f04 contract change, deferred).
