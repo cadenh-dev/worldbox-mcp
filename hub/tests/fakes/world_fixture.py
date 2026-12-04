@@ -97,7 +97,14 @@ LEADER_SLOTS = (1, 5)
 
 
 def make_world(seed: int = 1) -> FakeWorld:
-    """Build the 96x96 fixture world: 4 kingdoms, 8 cities, 40 actors, 1 war."""
+    """Build the 96x96 fixture world: 4 kingdoms, 8 cities, 40 actors, 1 war.
+
+    The world starts as if it had been generated and the game had captured four
+    Chronicle lines (seqs 1..4). It does not seed an `aigod_world_loaded` event:
+    the fixture is a world that already exists, and a test that loads or
+    generates gets exactly one from `world_replaced`. Keeping it out of the
+    fixture leaves `event_ring` seqs stable for every test that reads them.
+    """
     rng = random.Random(seed)
     world = FakeWorld(width=MAP_SIZE, height=MAP_SIZE, seed=seed)
 

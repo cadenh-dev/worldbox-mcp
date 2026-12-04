@@ -502,9 +502,7 @@ def make_app(
         path = request.url.path
         handler = routes.get((path, request.method))
         if handler is None:
-            return _error_response(
-                "UNKNOWN_COMMAND", f"No route for {request.method} {path}."
-            )
+            return _error_response("UNKNOWN_COMMAND", f"No route for {request.method} {path}.")
         return await handler(request)
 
     return Starlette(

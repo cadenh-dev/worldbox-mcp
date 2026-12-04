@@ -57,11 +57,9 @@ QUERY_ACTORS_MAX_LIMIT = 5000
 def get_world_state(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """World snapshot: size, seed, tick, pause flag and the population counters."""
     reject_unknown(args, set())
-    # A state read counts against a load in flight; at zero the world becomes ready.
-    world.settle_pending_load()
     # Every read is null-safe upstream, so no world means zeros, not an error.
     playable = world.is_playable
-    return {
+    result = {
         "width": world.map_width,
         "height": world.map_height,
         "seed": world.seed if playable else 0,
@@ -74,6 +72,9 @@ def get_world_state(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
         "cities_alive": world.cities_alive if playable else 0,
         "cities_ever_created": world.cities_ever_created if playable else 0,
     }
+    # Count this read against a load in flight; it saw the state before the load.
+    world.settle_pending_load()
+    return result
 
 
 def list_kingdoms(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
@@ -250,13 +251,16 @@ def get_tile(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 def get_ui_state(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Window, pause and load flags, with `effective_paused` folding windows in."""
     reject_unknown(args, set())
-    return {
+    result = {
         "window_active": world.window_active,
         "current_window": world.current_window,
         "config_paused": world.paused,
         "effective_paused": world.paused or world.window_active,
         "world_loading": not world.is_playable,
     }
+    # See get_world_state: report what this read saw, then move a pending load on.
+    world.settle_pending_load()
+    return result
 
 
 def screenshot(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
@@ -264,9 +268,7 @@ def screenshot(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     reject_unknown(args, {"max_dimension", "format", "quality"})
     if not world.is_playable:
         raise FakeBridgeError("GAME_REJECTED", "no world loaded")
-    max_dimension = opt_int(
-        args, "max_dimension", default=SCREENSHOT_MAX_DIMENSION, minimum=0
-    )
+    max_dimension = opt_int(args, "max_dimension", default=SCREENSHOT_MAX_DIMENSION, minimum=0)
     assert max_dimension is not None
     # `ScreenshotScaler.ClampQuality` clamps instead of rejecting.
     quality = opt_int(args, "quality", default=SCREENSHOT_DEFAULT_QUALITY)

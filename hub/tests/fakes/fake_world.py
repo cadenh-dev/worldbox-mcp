@@ -289,7 +289,9 @@ class FakeWorld:
     # Per-world asset catalogs. Deep copies of the module defaults above, so a
     # test can add an asset to one world without touching another.
     god_powers: list[dict[str, Any]] = field(default_factory=lambda: _default_catalog(GOD_POWERS))
-    actor_assets: list[dict[str, Any]] = field(default_factory=lambda: _default_catalog(ACTOR_ASSETS))
+    actor_assets: list[dict[str, Any]] = field(
+        default_factory=lambda: _default_catalog(ACTOR_ASSETS)
+    )
     tile_types: list[dict[str, Any]] = field(default_factory=lambda: _default_catalog(TILE_TYPES))
     time_scales: list[dict[str, Any]] = field(default_factory=lambda: _default_catalog(TIME_SCALES))
 
@@ -518,9 +520,7 @@ class FakeWorld:
             for key, value in state.get("ext", {}).items()
             if key in self.saved_ext_keys
         }
-        kept = {
-            key: value for key, value in self.ext.items() if key not in self.saved_ext_keys
-        }
+        kept = {key: value for key, value in self.ext.items() if key not in self.saved_ext_keys}
         self.ext = {**restored, **kept}
 
     def save(self, name: str) -> None:
@@ -539,17 +539,28 @@ class FakeWorld:
     def settle_pending_load(self) -> None:
         """Count one state read against a load in flight; finish it at zero.
 
+        `get_world_state` and `get_ui_state` are the upstream-documented polling
+        reads ("Poll get_world_state until tick advances", "Poll get_ui_state
+        until world_loading is false"), so those two call this at the end of
+        their handler, after they have read the state. A read therefore reports
+        what it saw and only then moves the load forward: with
+        `load_latency_calls = 1` the one read sees the loading world and the
+        next one sees the new world.
+
         With `load_latency_calls` at 0 nothing is pending and this is a no-op.
         """
-        pending = self._pending_apply
-        if pending is None:
+        if self._pending_apply is None:
             return
+        apply = self._pending_apply
         self.load_latency_calls = max(0, self.load_latency_calls - 1)
         if self.load_latency_calls > 0:
             return
         self._pending_apply = None
-        self.loading = False
-        pending()
+        apply()
+
+    def is_pending_load(self) -> bool:
+        """True when a scheduled load or generate has not finished yet."""
+        return self._pending_apply is not None
 
     def _schedule(self, apply: Callable[[], None]) -> None:
         """Run `apply` now, or hold it until the pending load latency runs out."""

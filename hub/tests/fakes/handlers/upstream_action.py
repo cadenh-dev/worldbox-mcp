@@ -100,9 +100,7 @@ def invoke_power(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     radius = opt_int(args, "radius", minimum=MIN_RADIUS, maximum=MAX_RADIUS)
     pulses = MIN_PULSES
     if args.get("pulses") is not None:
-        requested = opt_int(
-            args, "pulses", minimum=MIN_PULSES, maximum=MAX_PULSES
-        )
+        requested = opt_int(args, "pulses", minimum=MIN_PULSES, maximum=MAX_PULSES)
         assert requested is not None
         pulses = requested
     # 2. The drag pair: both or neither, and only with pulses > 1.
@@ -154,9 +152,7 @@ def invoke_power(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
             "toggle would just flip it back and forth.",
         )
 
-    via = TOGGLE_VIA if power.get("is_toggle") else (
-        BRUSH_VIA if radius is not None else CLICK_VIA
-    )
+    via = TOGGLE_VIA if power.get("is_toggle") else (BRUSH_VIA if radius is not None else CLICK_VIA)
     brush_id = f"circ_{radius}" if radius is not None else None
 
     # Only accepted calls reach the log, so assertions on it read like the game history.
