@@ -39,6 +39,8 @@ Rules for pages:
 
 ---
 
+**From o01 Gate 1 (2026-12-04)**: overlay routes are `WebSocket /ws`, `GET /overlay/components/`, `GET /media/<episode_id>/<path>` and static mounts `/overlay`, `/dashboard`, `/tree`, `/shared` (`/shared` holds modules all pages use, e.g. `ws.js`). Overlay messages are CONTRACTS §11; tokens §9.4.
+
 ## o02-talking-heads — God portraits that talk
 
 | Field | Value |
@@ -112,6 +114,8 @@ Rules for pages:
 **Objective.** A local web page to watch and control an episode: gods (portrait, role, mana, last 5 actions, kill/revive), time controls, live event feed with filters, cost table (tokens/USD per god, budget bars), snapshot list with "branch", and approve/reject queue for `request_time_change`. Backend: CONTRACTS.md §12 in `hub/src/aigod/api/**`. Frontend in `overlay/dashboard/`.
 
 ---
+
+**From x04 (2026-12-04)**: get the human identity from `GodRegistry.by_token(dashboard token)` or `GodRegistry.human_identity()`; never build a `GodIdentity` for the human yourself (the pipeline compares by identity).
 
 ## o07-family-tree — Dynasty tree page (needs-refine)
 

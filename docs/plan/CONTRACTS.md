@@ -71,6 +71,8 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 | `aigod_age_get` | – | `{current_id, next_id, seconds_to_next, paused}` |
 | `aigod_age_set` | `age_id`, `when: now\|next` | `{current_id, next_id}` |
 
+- `world_law_cursed_world` is premium-only and permanent: `aigod_law_set` turns it on only with premium (`GAME_REJECTED` otherwise) and never turns it off (`GAME_REJECTED "... can never be turned off"`, where the game's window silently does nothing). `when` is required.
+
 ### 2.5 Diplomacy (g06)
 | Command | Args | Result |
 |---|---|---|
@@ -117,6 +119,8 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 | `aigod_book_set` | `book_id`, `name` | `{book_id, name}` |
 
 Book **text** is not stored in the game. The hub stores it (l01).
+
+- The game picks the book type and title on create; `aigod_book_create` returns them. An author whose city has no free book slot is `GAME_REJECTED` ("city N has no free book slot"). `aigod_book_set` names follow the §2.3 rule (1..40 characters after trimming, no control characters).
 
 ### 2.9 Camera (g10)
 | Command | Args | Result |
@@ -195,7 +199,7 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
 | `importance` | int 0..100 | From `config/importance.toml`; default 30 |
 
 ### 3.2 Hub event types
-`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed`, `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired`, `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`.
+`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed`, `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired`, `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet).
 
 Attribution category: `params.category` when the tool sets it; otherwise h08 derives it for `cast*` tools from `power_id` with the `[power_categories]` glob table in `config/importance.toml` (power id glob → §3.3 category).
 
@@ -306,7 +310,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | `EventBus` | `publish(Event)`, `subscribe(filter) -> AsyncIterator[Event]` | `aigod.events.bus` | in-memory |
 | `ManaLedger` | `price(god, tool, args, *, price_key: str\|None = None, units: int = 1) -> int` (sync; patron checks use a cached ownership grid; the pipeline passes the tool's `price_key` and `units = spec.cost_units(validated_params)` or 1; the ledger multiplies by `units`). The human (`god = "human"`) is handled before any registry lookup: price 0 and a no-op reservation unless `human_uses_mana`. `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id) -> None`, `refund(reservation_id) -> None`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None) -> None` | `aigod.mana` | – |
 | `ServiceContainer` | `get(port_name)`, `set(port_name, impl)` (sync) | `aigod.core.container` | plain dict |
-| `TurnGate` | `check(identity, spec) -> None` (raises `NOT_YOUR_TURN`); optional sync `settled(identity, spec, ok: bool) -> None`, called once after the call settles (success or failure) | `aigod.time` (h07) | – |
+| `TurnGate` | `check(identity, spec) -> None` (raises `NOT_YOUR_TURN`); optional sync `settled(identity, spec, ok: bool) -> None`, called once after the call settles, only for calls that passed `check` (`ok` is true when the action was committed) | `aigod.time` (h07) | – |
 | `DecisionLog` | `next_seq() -> int` (sync), `record(ActionRecord) -> None` | `aigod.decisions` (h10) | – |
 | `PromptPacks` | `list_for(identity) -> list[{id, title, description}]` (sync), `render(pack_id, identity, balance: int\|None) -> str` (sync; the caller fetches the balance first) | `aigod.prompts` (h15) | – |
 | `TtsEngine` | `synthesize(text, voice) -> Path` (wav), `voices() -> list`. `voice` is the `voice_id` string; implementations may add keyword-only `speed: float = 1.0, pitch: float = 0.0` (from `CharacterSheet.voice`). Callers get the duration from the WAV with `aigod.studio.tts.wav_duration(path)`. Engines also have `async warmup()` (import, resolve the device, load the model); the hub calls it at startup and `aigod serve` exits with a clear message if it fails. The returned path may be a cache file: the caller copies it into the episode `audio/` folder at once. Synthesis runs in a worker thread, never on the event loop | `aigod.studio.tts.*` | `NullTts` (writes silence) |
@@ -329,7 +333,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | mana (h06) | `mana_status` | all |
 | events (h09) | `subscribe`, `unsubscribe`, `wait_events` (long poll ≤ 60 s), `recent_events` | all |
 | history (h12, h13) | `stats_series`, `history_summary`, `highlights` | all |
-| speech (c04) | `speak` | god, narrator, director, human |
+| speech (c04, c01) | `speak`; `create_character` (c01: god, narrator, director; explicit roles; refused with `GAME_REJECTED` once the caller has a sheet; listed for every allowed role, per-identity hiding is a later registry feature) | god, narrator, director, human |
 | memory (c05, c06) | `journal_write`, `journal_read`, `bible_read`, `bible_propose` | all |
 | rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god, human (list tools: all) |
 | camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean` | director, human |
@@ -353,6 +357,7 @@ Every acting tool accepts an optional `intent` string (§4.1). The `human` role 
 [obs]      enabled = false   url = "ws://127.0.0.1:4455"   password_env = "OBS_PASSWORD"
 [tts]      engine = "kokoro"   device = "auto"   live_playback = false     # device: auto | cpu | cuda
 [images]   backend = "local_file"
+[timectl]  turns = false   turn_timeout_s = 60   auto_apply_every_s = 30   # h07; D-11
 ```
 The hub runs on Windows and Linux (DECISIONS D-17). `"auto"` paths resolve per OS; an explicit path always wins, and `~` and `${ENV}` expand:
 - `game.dir = "auto"`: the first folder that contains `worldbox_Data` among the Steam libraries listed in `libraryfolders.vdf` (Steam root on Windows from `HKCU\Software\Valve\Steam\SteamPath`, default `C:/Program Files (x86)/Steam`; on Linux `~/.local/share/Steam`, then `~/.steam/steam`), each plus `steamapps/common/worldbox`. Not found: the hub still starts; commands that need the game folder fail with a clear message.
@@ -407,7 +412,7 @@ powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
 ```
 
 ### 9.4 Environment variables
-`WORLDBOX_MCP_TOKEN` (optional override), `AIGOD_TOKEN_<GODID>` (per god bearer), `OBS_PASSWORD`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TWITCH_TOKEN`, `YOUTUBE_API_KEY`. Code reads them; it never logs them.
+`WORLDBOX_MCP_TOKEN` (optional override), `AIGOD_TOKEN_<GODID>` (per god bearer), `AIGOD_DASHBOARD_TOKEN` (the human, dashboard and overlay pages), `AIGOD_OVERLAY_TOKEN` (overlay pages only, optional), `OBS_PASSWORD`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TWITCH_TOKEN`, `YOUTUBE_API_KEY`. Code reads them; it never logs them.
 
 ## 10. Episode folder
 ```
@@ -417,6 +422,7 @@ episodes/<episode_id>/
   decisions.jsonl     ActionRecord per line
   mana.jsonl          ManaEntry per line
   cues.jsonl          Cue per line
+  audio/<cue_id>.wav  speech audio (c04); a speech cue's audio is found by this path, Cue.audio_path may be null
   snapshots.json      [Snapshot]
   rules.json          triggers, prophecies, bets, prayers (current state)
   audio/<cue_id>.wav

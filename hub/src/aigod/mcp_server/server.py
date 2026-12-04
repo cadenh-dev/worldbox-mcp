@@ -12,7 +12,7 @@ import json
 from base64 import b64encode
 from collections.abc import Sequence
 from contextvars import ContextVar
-from typing import Any, Protocol, TypedDict
+from typing import Any
 
 from mcp import types
 from mcp.server.lowlevel import Server
@@ -22,6 +22,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from aigod.contracts.errors import HubError, HubErrorCode
+from aigod.contracts.ports import PromptPacks
 from aigod.core.container import ServiceContainer
 from aigod.gods.registry import GodIdentity
 from aigod.mcp_server.pipeline import ToolPipeline
@@ -29,18 +30,6 @@ from aigod.tools import ToolRegistry
 
 current_identity: ContextVar[GodIdentity] = ContextVar("mcp_god_identity")
 READINESS_TIMEOUT_S = 10
-
-
-class PromptPack(TypedDict):
-    id: str
-    title: str
-    description: str
-
-
-class PromptPacks(Protocol):
-    def list_for(self, identity: GodIdentity) -> list[PromptPack]: ...
-
-    def render(self, pack_id: str, identity: GodIdentity, balance: int | None) -> str: ...
 
 
 class BearerAuthMiddleware:
