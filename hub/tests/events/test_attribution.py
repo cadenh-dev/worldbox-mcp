@@ -1,0 +1,112 @@
+"""D-16 windows, and a disaster that matches the cast power."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from aigod.contracts.events import Attribution, Event, EventSource
+from aigod.core.config import load_importance
+from aigod.events.attribution import MEMORY, Attributor
+
+WALL = datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)
+
+
+def _action(**overrides: object) -> Event:
+    data: dict[str, object] = {
+        "seq": 1,
+        "type": "god_action",
+        "source": EventSource.hub,
+        "year": 10,
+        "game_time": 100.0,
+        "wall_time": WALL,
+        "x": 0,
+        "y": 0,
+        "text": "Ignis acted",
+        "params": {"tool": "spawn", "args": {"actor_id": "orc"}, "category": "spawn_monster"},
+        "caused_by": "ignis",
+        "attribution": Attribution.direct,
+        "importance": 30,
+    }
+    data.update(overrides)
+    return Event.model_validate(data)
+
+
+def _game(event_type: str, **overrides: object) -> Event:
+    data: dict[str, object] = {
+        "seq": 1,
+        "type": event_type,
+        "source": EventSource.game,
+        "year": 10,
+        "game_time": 100.0,
+        "wall_time": WALL,
+        "x": 0,
+        "y": 0,
+        "text": "Something happened",
+        "params": {},
+        "caused_by": None,
+        "attribution": Attribution.none,
+        "importance": 30,
+    }
+    data.update(overrides)
+    return Event.model_validate(data)
+
+
+def _attributor(config_dir) -> Attributor:
+    table = load_importance(config_dir / "importance.toml").attribution
+    return Attributor(table)
+
+
+def test_in_range_is_heuristic_and_out_of_range_is_none(config_dir) -> None:
+    attr = _attributor(config_dir)
+    attr.remember(_action())
+    close = attr.attribute(_game("king_killed", x=20, y=0))
+    assert close == ("ignis", Attribution.heuristic)
+    far = attr.attribute(_game("king_killed", x=21, y=0))
+    assert far == (None, Attribution.none)
+
+
+def test_two_years_is_in_range_and_three_is_not(config_dir) -> None:
+    attr = _attributor(config_dir)
+    attr.remember(_action())
+    within = attr.attribute(_game("king_killed", year=12, game_time=200.0))
+    assert within == ("ignis", Attribution.heuristic)
+    beyond = attr.attribute(_game("king_killed", year=13, game_time=300.0))
+    assert beyond == (None, Attribution.none)
+
+
+def test_disaster_match_within_60_game_seconds_is_direct(config_dir) -> None:
+    attr = _attributor(config_dir)
+    attr.remember(
+        _action(
+            x=0,
+            y=0,
+            params={"tool": "cast", "args": {"power_id": "meteorite"}, "category": "disaster"},
+        )
+    )
+    # Far from the cast, so the 20-tile window cannot explain a direct label.
+    # game_time 160 is exactly 60 seconds after the cast at 100.
+    on_time = _game("worldlog_disaster_meteorite", x=500, y=500, game_time=160.0, year=11)
+    assert attr.attribute(on_time) == ("ignis", Attribution.direct)
+    late = _game("worldlog_disaster_meteorite", x=500, y=500, game_time=161.0, year=11)
+    assert attr.attribute(late) == (None, Attribution.none)
+
+
+def test_bless_power_is_inferred_as_blessing(config_dir) -> None:
+    attr = _attributor(config_dir)
+    attr.remember(_action(params={"tool": "cast", "args": {"power_id": "bless"}}, caused_by="mira"))
+    assert attr.attribute(_game("king_new")) == ("mira", Attribution.heuristic)
+
+
+def test_only_the_last_200_actions_are_kept(config_dir) -> None:
+    attr = _attributor(config_dir)
+    attr.remember(_action())
+    for _ in range(MEMORY):
+        attr.remember(_action(x=1000, y=1000, caused_by="mira"))
+    assert attr.attribute(_game("king_killed")) == (None, Attribution.none)
+
+
+def test_the_most_recent_god_in_range_wins(config_dir) -> None:
+    attr = _attributor(config_dir)
+    attr.remember(_action())
+    attr.remember(_action(caused_by="mira", game_time=110.0))
+    assert attr.attribute(_game("king_killed", game_time=120.0)) == ("mira", Attribution.heuristic)
