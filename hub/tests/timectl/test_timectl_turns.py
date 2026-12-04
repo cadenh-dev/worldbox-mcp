@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from timectl_support import FULL_GODS, GODS_ONLY, add_act_tool
 
@@ -153,4 +155,54 @@ async def test_no_turn_gate_when_turns_disabled(make_hub, bridge):
     assert not app.container.contains("turn_gate")
     await _act(app, "ignis")
     await _act(app, "ignis")  # no gate: every call is allowed
+    await _act(app, "mira")
+
+
+async def test_rotation_skips_director_and_observer(make_hub, bridge):
+    app = make_hub(bridge, gods_toml=FULL_GODS, turns=True)
+    add_act_tool(app)
+    gate = app.container.get("turn_gate")
+    registry = app.container.get("god_registry")
+    acting_spec = app.container.get("tool_registry").get("h07_test_act")
+
+    await _act(app, "ignis")
+    for god_id in ("boss", "watcher"):
+        identity = registry.get(god_id)
+        await gate.check(identity, acting_spec)
+        gate.settled(identity, acting_spec, ok=True)
+        assert gate.holder() == "mira"
+
+    await _act(app, "mira")
+    assert gate.holder() == "ignis"
+
+
+async def test_concurrent_acting_calls_share_no_turn(make_hub, bridge):
+    app = make_hub(bridge, gods_toml=GODS_ONLY, turns=True)
+    add_act_tool(app)
+    gate = app.container.get("turn_gate")
+    clock = app.container.get("clock")
+    entered = asyncio.Event()
+    rejected = asyncio.Event()
+
+    async def pause_first_call(_ctx, _spec, _args):
+        if not entered.is_set():
+            entered.set()
+            await rejected.wait()
+
+    async def second_call():
+        await entered.wait()
+        clock.advance(61)
+        try:
+            with pytest.raises(HubError) as exc:
+                await _act(app, "ignis")
+            assert exc.value.code == HubErrorCode.NOT_YOUR_TURN
+            assert exc.value.detail == {"turn_god": "ignis", "busy": True}
+            assert "busy" in exc.value.message
+        finally:
+            rejected.set()
+
+    app.container.set("pre_action_hooks", [pause_first_call])
+    first, _ = await asyncio.wait_for(asyncio.gather(_act(app, "ignis"), second_call()), 5)
+    assert first.data["acted"] is True
+    assert gate.holder() == "mira"
     await _act(app, "mira")

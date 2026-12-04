@@ -1,17 +1,18 @@
 """The `turn_gate` port: round-robin turns over the enabled gods (h07).
 
 With `[timectl] turns = true` the pipeline sends every acting call through
-`check`. One god holds the turn at a time; the turn passes in `settled`
-(whether the call committed or not) or after `turn_timeout_s` real seconds
-without a call. Gods that are disabled are skipped. The dashboard `human` is
-not part of the rotation and is never gated. The clock is read from the
-container on every use, so tests can swap in a `FixedClock`.
+`check`. A holder that waits `turn_timeout_s` real seconds before acting
+loses the turn even if nobody else is waiting. An acting call keeps the turn
+busy until `settled`, which passes it even if the call failed. Only enabled
+identities with the god role take turns. The clock is read from the container
+on every use, so tests can swap in a `FixedClock`.
 """
 
 from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+from aigod.contracts.common import Role
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.ports import Clock
 from aigod.core.container import ServiceContainer
@@ -30,15 +31,21 @@ class RoundRobinGate:
         self._timeout_s = timeout_s
         self._holder: str | None = None
         self._expires: datetime | None = None
+        self._in_flight = False
 
     async def check(self, identity: GodIdentity, spec: ToolSpec) -> None:
         """Raise `NOT_YOUR_TURN` when an acting call arrives out of turn."""
-        if not spec.acting:
+        if not spec.acting or identity.role != Role.god:
             return
         enabled = self._enabled_ids()
         if identity.god_id not in enabled:
-            # The dashboard human (or any non-registry caller) is not gated.
             return
+        if self._in_flight:
+            raise HubError(
+                HubErrorCode.NOT_YOUR_TURN,
+                "the turn is busy",
+                {"turn_god": self._holder, "busy": True},
+            )
         now = self._now()
         if self._holder is None or self._holder not in enabled or self._expired(now):
             self._advance(now, enabled)
@@ -48,11 +55,17 @@ class RoundRobinGate:
                 f"it is {self._holder}'s turn",
                 {"turn_god": self._holder},
             )
+        self._in_flight = True
 
     def settled(self, identity: GodIdentity, spec: ToolSpec, ok: bool) -> None:
         """Pass the turn after a call that passed `check`, committed or not."""
-        del spec, ok  # the turn passes either way
-        if self._holder == identity.god_id:
+        if (
+            self._in_flight
+            and spec.acting
+            and identity.role == Role.god
+            and self._holder == identity.god_id
+        ):
+            self._in_flight = False
             self._advance(self._now(), self._enabled_ids())
 
     def holder(self) -> str | None:
@@ -60,10 +73,11 @@ class RoundRobinGate:
         return self._holder
 
     def _enabled_ids(self) -> list[str]:
+        return [god_id for god_id in self._god_order() if self._registry.is_enabled(god_id)]
+
+    def _god_order(self) -> list[str]:
         return [
-            identity.god_id
-            for identity in self._registry.identities()
-            if self._registry.is_enabled(identity.god_id)
+            identity.god_id for identity in self._registry.identities() if identity.role == Role.god
         ]
 
     def _expired(self, now: datetime) -> bool:
@@ -71,7 +85,7 @@ class RoundRobinGate:
 
     def _advance(self, now: datetime, enabled: list[str]) -> None:
         """Grant the turn to the next enabled god after the current holder."""
-        order = [identity.god_id for identity in self._registry.identities()]
+        order = self._god_order()
         if not enabled:
             self._holder = None
             self._expires = None
