@@ -9,6 +9,49 @@ namespace AiGodBridge.Tests.MapGrid;
 
 public sealed class GridReducerTests
 {
+    [Theory]
+    [InlineData(512, 512, GridSampleMode.Full)]
+    [InlineData(1024, 256, GridSampleMode.Full)]
+    [InlineData(513, 512, GridSampleMode.CornersAndCenter)]
+    [InlineData(65536, 65536, GridSampleMode.CornersAndCenter)]
+    public void ModeDependsOnTileCount(int width, int height, GridSampleMode expected)
+    {
+        Assert.Equal(expected, GridReducer.ModeForSize(width, height));
+    }
+
+    [Fact]
+    public void CountsWaterDiscoveredByTheReader()
+    {
+        var water = new HashSet<string>();
+        var result = GridReducer.Reduce(2, 1, 2, (x, _) =>
+        {
+            var id = $"ocean{x}";
+            water.Add(id);
+            return id;
+        }, water);
+        Assert.Equal("~", result.Rows[0]);
+        Assert.Empty(result.Legend);
+    }
+
+    [Fact]
+    public void LaterCommonIdsDisplaceAnEarlyRareId()
+    {
+        var result = GridReducer.Reduce(125, 1, 1, (x, _) => x == 0 ? "rare" : $"t{(x - 1) % 62}");
+        Assert.Equal("?" + GridReducer.Glyphs + GridReducer.Glyphs, result.Rows[0]);
+    }
+
+    [Fact]
+    public void TwoTileCellSamplesTheBottomLeftCornerTwice()
+    {
+        var reads = new List<(int, int)>();
+        GridReducer.Reduce(2, 2, 2, (x, y) =>
+        {
+            reads.Add((x, y));
+            return null;
+        }, mode: GridSampleMode.CornersAndCenter);
+        Assert.Equal(new[] { (0, 0), (1, 0), (0, 1), (1, 1), (0, 0) }, reads);
+    }
+
     [Fact]
     public void KeepsSixtyTwoLegendGlyphs()
     {
