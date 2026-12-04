@@ -1,0 +1,87 @@
+"""Forward the event bus and publish `god_state` while the hub is serving.
+
+Both loops check the container when they start, after every service has
+registered. A missing port ends that loop without an error.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from pathlib import Path
+
+from aigod.contracts.events import Event
+from aigod.contracts.overlay import EventMessage, OverlayMessage
+from aigod.contracts.ports import OverlaySink
+from aigod.core.container import ServiceContainer
+from aigod.overlay.state import build_god_state
+
+logger = logging.getLogger(__name__)
+
+EVENT_IMPORTANCE_MIN = 40
+GOD_STATE_INTERVAL_S = 2.0
+
+
+async def forward_events(bus: object, hub: OverlaySink) -> None:
+    """Send events with importance >= 40 as `event` messages."""
+    subscribe = getattr(bus, "subscribe", None)
+    if not callable(subscribe):
+        return
+    stream = subscribe(lambda event: _important(event))
+    async for event in stream:
+        if not isinstance(event, Event) or event.importance < EVENT_IMPORTANCE_MIN:
+            continue
+        await hub.send(OverlayMessage(EventMessage(type="event", event=event)))
+
+
+async def god_state_loop(
+    hub: OverlaySink,
+    registry: object,
+    ledger: object,
+    data_dir: str | Path | None = None,
+    interval_s: float = GOD_STATE_INTERVAL_S,
+) -> None:
+    """Send a fresh `god_state` immediately, then again every `interval_s` seconds."""
+    while True:
+        try:
+            message = await build_god_state(registry, ledger, data_dir)
+            await hub.send(message)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("god_state update failed")
+        await asyncio.sleep(interval_s)
+
+
+async def run_event_bridge(container: ServiceContainer, hub: OverlaySink) -> None:
+    """Follow `event_bus` when the container has one."""
+    if not container.contains("event_bus"):
+        return
+    try:
+        await forward_events(container.get("event_bus"), hub)
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        logger.exception("overlay event bridge stopped")
+
+
+async def run_god_state(container: ServiceContainer, hub: OverlaySink, data_dir: str) -> None:
+    """Publish `god_state` when both `god_registry` and `mana_ledger` exist."""
+    if not container.contains("god_registry") or not container.contains("mana_ledger"):
+        return
+    await god_state_loop(
+        hub,
+        container.get("god_registry"),
+        container.get("mana_ledger"),
+        data_dir,
+        GOD_STATE_INTERVAL_S,
+    )
+
+
+def _important(event: object) -> bool:
+    importance = getattr(event, "importance", None)
+    return (
+        isinstance(importance, int)
+        and not isinstance(importance, bool)
+        and importance >= EVENT_IMPORTANCE_MIN
+    )
