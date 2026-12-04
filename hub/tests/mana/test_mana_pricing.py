@@ -217,6 +217,8 @@ def test_float_coordinates_reach_the_owner_lookup_as_ints(
     # The pipeline validates a model, so JSON numbers can arrive as floats.
     assert cost(balance, ignis, power_id="fire", owner=owner, x=5.0, y=7.0) == 10
     assert seen == [(5, 7)]
+    # 5.0 == 5, so only the type says the grid got a whole tile index.
+    assert [type(value) for pair in seen for value in pair] == [int, int]
 
 
 def test_a_float_modifier_keeps_a_whole_price_whole(
