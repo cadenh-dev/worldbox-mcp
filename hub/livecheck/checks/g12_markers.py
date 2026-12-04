@@ -308,16 +308,33 @@ async def _humans(bridge: Any, rect: dict[str, int] | None = None) -> list[dict]
             raise ValueError("query_actors pagination stalled")
 
 
-async def _cleanup_human(bridge: Any, name: str) -> None:
+async def _human_tile(bridge: Any, name: str) -> dict[str, int] | None:
     matches = [r for r in await _humans(bridge) if r["name"] == name]
     if not matches:
-        return
+        return None
     if len(matches) != 1:
         raise ValueError("the spawned name is ambiguous")
+    return {k: matches[0][k] for k in ("x", "y")}
+
+
+async def _cleanup_human(bridge: Any, name: str, ask: Callable[[str], bool]) -> None:
+    """Life Eraser spares actors created at or after the last physical map click.
+
+    A fresh click makes this human eligible. Recheck its tile after the operator confirms.
+    """
+    if await _human_tile(bridge, name) is None:
+        return
     powers = await bridge.call("list_powers", {})
     if not any(p["id"] == "life_eraser" for p in powers["items"]):
         raise ValueError("life_eraser is unavailable")
-    tile = {k: matches[0][k] for k in ("x", "y")}
+    if not ask(
+        "With no power selected, click once on the map away from units "
+        "(for example, use Inspect on open water). Have you made that click?"
+    ):
+        raise ValueError("map click was not confirmed")
+    tile = await _human_tile(bridge, name)
+    if tile is None:
+        return
     occupants = await bridge.call("get_tile", tile)
     if occupants["actors"] != [name]:
         raise ValueError("the human moved or shares its tile")
@@ -371,7 +388,7 @@ async def _follow_steps(
             try:
                 if name is None:
                     raise ValueError("spawned human could not be identified")
-                await _cleanup_human(bridge, name)
+                await _cleanup_human(bridge, name, ask)
                 steps.append(("remove spawned human", True, f"{name} is no longer alive"))
             except Exception as error:
                 message = (

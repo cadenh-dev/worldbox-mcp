@@ -374,27 +374,48 @@ async def test_follow_without_g02_skips_before_spawn(
     assert fake_world.population_lifetime == population
 
 
-@pytest.mark.parametrize("has_eraser", [True, False])
+@pytest.mark.parametrize(
+    ("has_eraser", "clicked", "survives"),
+    [(True, True, False), (False, False, False), (True, False, False), (True, True, True)],
+)
 async def test_follow_cleans_up_after_id_lookup_fails(
     bridge: FakeBridgeClient,
     fake_world: FakeWorld,
     monkeypatch: pytest.MonkeyPatch,
     has_eraser: bool,
+    clicked: bool,
+    survives: bool,
 ) -> None:
+    actions = []
+
     class CleanupBridge(_BridgeWithActorTools):
         async def call(self, name: str, args: dict[str, Any] | None = None) -> Any:
             if name == "list_powers" and not has_eraser:
                 return {"items": [], "count": 0}
+            if name == "invoke_power":
+                actions.append("invoke")
+                if survives:
+                    return {"accepted": True}
             return await super().call(name, args)
 
     check = _load_livecheck()
     monkeypatch.setattr("builtins.input", lambda _: "invalid")
     notices = []
-    steps = await check._follow_steps(
-        CleanupBridge(bridge, fake_world), notices.append, (20, 20), None
-    )
+
+    def ask(message: str) -> bool:
+        notices.append(message)
+        if "click once on the map" in message:
+            actions.append("prompt")
+        return clicked
+
+    steps = await check._follow_steps(CleanupBridge(bridge, fake_world), ask, (20, 20), None)
+    expected_actions = ["prompt"] if has_eraser else []
+    if has_eraser and clicked:
+        expected_actions.append("invoke")
+    assert actions == expected_actions
+    removed = has_eraser and clicked and not survives
     assert not steps[0][1]
-    assert steps[-1][:2] == ("remove spawned human", has_eraser)
-    assert fake_world.actors[-1].alive != has_eraser
-    if not has_eraser:
+    assert steps[-1][:2] == ("remove spawned human", removed)
+    assert fake_world.actors[-1].alive != removed
+    if not removed:
         assert "left behind" in notices[-1]
