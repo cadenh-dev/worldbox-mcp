@@ -294,40 +294,109 @@ async def _capacity_step(bridge: Any, x: int, y: int) -> list[Step]:
     return steps
 
 
-async def _find_new_human(bridge: Any, x: int, y: int) -> int | None:
-    state = await _optional(bridge, "get_world_state", {})
-    start = int((state or {}).get("population_lifetime", 0)) + 300
-    for actor_id in range(start, max(0, start - 1500), -1):
-        detail = await _optional(bridge, "aigod_actor_get", {"actor_id": actor_id})
-        if not isinstance(detail, Mapping):
-            continue
-        near = abs(detail.get("x", -99) - x) <= 3 and abs(detail.get("y", -99) - y) <= 3
-        if detail.get("alive") and detail.get("species_id") == "human" and near:
-            return actor_id
-    return None
+async def _humans(bridge: Any, rect: dict[str, int] | None = None) -> list[dict]:
+    args = {"race": "human", "alive": True, "limit": 200}
+    if rect is not None:
+        args["in_rect"] = rect
+    rows = []
+    while True:
+        page = await bridge.call("query_actors", {**args, "offset": len(rows)})
+        rows.extend(page["items"])
+        if not page["has_more"]:
+            return rows
+        if not page["items"]:
+            raise ValueError("query_actors pagination stalled")
+
+
+async def _cleanup_human(bridge: Any, name: str) -> None:
+    matches = [r for r in await _humans(bridge) if r["name"] == name]
+    if not matches:
+        return
+    if len(matches) != 1:
+        raise ValueError("the spawned name is ambiguous")
+    powers = await bridge.call("list_powers", {})
+    if not any(p["id"] == "life_eraser" for p in powers["items"]):
+        raise ValueError("life_eraser is unavailable")
+    tile = {k: matches[0][k] for k in ("x", "y")}
+    occupants = await bridge.call("get_tile", tile)
+    if occupants["actors"] != [name]:
+        raise ValueError("the human moved or shares its tile")
+    await bridge.call("invoke_power", {"power_id": "life_eraser", **tile})
+    for _ in range(4):
+        await _sleep(0.25)
+        if not any(r["name"] == name for r in await _humans(bridge)):
+            return
+    raise ValueError("the human is still alive")
 
 
 async def _follow_steps(
     bridge: Any, ask: Callable[[str], bool], land: tuple[int, int], target: tuple[int, int] | None
 ) -> list[Step]:
-    x, y = land
     try:
-        await bridge.call(
+        await bridge.call("aigod_actor_get", {"actor_id": 0})
+    except Exception as error:
+        code = _bridge_error_code(error)
+        if code == "UNKNOWN_COMMAND":
+            return [("actor follow", True, "skipped: aigod_actor_get unavailable")]
+        if code != "BAD_ARGS":
+            raise
+    x, y = land
+    rect = {"x": x - 3, "y": y - 3, "w": 7, "h": 7}
+    steps: list[Step] = []
+    spawned = False
+    name = None
+    try:
+        existing_names = {r["name"] for r in await _humans(bridge)}
+        before = await _humans(bridge, rect)
+        result = await bridge.call(
             "spawn", {"entity_id": "human", "x": x, "y": y, "count": 1, "adult": True}
         )
+        spawned = True
+        candidate = result["names"][0]
+        if (
+            not candidate
+            or candidate in existing_names
+            or any(r["name"] == candidate for r in before)
+        ):
+            raise ValueError("spawned name is missing or already present")
+        name = candidate
+        after = [r for r in await _humans(bridge, rect) if r["name"] == name]
+        if len(after) != 1:
+            raise ValueError("cannot uniquely locate the new human near the spawn tile")
+        steps.extend(await _check_actor(bridge, ask, after[0], target))
     except Exception as error:
-        return [("spawn a human", False, _message(error))]
-    actor_id = await _find_new_human(bridge, x, y)
-    if actor_id is None:
-        return [
-            (
-                "find the unit id",
-                False,
-                "needs aigod_actor_get (g02) to look the new human up; none was found",
-            )
-        ]
-    steps: list[Step] = [("find the unit id", True, f"actor {actor_id}")]
-    start = await _optional(bridge, "aigod_actor_get", {"actor_id": actor_id}) or {}
+        steps.append(("actor follow", False, _message(error)))
+    finally:
+        if spawned:
+            try:
+                if name is None:
+                    raise ValueError("spawned human could not be identified")
+                await _cleanup_human(bridge, name)
+                steps.append(("remove spawned human", True, f"{name} is no longer alive"))
+            except Exception as error:
+                message = (
+                    f"Human {name or '(unknown name)'} spawned at {land} left behind: "
+                    f"{_message(error)}. Please remove it manually."
+                )
+                steps.append(("remove spawned human", False, message))
+                ask(message)
+    return steps
+
+
+async def _check_actor(
+    bridge: Any, ask: Callable[[str], bool], row: dict, target: tuple[int, int] | None
+) -> list[Step]:
+    # Pinned spawn and query_actors return names only. Unit Info shows the numeric id.
+    actor_id = int(
+        input(
+            f"Hover over {row['name']} near ({row['x']}, {row['y']}) with debug Unit Info on. "
+            "Enter the displayed actor id: "
+        )
+    )
+    start = await bridge.call("aigod_actor_get", {"actor_id": actor_id})
+    if not start["alive"] or start["species_id"] != "human" or start["name"] != row["name"]:
+        raise ValueError("entered id does not identify the spawned human")
+    steps: list[Step] = []
     if target is not None:
         await _optional(
             bridge,
@@ -345,22 +414,18 @@ async def _follow_steps(
     steps.append(("bubble on an actor", True, f"marker {marker_id}"))
     await _sleep(FOLLOW_SECONDS / 2)
     mid = await _optional(bridge, "aigod_actor_get", {"actor_id": actor_id}) or {}
-    moved = (start.get("x"), start.get("y")) != (mid.get("x"), mid.get("y"))
-    steps.append(
-        (
-            "unit walked",
-            moved,
-            f"from ({start.get('x')}, {start.get('y')}) to ({mid.get('x')}, {mid.get('y')})",
-        )
-    )
+    if mid.get("x") is None or mid.get("y") is None:
+        steps.append(("unit walked", True, "skipped: actor position unavailable"))
+    else:
+        a, b = (start["x"], start["y"]), (mid["x"], mid["y"])
+        steps.append(("unit walked", a != b, f"from {a} to {b}"))
     await _sleep(FOLLOW_SECONDS / 2 + EXPIRY_MARGIN)
     steps.append(
         (
             "bubble follows the unit",
             ask(
                 "Did the bubble 'Follow me!' stay above the walking human for about 14 s, "
-                "moving smoothly with it? (The camera may need to be on the unit.) The human "
-                "stays on the map after this check."
+                "moving smoothly with it? (The camera may need to be on the unit.)"
             ),
             "",
         )

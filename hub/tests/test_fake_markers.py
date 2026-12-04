@@ -295,6 +295,14 @@ class _BridgeWithActorTools:
 
     async def call(self, name: str, args: dict[str, Any] | None = None) -> Any:
         args = args or {}
+        if name == "list_powers":
+            return {"items": [{"id": "life_eraser"}], "count": 1}
+        if name == "invoke_power":
+            assert args["power_id"] == "life_eraser"
+            actors = self._world.actors_at(args["x"], args["y"])
+            assert len(actors) == 1
+            actors[0].alive = False
+            return {"accepted": True}
         if name in ("aigod_actor_get", "aigod_actor_order"):
             actor = self._world.actor(args["actor_id"])
             if actor is None or not actor.alive:
@@ -305,6 +313,7 @@ class _BridgeWithActorTools:
             return {
                 "id": actor.id,
                 "alive": True,
+                "name": actor.name,
                 "species_id": actor.race,
                 "x": actor.x,
                 "y": actor.y,
@@ -322,7 +331,7 @@ def _load_livecheck() -> Any:
 
 
 async def test_live_check_passes_against_the_fake(
-    bridge: FakeBridgeClient, fake_world: FakeWorld
+    bridge: FakeBridgeClient, fake_world: FakeWorld, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     check = _load_livecheck()
     questions: list[str] = []
@@ -336,10 +345,13 @@ async def test_live_check_passes_against_the_fake(
         questions.append(question)
         return True
 
+    monkeypatch.setattr("builtins.input", lambda _: str(fake_world.next_actor_id - 1))
+    alive_before = {a.id for a in fake_world.actors if a.alive}
     steps = await check.run(_BridgeWithActorTools(bridge, fake_world), ask)
 
     failed = [step for step in steps if not step[1]]
     assert failed == []
+    assert {a.id for a in fake_world.actors if a.alive} == alive_before
     names = [step[0] for step in steps]
     for kind in ("sigil", "label", "bubble"):
         for zoom in ("close", "far"):
@@ -350,3 +362,39 @@ async def test_live_check_passes_against_the_fake(
     assert active_markers(fake_world) == []
     assert check.WP_ID == "g12"
     assert len(questions) >= 8
+
+
+async def test_follow_without_g02_skips_before_spawn(
+    bridge: FakeBridgeClient, fake_world: FakeWorld
+) -> None:
+    check = _load_livecheck()
+    population = fake_world.population_lifetime
+    steps = await check._follow_steps(bridge, lambda _: True, (10, 12), None)
+    assert steps == [("actor follow", True, "skipped: aigod_actor_get unavailable")]
+    assert fake_world.population_lifetime == population
+
+
+@pytest.mark.parametrize("has_eraser", [True, False])
+async def test_follow_cleans_up_after_id_lookup_fails(
+    bridge: FakeBridgeClient,
+    fake_world: FakeWorld,
+    monkeypatch: pytest.MonkeyPatch,
+    has_eraser: bool,
+) -> None:
+    class CleanupBridge(_BridgeWithActorTools):
+        async def call(self, name: str, args: dict[str, Any] | None = None) -> Any:
+            if name == "list_powers" and not has_eraser:
+                return {"items": [], "count": 0}
+            return await super().call(name, args)
+
+    check = _load_livecheck()
+    monkeypatch.setattr("builtins.input", lambda _: "invalid")
+    notices = []
+    steps = await check._follow_steps(
+        CleanupBridge(bridge, fake_world), notices.append, (20, 20), None
+    )
+    assert not steps[0][1]
+    assert steps[-1][:2] == ("remove spawned human", has_eraser)
+    assert fake_world.actors[-1].alive != has_eraser
+    if not has_eraser:
+        assert "left behind" in notices[-1]
