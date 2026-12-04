@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +11,7 @@ from pydantic import ValidationError
 
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.logs import ActionRecord
-from aigod.core.episode import JsonlReader, JsonlWriter
+from aigod.core.episode import JsonlWriter
 
 _DECISIONS_JSONL = "decisions.jsonl"
 
@@ -103,24 +103,36 @@ class DecisionLog:
         return summary
 
     def _load_existing(self) -> None:
-        """Load records a previous run of this episode already wrote.
-
-        A torn last line (a crash during a write) is skipped with a
-        warning by the reader, so a reopened episode continues after the
-        highest seq that reached the file. A corrupt line in the middle
-        means the file is inconsistent and raises INTERNAL.
-        """
+        """Index existing records and restore the final JSONL boundary for appends."""
         if not self._path.is_file():
             return
-        try:
-            for action in JsonlReader(self._path, ActionRecord):
+        with self._path.open("r+b") as handle:
+            valid_end = 0
+            for line in handle:
+                if not line.strip():
+                    if not line.endswith(b"\n"):
+                        handle.truncate(valid_end)
+                    continue
+                try:
+                    action = ActionRecord.model_validate_json(line)
+                except ValidationError as exc:
+                    if any(rest.strip() for rest in handle):
+                        raise HubError(
+                            HubErrorCode.INTERNAL,
+                            f"corrupt {_DECISIONS_JSONL} in {self._path.parent}",
+                            {"path": str(self._path)},
+                        ) from exc
+                    logging.getLogger(__name__).warning(
+                        "skipping invalid trailing jsonl line in %s", self._path
+                    )
+                    # Remove the torn write before the next record is appended.
+                    handle.truncate(valid_end)
+                    break
                 self._add(action)
-        except (json.JSONDecodeError, ValidationError) as exc:
-            raise HubError(
-                HubErrorCode.INTERNAL,
-                f"corrupt {_DECISIONS_JSONL} in {self._path.parent}",
-                {"path": str(self._path)},
-            ) from exc
+                valid_end = handle.tell()
+                if not line.endswith(b"\n"):
+                    # The record reached disk but its newline did not.
+                    handle.write(b"\n")
 
     def _add(self, action: ActionRecord) -> None:
         """Index one record and keep `next_seq` past the highest seq."""

@@ -174,3 +174,29 @@ async def test_corrupt_middle_line_raises_internal(tmp_path: Path) -> None:
     with pytest.raises(HubError) as caught:
         DecisionLog(FakeEpisode(tmp_path))
     assert caught.value.code == HubErrorCode.INTERNAL
+
+
+@pytest.mark.parametrize("fragment", [b'{"seq": 2, "god_i', b"{}\n", b'{"seq": 2, "name": "\xc3'])
+async def test_torn_tail_is_repaired_so_later_records_survive(
+    tmp_path: Path, fragment: bytes
+) -> None:
+    log = DecisionLog(FakeEpisode(tmp_path))
+    await log.record(make_action(1))
+    with (tmp_path / "decisions.jsonl").open("ab") as handle:
+        handle.write(fragment)  # a crash cut this write short
+    reopened = DecisionLog(FakeEpisode(tmp_path))
+    await reopened.record(make_action(2))
+    await reopened.record(make_action(3))
+    again = DecisionLog(FakeEpisode(tmp_path))
+    assert [record.seq for record in again.query()] == [1, 2, 3]
+    in_file = list(JsonlReader(tmp_path / "decisions.jsonl", ActionRecord))
+    assert [record.seq for record in in_file] == [1, 2, 3]
+
+
+async def test_valid_last_line_without_newline_is_kept(tmp_path: Path) -> None:
+    path = tmp_path / "decisions.jsonl"
+    path.write_text(make_action(1).model_dump_json(), encoding="utf-8")  # no newline
+    log = DecisionLog(FakeEpisode(tmp_path))
+    await log.record(make_action(2))
+    again = DecisionLog(FakeEpisode(tmp_path))
+    assert [record.seq for record in again.query()] == [1, 2]
