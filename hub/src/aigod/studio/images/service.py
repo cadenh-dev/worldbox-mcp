@@ -12,10 +12,9 @@ PRIORITY = 24
 
 def provide(container: ServiceContainer, config: HubConfig) -> None:
     """Register the configured `image_backend` port in the container."""
-    model = getattr(config.images, "model", None)
     backend = create_image_backend(
         config.images.backend,
         data_dir=config.hub.data_dir,
-        model=model,
+        model=config.images.model,
     )
     container.set("image_backend", backend)

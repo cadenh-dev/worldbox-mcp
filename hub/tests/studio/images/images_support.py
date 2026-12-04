@@ -12,8 +12,13 @@ from aigod.contracts.config import HubConfig
 from aigod.contracts.studio import CharacterSheet, CreatedWith, Voice
 
 
-def make_hub_config(tmp_path: Path, *, images_backend: str = "local_file") -> HubConfig:
+def make_hub_config(
+    tmp_path: Path, *, images_backend: str = "local_file", images_model: str | None = None
+) -> HubConfig:
     """Build a minimal `HubConfig` pointing to temporary directories under `tmp_path`."""
+    images: dict[str, str] = {"backend": images_backend}
+    if images_model is not None:
+        images["model"] = images_model
     return HubConfig.model_validate(
         {
             "hub": {
@@ -28,7 +33,7 @@ def make_hub_config(tmp_path: Path, *, images_backend: str = "local_file") -> Hu
             "snapshots": {"every_years": 25, "keep": 12, "pre_destructive": True},
             "obs": {"enabled": False, "url": "ws://127.0.0.1:4455", "password_env": "OBS_PASSWORD"},
             "tts": {"engine": "kokoro", "live_playback": False},
-            "images": {"backend": images_backend},
+            "images": images,
         }
     )
 
@@ -79,7 +84,7 @@ def make_png_bytes(
     return buf.getvalue()
 
 
-def write_hub_toml(config_dir: Path, *, backend: str = "solid_color") -> Path:
+def write_hub_toml(config_dir: Path, *, backend: str = "solid_color", model: str = "") -> Path:
     """Write a complete `hub.toml` under `config_dir`."""
     config_dir.mkdir(parents=True, exist_ok=True)
     path = config_dir / "hub.toml"
@@ -112,6 +117,7 @@ def write_hub_toml(config_dir: Path, *, backend: str = "solid_color") -> Path:
                 "live_playback = false",
                 "[images]",
                 f'backend = "{backend}"',
+                f'model = "{model}"',
             ]
         )
         + "\n",

@@ -30,7 +30,7 @@ def _resolve_inputs(args: argparse.Namespace) -> tuple[Path, Path, str, str | No
             else Path(config.hub.episodes_dir)
         )
         backend_name = args.backend if args.backend is not None else config.images.backend
-        model = args.model if args.model is not None else getattr(config.images, "model", None)
+        model = args.model if args.model is not None else config.images.model
         return data_dir, episodes_dir, backend_name, model
 
     return (

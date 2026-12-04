@@ -6,7 +6,7 @@ These models parse data. They do not read files.
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator, model_validator
 
@@ -95,9 +95,29 @@ class TtsConfig(ContractModel):
 
 
 class ImagesConfig(ContractModel):
-    """`[images]` in `config/hub.toml`."""
+    """`[images]` in `config/hub.toml`.
+
+    `model` applies to `openai_images` only; the empty string means the backend
+    default, so it parses as `None`.
+    """
 
     backend: str = Field(min_length=1)
+    model: str | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_empty_strings(cls, data: Any) -> Any:
+        """`model = ""` means the backend default here, not a literal empty model."""
+        if isinstance(data, dict) and data.get("model") == "":
+            data = {**data, "model": None}
+        return super().reject_empty_strings(data)
+
+    @field_validator("model", mode="before")
+    @classmethod
+    def empty_model_is_default(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        return value.strip() or None
 
 
 class HubConfig(ContractModel):

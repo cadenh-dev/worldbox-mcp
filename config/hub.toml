@@ -35,3 +35,5 @@ live_playback = false
 
 [images]
 backend = "local_file"
+# openai_images only; empty = the backend default.
+model = ""
