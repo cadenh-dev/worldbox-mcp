@@ -62,6 +62,8 @@ public sealed class MarkerStore
         return removed;
     }
 
+    public bool Contains(long id) => IndexOf(id) >= 0;
+
     public bool TryRemove(long id)
     {
         var index = IndexOf(id);
