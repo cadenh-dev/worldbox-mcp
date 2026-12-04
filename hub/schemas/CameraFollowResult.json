@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_camera_follow` result.",
+  "properties": {
+    "following": {
+      "const": true,
+      "title": "Following",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "following"
+  ],
+  "title": "CameraFollowResult",
+  "type": "object"
+}

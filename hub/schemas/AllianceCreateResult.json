@@ -1,0 +1,15 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_alliance_create` result.",
+  "properties": {
+    "alliance_id": {
+      "title": "Alliance Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "alliance_id"
+  ],
+  "title": "AllianceCreateResult",
+  "type": "object"
+}

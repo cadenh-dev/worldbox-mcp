@@ -1,0 +1,100 @@
+{
+  "$defs": {
+    "Emotion": {
+      "description": "Portrait and speech emotion.",
+      "enum": [
+        "neutral",
+        "angry",
+        "pleased",
+        "shocked"
+      ],
+      "title": "Emotion",
+      "type": "string"
+    },
+    "OverlayGod": {
+      "additionalProperties": false,
+      "description": "One god on the overlay.\n\n`portrait_urls` may hold any subset of the four emotions.",
+      "properties": {
+        "color_hex": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color Hex",
+          "type": "string"
+        },
+        "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "title": "God Id",
+          "type": "string"
+        },
+        "mana": {
+          "minimum": 0,
+          "title": "Mana",
+          "type": "integer"
+        },
+        "mana_max": {
+          "minimum": 0,
+          "title": "Mana Max",
+          "type": "integer"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "patron_kingdom_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Patron Kingdom Id"
+        },
+        "portrait_urls": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/Emotion"
+          },
+          "title": "Portrait Urls",
+          "type": "object"
+        }
+      },
+      "required": [
+        "god_id",
+        "name",
+        "color_hex",
+        "mana",
+        "mana_max",
+        "portrait_urls"
+      ],
+      "title": "OverlayGod",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Full god roster, mana, and portraits.",
+  "properties": {
+    "gods": {
+      "items": {
+        "$ref": "#/$defs/OverlayGod"
+      },
+      "title": "Gods",
+      "type": "array"
+    },
+    "type": {
+      "const": "god_state",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "gods"
+  ],
+  "title": "GodStateMessage",
+  "type": "object"
+}

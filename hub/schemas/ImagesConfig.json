@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "`[images]` in `config/hub.toml`.",
+  "properties": {
+    "backend": {
+      "minLength": 1,
+      "title": "Backend",
+      "type": "string"
+    }
+  },
+  "required": [
+    "backend"
+  ],
+  "title": "ImagesConfig",
+  "type": "object"
+}

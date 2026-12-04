@@ -1,0 +1,88 @@
+{
+  "$defs": {
+    "BookSummary": {
+      "additionalProperties": false,
+      "description": "One book in a list. Book text lives in the hub, not here.",
+      "properties": {
+        "author_name": {
+          "minLength": 1,
+          "title": "Author Name",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "language_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Language Name"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "religion_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Religion Name"
+        },
+        "times_read": {
+          "minimum": 0,
+          "title": "Times Read",
+          "type": "integer"
+        },
+        "type_id": {
+          "minLength": 1,
+          "title": "Type Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type_id",
+        "author_name",
+        "times_read"
+      ],
+      "title": "BookSummary",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`aigod_books_list` result.",
+  "properties": {
+    "books": {
+      "items": {
+        "$ref": "#/$defs/BookSummary"
+      },
+      "title": "Books",
+      "type": "array"
+    },
+    "has_more": {
+      "title": "Has More",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "books",
+    "has_more"
+  ],
+  "title": "BooksPage",
+  "type": "object"
+}

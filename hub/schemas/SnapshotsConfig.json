@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "description": "`[snapshots]` in `config/hub.toml`.",
+  "properties": {
+    "every_years": {
+      "minimum": 1,
+      "title": "Every Years",
+      "type": "integer"
+    },
+    "keep": {
+      "minimum": 0,
+      "title": "Keep",
+      "type": "integer"
+    },
+    "pre_destructive": {
+      "title": "Pre Destructive",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "every_years",
+    "keep",
+    "pre_destructive"
+  ],
+  "title": "SnapshotsConfig",
+  "type": "object"
+}

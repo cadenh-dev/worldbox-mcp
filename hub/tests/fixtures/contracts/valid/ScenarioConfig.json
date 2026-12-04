@@ -1,0 +1,17 @@
+{
+  "id": "value",
+  "title": "value",
+  "world": {
+    "mode": "generate",
+    "template": "value",
+    "size": "value",
+    "seed": 1
+  },
+  "speed": "value",
+  "max_years": 1,
+  "gods": [
+    "ignis"
+  ],
+  "director": null,
+  "objectives": []
+}

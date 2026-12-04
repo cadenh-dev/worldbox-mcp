@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "description": "`[tts]` in `config/hub.toml`.",
+  "properties": {
+    "engine": {
+      "minLength": 1,
+      "title": "Engine",
+      "type": "string"
+    },
+    "live_playback": {
+      "title": "Live Playback",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "engine",
+    "live_playback"
+  ],
+  "title": "TtsConfig",
+  "type": "object"
+}

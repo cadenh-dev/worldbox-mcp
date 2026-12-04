@@ -1,0 +1,18 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_alliance_join` result.",
+  "properties": {
+    "kingdom_ids": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Kingdom Ids",
+      "type": "array"
+    }
+  },
+  "required": [
+    "kingdom_ids"
+  ],
+  "title": "AllianceJoinResult",
+  "type": "object"
+}

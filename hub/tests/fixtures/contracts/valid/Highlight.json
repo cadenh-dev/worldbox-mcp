@@ -1,0 +1,17 @@
+{
+  "highlight_id": "value",
+  "score": 1.0,
+  "title": "value",
+  "start_year": 1,
+  "end_year": 1,
+  "start_rec": null,
+  "end_rec": null,
+  "x": null,
+  "y": null,
+  "event_seqs": [
+    1
+  ],
+  "gods": [
+    "ignis"
+  ]
+}

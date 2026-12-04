@@ -1,0 +1,165 @@
+{
+  "$defs": {
+    "CreatedWith": {
+      "additionalProperties": false,
+      "description": "How the portraits were generated.",
+      "properties": {
+        "image_backend": {
+          "minLength": 1,
+          "title": "Image Backend",
+          "type": "string"
+        },
+        "model": {
+          "minLength": 1,
+          "title": "Model",
+          "type": "string"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Seed"
+        }
+      },
+      "required": [
+        "image_backend",
+        "model"
+      ],
+      "title": "CreatedWith",
+      "type": "object"
+    },
+    "Emotion": {
+      "description": "Portrait and speech emotion.",
+      "enum": [
+        "neutral",
+        "angry",
+        "pleased",
+        "shocked"
+      ],
+      "title": "Emotion",
+      "type": "string"
+    },
+    "Voice": {
+      "additionalProperties": false,
+      "description": "TTS settings stored on a character sheet.",
+      "properties": {
+        "engine": {
+          "minLength": 1,
+          "title": "Engine",
+          "type": "string"
+        },
+        "pitch": {
+          "default": 0.0,
+          "title": "Pitch",
+          "type": "number"
+        },
+        "speed": {
+          "default": 1.0,
+          "exclusiveMinimum": 0,
+          "title": "Speed",
+          "type": "number"
+        },
+        "voice_id": {
+          "minLength": 1,
+          "title": "Voice Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "engine",
+        "voice_id"
+      ],
+      "title": "Voice",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`data/gods/<god_id>/character.json`.\n\n`portraits` may hold any subset of the four emotions.",
+  "properties": {
+    "appearance_prompt": {
+      "minLength": 1,
+      "title": "Appearance Prompt",
+      "type": "string"
+    },
+    "catchphrases": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Catchphrases",
+      "type": "array"
+    },
+    "color_hex": {
+      "pattern": "^#[0-9A-Fa-f]{6}$",
+      "title": "Color Hex",
+      "type": "string"
+    },
+    "created_with": {
+      "$ref": "#/$defs/CreatedWith"
+    },
+    "domain": {
+      "minLength": 1,
+      "title": "Domain",
+      "type": "string"
+    },
+    "god_id": {
+      "pattern": "^[a-z][a-z0-9_]{1,31}$",
+      "title": "God Id",
+      "type": "string"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "personality": {
+      "minLength": 1,
+      "title": "Personality",
+      "type": "string"
+    },
+    "portraits": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "propertyNames": {
+        "$ref": "#/$defs/Emotion"
+      },
+      "title": "Portraits",
+      "type": "object"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "version": {
+      "minimum": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "voice": {
+      "$ref": "#/$defs/Voice"
+    }
+  },
+  "required": [
+    "god_id",
+    "name",
+    "title",
+    "domain",
+    "personality",
+    "appearance_prompt",
+    "color_hex",
+    "voice",
+    "catchphrases",
+    "portraits",
+    "created_with",
+    "version"
+  ],
+  "title": "CharacterSheet",
+  "type": "object"
+}

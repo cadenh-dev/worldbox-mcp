@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "description": "`after` and `limit` query on `GET /api/events` and `GET /api/decisions`.",
+  "properties": {
+    "after": {
+      "default": 0,
+      "minimum": 0,
+      "title": "After",
+      "type": "integer"
+    },
+    "limit": {
+      "default": 50,
+      "maximum": 500,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    }
+  },
+  "title": "AfterQuery",
+  "type": "object"
+}

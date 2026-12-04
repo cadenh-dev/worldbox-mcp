@@ -1,0 +1,16 @@
+{
+  "rule_id": "value",
+  "god_id": "ignis",
+  "when": {
+    "at_year": 1
+  },
+  "then": {
+    "tool": "value",
+    "args": {}
+  },
+  "repeat": "once",
+  "max_fires": 1,
+  "expires_year": null,
+  "state": "armed",
+  "mana_on_fire": true
+}

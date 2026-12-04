@@ -1,0 +1,87 @@
+{
+  "$defs": {
+    "LlmToolCall": {
+      "additionalProperties": false,
+      "description": "One tool call on an assistant reply.",
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "title": "Args",
+          "type": "object"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "args"
+      ],
+      "title": "LlmToolCall",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Assistant reply from `LlmClient.chat`.\n\n`content` is the text, or null when the model only called tools.\nAn empty string is stored as null.",
+  "properties": {
+    "content": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Content"
+    },
+    "model": {
+      "title": "Model",
+      "type": "string"
+    },
+    "tokens_in": {
+      "minimum": 0,
+      "title": "Tokens In",
+      "type": "integer"
+    },
+    "tokens_out": {
+      "minimum": 0,
+      "title": "Tokens Out",
+      "type": "integer"
+    },
+    "tool_calls": {
+      "items": {
+        "$ref": "#/$defs/LlmToolCall"
+      },
+      "title": "Tool Calls",
+      "type": "array"
+    },
+    "usd": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Usd"
+    }
+  },
+  "required": [
+    "content",
+    "model",
+    "tokens_in",
+    "tokens_out"
+  ],
+  "title": "LlmResponse",
+  "type": "object"
+}

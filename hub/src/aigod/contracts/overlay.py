@@ -1,0 +1,173 @@
+"""Overlay websocket messages. CONTRACTS.md section 11.
+
+`OverlayMessage` is a discriminated union on `type`.
+"""
+
+from __future__ import annotations
+
+from enum import StrEnum
+from typing import Annotated, Literal
+
+from pydantic import Field, RootModel
+
+from aigod.contracts.common import ColorHex, ContractModel, Emotion, GodId
+from aigod.contracts.events import Event
+
+
+class TitleStyle(StrEnum):
+    """Title-card layout."""
+
+    era = "era"
+    chapter = "chapter"
+    ending = "ending"
+
+
+class ClearTarget(StrEnum):
+    """What `clear` removes."""
+
+    all = "all"
+    subtitle = "subtitle"
+    chart = "chart"
+    title_card = "title_card"
+
+
+class OverlayPage(StrEnum):
+    """Page that sent `hello`."""
+
+    overlay = "overlay"
+    dashboard = "dashboard"
+    tree = "tree"
+
+
+class OverlayGod(ContractModel):
+    """One god on the overlay.
+
+    `portrait_urls` may hold any subset of the four emotions.
+    """
+
+    god_id: GodId
+    name: str = Field(min_length=1)
+    color_hex: ColorHex
+    mana: int = Field(ge=0)
+    mana_max: int = Field(ge=0)
+    patron_kingdom_id: int | None = None
+    portrait_urls: dict[Emotion, str]
+
+
+class GodStateMessage(ContractModel):
+    """Full god roster, mana, and portraits."""
+
+    type: Literal["god_state"]
+    gods: list[OverlayGod]
+
+
+class SpeakStartMessage(ContractModel):
+    """A spoken line started."""
+
+    type: Literal["speak_start"]
+    cue_id: str = Field(min_length=1)
+    god_id: GodId
+    text: str = Field(min_length=1, max_length=280)
+    emotion: Emotion
+    audio_url: str | None = None
+    duration_s: float = Field(gt=0)
+
+
+class SpeakEndMessage(ContractModel):
+    """A spoken line ended."""
+
+    type: Literal["speak_end"]
+    cue_id: str = Field(min_length=1)
+    god_id: GodId
+
+
+class SubtitleMessage(ContractModel):
+    """One subtitle line."""
+
+    type: Literal["subtitle"]
+    text: str = Field(min_length=1)
+    speaker: str | None = None
+    duration_s: float = Field(gt=0)
+
+
+class TitleCardMessage(ContractModel):
+    """A full-frame title."""
+
+    type: Literal["title_card"]
+    title: str = Field(min_length=1)
+    subtitle: str | None = None
+    duration_s: float = Field(gt=0)
+    style: TitleStyle
+
+
+class TickerItem(ContractModel):
+    """One line in the ticker."""
+
+    text: str = Field(min_length=1)
+    importance: int = Field(ge=0, le=100)
+
+
+class TickerMessage(ContractModel):
+    """Scrolling news items."""
+
+    type: Literal["ticker"]
+    items: list[TickerItem]
+
+
+class ChartSeries(ContractModel):
+    """One line on a chart. Each point is `[year, value]`."""
+
+    name: str = Field(min_length=1)
+    color_hex: ColorHex
+    points: list[tuple[int, float]]
+
+
+class ChartMessage(ContractModel):
+    """A chart shown for `duration_s` seconds."""
+
+    type: Literal["chart"]
+    chart_id: str = Field(min_length=1)
+    title: str = Field(min_length=1)
+    series: list[ChartSeries]
+    duration_s: float = Field(gt=0)
+
+
+class EventMessage(ContractModel):
+    """Push one normalized event to the page."""
+
+    type: Literal["event"]
+    event: Event
+
+
+class ClearMessage(ContractModel):
+    """Remove overlay elements."""
+
+    type: Literal["clear"]
+    what: ClearTarget
+
+
+class HelloMessage(ContractModel):
+    """First message from a page. The hub checks `token`."""
+
+    type: Literal["hello"]
+    page: OverlayPage
+    token: str = Field(min_length=1)
+
+
+OverlayUnion = Annotated[
+    GodStateMessage
+    | SpeakStartMessage
+    | SpeakEndMessage
+    | SubtitleMessage
+    | TitleCardMessage
+    | TickerMessage
+    | ChartMessage
+    | EventMessage
+    | ClearMessage
+    | HelloMessage,
+    Field(discriminator="type"),
+]
+
+
+class OverlayMessage(RootModel[OverlayUnion]):
+    """One websocket JSON object, either hub to page or the page's `hello`."""

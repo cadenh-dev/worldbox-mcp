@@ -1,0 +1,26 @@
+{
+  "additionalProperties": false,
+  "description": "One tool call on an assistant reply.",
+  "properties": {
+    "args": {
+      "additionalProperties": true,
+      "title": "Args",
+      "type": "object"
+    },
+    "id": {
+      "title": "Id",
+      "type": "string"
+    },
+    "name": {
+      "title": "Name",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "name",
+    "args"
+  ],
+  "title": "LlmToolCall",
+  "type": "object"
+}

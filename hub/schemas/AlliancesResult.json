@@ -1,0 +1,49 @@
+{
+  "$defs": {
+    "AllianceSummary": {
+      "additionalProperties": false,
+      "description": "One alliance.",
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "kingdom_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Kingdom Ids",
+          "type": "array"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kingdom_ids"
+      ],
+      "title": "AllianceSummary",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`aigod_alliances_list` result.",
+  "properties": {
+    "alliances": {
+      "items": {
+        "$ref": "#/$defs/AllianceSummary"
+      },
+      "title": "Alliances",
+      "type": "array"
+    }
+  },
+  "required": [
+    "alliances"
+  ],
+  "title": "AlliancesResult",
+  "type": "object"
+}

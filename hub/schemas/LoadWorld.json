@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "Scenario world loaded from a save name.",
+  "properties": {
+    "mode": {
+      "const": "load",
+      "title": "Mode",
+      "type": "string"
+    },
+    "save": {
+      "minLength": 1,
+      "title": "Save",
+      "type": "string"
+    }
+  },
+  "required": [
+    "mode",
+    "save"
+  ],
+  "title": "LoadWorld",
+  "type": "object"
+}

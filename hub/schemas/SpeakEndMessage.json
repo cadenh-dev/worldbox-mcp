@@ -1,0 +1,28 @@
+{
+  "additionalProperties": false,
+  "description": "A spoken line ended.",
+  "properties": {
+    "cue_id": {
+      "minLength": 1,
+      "title": "Cue Id",
+      "type": "string"
+    },
+    "god_id": {
+      "pattern": "^[a-z][a-z0-9_]{1,31}$",
+      "title": "God Id",
+      "type": "string"
+    },
+    "type": {
+      "const": "speak_end",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "cue_id",
+    "god_id"
+  ],
+  "title": "SpeakEndMessage",
+  "type": "object"
+}

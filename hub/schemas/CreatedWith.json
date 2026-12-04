@@ -1,0 +1,34 @@
+{
+  "additionalProperties": false,
+  "description": "How the portraits were generated.",
+  "properties": {
+    "image_backend": {
+      "minLength": 1,
+      "title": "Image Backend",
+      "type": "string"
+    },
+    "model": {
+      "minLength": 1,
+      "title": "Model",
+      "type": "string"
+    },
+    "seed": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Seed"
+    }
+  },
+  "required": [
+    "image_backend",
+    "model"
+  ],
+  "title": "CreatedWith",
+  "type": "object"
+}

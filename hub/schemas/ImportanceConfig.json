@@ -1,0 +1,31 @@
+{
+  "additionalProperties": false,
+  "description": "`config/importance.toml`.\n\nScores are strict ints from 0 to 100. A type missing from the file scores\n`DEFAULT_IMPORTANCE`.",
+  "properties": {
+    "attribution": {
+      "additionalProperties": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "title": "Attribution",
+      "type": "object"
+    },
+    "importance": {
+      "additionalProperties": {
+        "maximum": 100,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "title": "Importance",
+      "type": "object"
+    }
+  },
+  "required": [
+    "importance",
+    "attribution"
+  ],
+  "title": "ImportanceConfig",
+  "type": "object"
+}

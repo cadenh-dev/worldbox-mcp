@@ -1,0 +1,10 @@
+{
+  "prayer_id": "p1",
+  "kingdom_id": 1,
+  "need": "famine",
+  "severity": 0,
+  "text": "The fields are bare",
+  "created_year": 10,
+  "expires_year": 20,
+  "state": "open"
+}

@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_book_create` and `aigod_book_set` result.",
+  "properties": {
+    "book_id": {
+      "title": "Book Id",
+      "type": "integer"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    }
+  },
+  "required": [
+    "book_id",
+    "name"
+  ],
+  "title": "BookNameResult",
+  "type": "object"
+}

@@ -1,0 +1,144 @@
+{
+  "$defs": {
+    "CueKind": {
+      "description": "What a timeline cue does.",
+      "enum": [
+        "speech",
+        "camera",
+        "sfx",
+        "music",
+        "title",
+        "chapter",
+        "overlay",
+        "marker"
+      ],
+      "title": "CueKind",
+      "type": "string"
+    },
+    "Emotion": {
+      "description": "Portrait and speech emotion.",
+      "enum": [
+        "neutral",
+        "angry",
+        "pleased",
+        "shocked"
+      ],
+      "title": "Emotion",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One line of `cues.jsonl`. Times are seconds since recording start.",
+  "properties": {
+    "audio_path": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Audio Path"
+    },
+    "cue_id": {
+      "minLength": 1,
+      "title": "Cue Id",
+      "type": "string"
+    },
+    "emotion": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Emotion"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "end_rec": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "End Rec"
+    },
+    "god_id": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "God Id"
+    },
+    "kind": {
+      "$ref": "#/$defs/CueKind"
+    },
+    "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+    },
+    "start_rec": {
+      "minimum": 0,
+      "title": "Start Rec",
+      "type": "number"
+    },
+    "text": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Text"
+    },
+    "x": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "X"
+    },
+    "y": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Y"
+    }
+  },
+  "required": [
+    "cue_id",
+    "kind",
+    "start_rec"
+  ],
+  "title": "Cue",
+  "type": "object"
+}

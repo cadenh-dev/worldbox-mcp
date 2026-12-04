@@ -1,0 +1,7 @@
+{
+  "enabled": true,
+  "routine_model": "value",
+  "major_model": "value",
+  "budget_usd": 1.0,
+  "think_every_s": 1.0
+}

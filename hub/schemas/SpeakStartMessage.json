@@ -1,0 +1,70 @@
+{
+  "$defs": {
+    "Emotion": {
+      "description": "Portrait and speech emotion.",
+      "enum": [
+        "neutral",
+        "angry",
+        "pleased",
+        "shocked"
+      ],
+      "title": "Emotion",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A spoken line started.",
+  "properties": {
+    "audio_url": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Audio Url"
+    },
+    "cue_id": {
+      "minLength": 1,
+      "title": "Cue Id",
+      "type": "string"
+    },
+    "duration_s": {
+      "exclusiveMinimum": 0,
+      "title": "Duration S",
+      "type": "number"
+    },
+    "emotion": {
+      "$ref": "#/$defs/Emotion"
+    },
+    "god_id": {
+      "pattern": "^[a-z][a-z0-9_]{1,31}$",
+      "title": "God Id",
+      "type": "string"
+    },
+    "text": {
+      "maxLength": 280,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    },
+    "type": {
+      "const": "speak_start",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "cue_id",
+    "god_id",
+    "text",
+    "emotion",
+    "duration_s"
+  ],
+  "title": "SpeakStartMessage",
+  "type": "object"
+}

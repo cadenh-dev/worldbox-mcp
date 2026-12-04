@@ -1,0 +1,33 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_age_get` result.",
+  "properties": {
+    "current_id": {
+      "minLength": 1,
+      "title": "Current Id",
+      "type": "string"
+    },
+    "next_id": {
+      "minLength": 1,
+      "title": "Next Id",
+      "type": "string"
+    },
+    "paused": {
+      "title": "Paused",
+      "type": "boolean"
+    },
+    "seconds_to_next": {
+      "minimum": 0,
+      "title": "Seconds To Next",
+      "type": "number"
+    }
+  },
+  "required": [
+    "current_id",
+    "next_id",
+    "seconds_to_next",
+    "paused"
+  ],
+  "title": "AgeStatus",
+  "type": "object"
+}

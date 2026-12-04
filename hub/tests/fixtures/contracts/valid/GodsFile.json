@@ -1,0 +1,13 @@
+{
+  "god": [
+    {
+      "id": "ignis",
+      "role": "god",
+      "token_env": "value",
+      "persona": "value",
+      "patron_kingdom": null,
+      "mana": null,
+      "runner": null
+    }
+  ]
+}

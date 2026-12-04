@@ -1,0 +1,33 @@
+{
+  "additionalProperties": false,
+  "description": "Recording block inside `episode.json`.",
+  "properties": {
+    "file": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "File"
+    },
+    "started_wall": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Started Wall"
+    }
+  },
+  "title": "EpisodeRecording",
+  "type": "object"
+}

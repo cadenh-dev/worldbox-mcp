@@ -1,0 +1,27 @@
+{
+  "god_id": "ignis",
+  "name": "value",
+  "title": "value",
+  "domain": "value",
+  "personality": "value",
+  "appearance_prompt": "value",
+  "color_hex": "#E8572A",
+  "voice": {
+    "engine": "value",
+    "voice_id": "value",
+    "speed": 1.0,
+    "pitch": 0.0
+  },
+  "catchphrases": [
+    "value"
+  ],
+  "portraits": {
+    "neutral": "value"
+  },
+  "created_with": {
+    "image_backend": "value",
+    "model": "value",
+    "seed": null
+  },
+  "version": 1
+}

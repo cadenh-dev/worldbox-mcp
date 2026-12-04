@@ -1,0 +1,12 @@
+{
+  "id": "value",
+  "god": "value",
+  "predicate": {
+    "event": {
+      "type": "city_destroyed",
+      "kingdom_id": 12
+    }
+  },
+  "check": "at_end",
+  "points": 1
+}

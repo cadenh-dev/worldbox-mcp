@@ -1,0 +1,219 @@
+{
+  "$defs": {
+    "ActionRecord": {
+      "additionalProperties": false,
+      "description": "One line of `decisions.jsonl`.",
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "title": "Args",
+          "type": "object"
+        },
+        "cost": {
+          "minimum": 0,
+          "title": "Cost",
+          "type": "integer"
+        },
+        "error_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Error Code"
+        },
+        "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "title": "God Id",
+          "type": "string"
+        },
+        "intent": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Intent"
+        },
+        "latency_ms": {
+          "minimum": 0,
+          "title": "Latency Ms",
+          "type": "integer"
+        },
+        "mana_after": {
+          "minimum": 0,
+          "title": "Mana After",
+          "type": "integer"
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Model"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "rec_time": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rec Time"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "tokens_in": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens In"
+        },
+        "tokens_out": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tokens Out"
+        },
+        "tool": {
+          "minLength": 1,
+          "title": "Tool",
+          "type": "string"
+        },
+        "usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Usd"
+        },
+        "via": {
+          "$ref": "#/$defs/Via"
+        },
+        "wall_time": {
+          "format": "date-time",
+          "title": "Wall Time",
+          "type": "string"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year"
+        }
+      },
+      "required": [
+        "seq",
+        "god_id",
+        "role",
+        "tool",
+        "args",
+        "ok",
+        "cost",
+        "mana_after",
+        "wall_time",
+        "latency_ms",
+        "via"
+      ],
+      "title": "ActionRecord",
+      "type": "object"
+    },
+    "Role": {
+      "description": "Who is calling the hub. See CONTRACTS.md section 8.1.",
+      "enum": [
+        "god",
+        "director",
+        "narrator",
+        "observer",
+        "human"
+      ],
+      "title": "Role",
+      "type": "string"
+    },
+    "Via": {
+      "description": "Which front door recorded the action.",
+      "enum": [
+        "mcp",
+        "runner",
+        "dashboard"
+      ],
+      "title": "Via",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`GET /api/decisions` body.",
+  "properties": {
+    "decisions": {
+      "items": {
+        "$ref": "#/$defs/ActionRecord"
+      },
+      "title": "Decisions",
+      "type": "array"
+    },
+    "has_more": {
+      "title": "Has More",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "decisions",
+    "has_more"
+  ],
+  "title": "ApiDecisions",
+  "type": "object"
+}

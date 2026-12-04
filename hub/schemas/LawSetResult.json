@@ -1,0 +1,21 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_law_set` result.",
+  "properties": {
+    "enabled": {
+      "title": "Enabled",
+      "type": "boolean"
+    },
+    "id": {
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "enabled"
+  ],
+  "title": "LawSetResult",
+  "type": "object"
+}

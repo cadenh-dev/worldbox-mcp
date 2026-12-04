@@ -1,0 +1,84 @@
+{
+  "$defs": {
+    "ChartSeries": {
+      "additionalProperties": false,
+      "description": "One line on a chart. Each point is `[year, value]`.",
+      "properties": {
+        "color_hex": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color Hex",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Points",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "color_hex",
+        "points"
+      ],
+      "title": "ChartSeries",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A chart shown for `duration_s` seconds.",
+  "properties": {
+    "chart_id": {
+      "minLength": 1,
+      "title": "Chart Id",
+      "type": "string"
+    },
+    "duration_s": {
+      "exclusiveMinimum": 0,
+      "title": "Duration S",
+      "type": "number"
+    },
+    "series": {
+      "items": {
+        "$ref": "#/$defs/ChartSeries"
+      },
+      "title": "Series",
+      "type": "array"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "type": {
+      "const": "chart",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "chart_id",
+    "title",
+    "series",
+    "duration_s"
+  ],
+  "title": "ChartMessage",
+  "type": "object"
+}

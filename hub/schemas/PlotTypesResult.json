@@ -1,0 +1,42 @@
+{
+  "$defs": {
+    "PlotTypeInfo": {
+      "additionalProperties": false,
+      "description": "One plot type.",
+      "properties": {
+        "group": {
+          "minLength": 1,
+          "title": "Group",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "group"
+      ],
+      "title": "PlotTypeInfo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`aigod_plot_types_list` result.",
+  "properties": {
+    "plot_types": {
+      "items": {
+        "$ref": "#/$defs/PlotTypeInfo"
+      },
+      "title": "Plot Types",
+      "type": "array"
+    }
+  },
+  "required": [
+    "plot_types"
+  ],
+  "title": "PlotTypesResult",
+  "type": "object"
+}

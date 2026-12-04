@@ -1,0 +1,33 @@
+{
+  "additionalProperties": false,
+  "description": "Scenario world built from a template.",
+  "properties": {
+    "mode": {
+      "const": "generate",
+      "title": "Mode",
+      "type": "string"
+    },
+    "seed": {
+      "title": "Seed",
+      "type": "integer"
+    },
+    "size": {
+      "minLength": 1,
+      "title": "Size",
+      "type": "string"
+    },
+    "template": {
+      "minLength": 1,
+      "title": "Template",
+      "type": "string"
+    }
+  },
+  "required": [
+    "mode",
+    "template",
+    "size",
+    "seed"
+  ],
+  "title": "GenerateWorld",
+  "type": "object"
+}

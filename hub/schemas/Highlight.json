@@ -1,0 +1,104 @@
+{
+  "additionalProperties": false,
+  "description": "One entry in `exports/highlights.json`.",
+  "properties": {
+    "end_rec": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "End Rec"
+    },
+    "end_year": {
+      "title": "End Year",
+      "type": "integer"
+    },
+    "event_seqs": {
+      "items": {
+        "type": "integer"
+      },
+      "title": "Event Seqs",
+      "type": "array"
+    },
+    "gods": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
+        "type": "string"
+      },
+      "title": "Gods",
+      "type": "array"
+    },
+    "highlight_id": {
+      "minLength": 1,
+      "title": "Highlight Id",
+      "type": "string"
+    },
+    "score": {
+      "title": "Score",
+      "type": "number"
+    },
+    "start_rec": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Start Rec"
+    },
+    "start_year": {
+      "title": "Start Year",
+      "type": "integer"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "x": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "X"
+    },
+    "y": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Y"
+    }
+  },
+  "required": [
+    "highlight_id",
+    "score",
+    "title",
+    "start_year",
+    "end_year",
+    "event_seqs",
+    "gods"
+  ],
+  "title": "Highlight",
+  "type": "object"
+}

@@ -1,0 +1,7 @@
+{
+  "actor_id": 1,
+  "name": "value",
+  "alive": true,
+  "is_king": true,
+  "kingdom_id": null
+}

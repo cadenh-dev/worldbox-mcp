@@ -1,0 +1,40 @@
+{
+  "additionalProperties": false,
+  "description": "One subtitle line.",
+  "properties": {
+    "duration_s": {
+      "exclusiveMinimum": 0,
+      "title": "Duration S",
+      "type": "number"
+    },
+    "speaker": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Speaker"
+    },
+    "text": {
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    },
+    "type": {
+      "const": "subtitle",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "text",
+    "duration_s"
+  ],
+  "title": "SubtitleMessage",
+  "type": "object"
+}

@@ -1,0 +1,59 @@
+{
+  "$defs": {
+    "ExistsCheck": {
+      "additionalProperties": false,
+      "description": "The meta object exists. `id` may be a kingdom id or a `$placeholder`.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Id"
+        },
+        "meta": {
+          "$ref": "#/$defs/MetaType"
+        }
+      },
+      "required": [
+        "meta",
+        "id"
+      ],
+      "title": "ExistsCheck",
+      "type": "object"
+    },
+    "MetaType": {
+      "description": "Meta-object kind for `aigod_meta_*` and stat predicates.",
+      "enum": [
+        "religion",
+        "culture",
+        "language",
+        "clan",
+        "family",
+        "subspecies",
+        "alliance",
+        "army",
+        "kingdom",
+        "city"
+      ],
+      "title": "MetaType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Match object existence.",
+  "properties": {
+    "exists": {
+      "$ref": "#/$defs/ExistsCheck"
+    }
+  },
+  "required": [
+    "exists"
+  ],
+  "title": "ExistsLeaf",
+  "type": "object"
+}

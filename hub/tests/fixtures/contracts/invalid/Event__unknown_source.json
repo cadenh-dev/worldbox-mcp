@@ -1,0 +1,13 @@
+{
+  "seq": 1,
+  "type": "king_killed",
+  "source": "magic",
+  "year": 142,
+  "game_time": 1.0,
+  "wall_time": "2026-12-03T19:40:00Z",
+  "text": "King Bob was killed",
+  "params": {},
+  "caused_by": "ignis",
+  "attribution": "heuristic",
+  "importance": 70
+}

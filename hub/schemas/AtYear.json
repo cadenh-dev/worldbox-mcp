@@ -1,0 +1,15 @@
+{
+  "additionalProperties": false,
+  "description": "Fire when the game reaches this year.",
+  "properties": {
+    "at_year": {
+      "title": "At Year",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "at_year"
+  ],
+  "title": "AtYear",
+  "type": "object"
+}

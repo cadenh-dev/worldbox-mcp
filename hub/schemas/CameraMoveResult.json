@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_camera_move` result.",
+  "properties": {
+    "eta_s": {
+      "minimum": 0,
+      "title": "Eta S",
+      "type": "number"
+    },
+    "started": {
+      "const": true,
+      "title": "Started",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "started",
+    "eta_s"
+  ],
+  "title": "CameraMoveResult",
+  "type": "object"
+}

@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "MetaType": {
+      "description": "Meta-object kind for `aigod_meta_*` and stat predicates.",
+      "enum": [
+        "religion",
+        "culture",
+        "language",
+        "clan",
+        "family",
+        "subspecies",
+        "alliance",
+        "army",
+        "kingdom",
+        "city"
+      ],
+      "title": "MetaType",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`aigod_meta_get` result: a summary plus traits and an open `extra` object.",
+  "properties": {
+    "color_hex": {
+      "anyOf": [
+        {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Color Hex"
+    },
+    "created_year": {
+      "title": "Created Year",
+      "type": "integer"
+    },
+    "extra": {
+      "additionalProperties": true,
+      "title": "Extra",
+      "type": "object"
+    },
+    "id": {
+      "title": "Id",
+      "type": "integer"
+    },
+    "name": {
+      "minLength": 1,
+      "title": "Name",
+      "type": "string"
+    },
+    "population": {
+      "minimum": 0,
+      "title": "Population",
+      "type": "integer"
+    },
+    "traits": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Traits",
+      "type": "array"
+    },
+    "type": {
+      "$ref": "#/$defs/MetaType"
+    }
+  },
+  "required": [
+    "type",
+    "id",
+    "name",
+    "population",
+    "created_year",
+    "traits",
+    "extra"
+  ],
+  "title": "MetaDetail",
+  "type": "object"
+}

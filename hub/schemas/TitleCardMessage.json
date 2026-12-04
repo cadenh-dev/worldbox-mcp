@@ -1,0 +1,56 @@
+{
+  "$defs": {
+    "TitleStyle": {
+      "description": "Title-card layout.",
+      "enum": [
+        "era",
+        "chapter",
+        "ending"
+      ],
+      "title": "TitleStyle",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A full-frame title.",
+  "properties": {
+    "duration_s": {
+      "exclusiveMinimum": 0,
+      "title": "Duration S",
+      "type": "number"
+    },
+    "style": {
+      "$ref": "#/$defs/TitleStyle"
+    },
+    "subtitle": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Subtitle"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "type": {
+      "const": "title_card",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "title",
+    "duration_s",
+    "style"
+  ],
+  "title": "TitleCardMessage",
+  "type": "object"
+}

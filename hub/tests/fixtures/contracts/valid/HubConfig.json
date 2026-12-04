@@ -1,0 +1,36 @@
+{
+  "hub": {
+    "host": "value",
+    "port": 1,
+    "episodes_dir": "value",
+    "data_dir": "value"
+  },
+  "bridge": {
+    "url": "value",
+    "token_env": "value"
+  },
+  "game": {
+    "dir": "value",
+    "stats_db": "value"
+  },
+  "events": {
+    "poll_interval_s": 1.0
+  },
+  "snapshots": {
+    "every_years": 1,
+    "keep": 0,
+    "pre_destructive": true
+  },
+  "obs": {
+    "enabled": true,
+    "url": "value",
+    "password_env": "value"
+  },
+  "tts": {
+    "engine": "value",
+    "live_playback": true
+  },
+  "images": {
+    "backend": "value"
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "cue_id": "value",
+  "kind": "speech",
+  "start_rec": 1.0,
+  "end_rec": null,
+  "god_id": null,
+  "text": null,
+  "emotion": null,
+  "audio_path": null,
+  "x": null,
+  "y": null,
+  "params": {}
+}

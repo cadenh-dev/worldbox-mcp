@@ -1,0 +1,9 @@
+{
+  "stat": {
+    "meta": "religion",
+    "id": 1,
+    "field": "value",
+    "op": "<",
+    "value": 1
+  }
+}

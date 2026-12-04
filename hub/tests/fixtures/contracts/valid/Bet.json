@@ -1,0 +1,15 @@
+{
+  "bet_id": "value",
+  "proposer": "ignis",
+  "acceptor": null,
+  "claim_text": "value",
+  "condition": {
+    "event": {
+      "type": "city_destroyed",
+      "kingdom_id": 12
+    }
+  },
+  "deadline_year": 1,
+  "stake": 0,
+  "state": "proposed"
+}

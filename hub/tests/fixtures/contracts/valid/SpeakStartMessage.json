@@ -1,0 +1,9 @@
+{
+  "type": "speak_start",
+  "cue_id": "value",
+  "god_id": "ignis",
+  "text": "value",
+  "emotion": "neutral",
+  "audio_url": null,
+  "duration_s": 1.0
+}

@@ -1,0 +1,23 @@
+{
+  "gods": [
+    {
+      "god_id": "ignis",
+      "name": "value",
+      "role": "god",
+      "color_hex": "#E8572A",
+      "mana": 0,
+      "mana_max": 0,
+      "patron_kingdom_id": null
+    }
+  ],
+  "time": {
+    "year": 1,
+    "game_time": 1.0,
+    "wall_time": "2026-12-03T19:40:00Z",
+    "rec_time": null,
+    "paused": true,
+    "speed_id": null,
+    "age_id": null
+  },
+  "episode": null
+}

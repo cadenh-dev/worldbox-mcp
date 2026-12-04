@@ -1,0 +1,15 @@
+{
+  "prophecy_id": "value",
+  "god_id": "ignis",
+  "text": "value",
+  "condition": {
+    "event": {
+      "type": "city_destroyed",
+      "kingdom_id": 12
+    }
+  },
+  "deadline_year": 1,
+  "stake": 0,
+  "state": "open",
+  "resolved_year": null
+}

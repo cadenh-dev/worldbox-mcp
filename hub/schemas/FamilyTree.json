@@ -1,0 +1,91 @@
+{
+  "$defs": {
+    "FamilyEdge": {
+      "additionalProperties": false,
+      "description": "Parent to child link.",
+      "properties": {
+        "child_id": {
+          "title": "Child Id",
+          "type": "integer"
+        },
+        "parent_id": {
+          "title": "Parent Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "parent_id",
+        "child_id"
+      ],
+      "title": "FamilyEdge",
+      "type": "object"
+    },
+    "FamilyNode": {
+      "additionalProperties": false,
+      "description": "One person in a family tree.",
+      "properties": {
+        "actor_id": {
+          "title": "Actor Id",
+          "type": "integer"
+        },
+        "alive": {
+          "title": "Alive",
+          "type": "boolean"
+        },
+        "is_king": {
+          "title": "Is King",
+          "type": "boolean"
+        },
+        "kingdom_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kingdom Id"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "actor_id",
+        "name",
+        "alive",
+        "is_king"
+      ],
+      "title": "FamilyNode",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`aigod_family_tree` result.",
+  "properties": {
+    "edges": {
+      "items": {
+        "$ref": "#/$defs/FamilyEdge"
+      },
+      "title": "Edges",
+      "type": "array"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/FamilyNode"
+      },
+      "title": "Nodes",
+      "type": "array"
+    }
+  },
+  "required": [
+    "nodes",
+    "edges"
+  ],
+  "title": "FamilyTree",
+  "type": "object"
+}

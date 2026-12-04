@@ -1,0 +1,33 @@
+{
+  "$defs": {
+    "ClearTarget": {
+      "description": "What `clear` removes.",
+      "enum": [
+        "all",
+        "subtitle",
+        "chart",
+        "title_card"
+      ],
+      "title": "ClearTarget",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Remove overlay elements.",
+  "properties": {
+    "type": {
+      "const": "clear",
+      "title": "Type",
+      "type": "string"
+    },
+    "what": {
+      "$ref": "#/$defs/ClearTarget"
+    }
+  },
+  "required": [
+    "type",
+    "what"
+  ],
+  "title": "ClearMessage",
+  "type": "object"
+}

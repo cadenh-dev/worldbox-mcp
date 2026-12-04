@@ -1,0 +1,18 @@
+{
+  "additionalProperties": false,
+  "description": "Power id globs that force a pre-action snapshot.",
+  "properties": {
+    "powers": {
+      "items": {
+        "type": "string"
+      },
+      "title": "Powers",
+      "type": "array"
+    }
+  },
+  "required": [
+    "powers"
+  ],
+  "title": "DestructivePowers",
+  "type": "object"
+}

@@ -1,0 +1,16 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_war_end` result.",
+  "properties": {
+    "ended": {
+      "const": true,
+      "title": "Ended",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "ended"
+  ],
+  "title": "WarEndResult",
+  "type": "object"
+}

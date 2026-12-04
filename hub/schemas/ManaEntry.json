@@ -1,0 +1,80 @@
+{
+  "$defs": {
+    "ManaKind": {
+      "description": "Why a mana balance changed.",
+      "enum": [
+        "reserve",
+        "commit",
+        "refund",
+        "regen",
+        "grant",
+        "bet_stake",
+        "bet_payout",
+        "answer_prayer"
+      ],
+      "title": "ManaKind",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "One line of `mana.jsonl`.\n\n`amount` is a magnitude (>= 0). `kind` gives the direction, and\n`balance_after` is the authority.",
+  "properties": {
+    "amount": {
+      "minimum": 0,
+      "title": "Amount",
+      "type": "integer"
+    },
+    "balance_after": {
+      "minimum": 0,
+      "title": "Balance After",
+      "type": "integer"
+    },
+    "god_id": {
+      "pattern": "^[a-z][a-z0-9_]{1,31}$",
+      "title": "God Id",
+      "type": "string"
+    },
+    "kind": {
+      "$ref": "#/$defs/ManaKind"
+    },
+    "ref_seq": {
+      "anyOf": [
+        {
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Ref Seq"
+    },
+    "wall_time": {
+      "format": "date-time",
+      "title": "Wall Time",
+      "type": "string"
+    },
+    "year": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Year"
+    }
+  },
+  "required": [
+    "god_id",
+    "kind",
+    "amount",
+    "balance_after",
+    "wall_time"
+  ],
+  "title": "ManaEntry",
+  "type": "object"
+}

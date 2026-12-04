@@ -1,0 +1,48 @@
+{
+  "$defs": {
+    "EquipmentItem": {
+      "additionalProperties": false,
+      "description": "One worn item.",
+      "properties": {
+        "item_id": {
+          "minLength": 1,
+          "title": "Item Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "slot": {
+          "minLength": 1,
+          "title": "Slot",
+          "type": "string"
+        }
+      },
+      "required": [
+        "slot",
+        "item_id",
+        "name"
+      ],
+      "title": "EquipmentItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`aigod_actor_equip` and `aigod_actor_unequip` result.",
+  "properties": {
+    "equipment": {
+      "items": {
+        "$ref": "#/$defs/EquipmentItem"
+      },
+      "title": "Equipment",
+      "type": "array"
+    }
+  },
+  "required": [
+    "equipment"
+  ],
+  "title": "EquipmentResult",
+  "type": "object"
+}

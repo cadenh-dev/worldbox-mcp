@@ -1,0 +1,49 @@
+{
+  "$defs": {
+    "TickerItem": {
+      "additionalProperties": false,
+      "description": "One line in the ticker.",
+      "properties": {
+        "importance": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Importance",
+          "type": "integer"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "importance"
+      ],
+      "title": "TickerItem",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Scrolling news items.",
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/TickerItem"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "type": {
+      "const": "ticker",
+      "title": "Type",
+      "type": "string"
+    }
+  },
+  "required": [
+    "type",
+    "items"
+  ],
+  "title": "TickerMessage",
+  "type": "object"
+}

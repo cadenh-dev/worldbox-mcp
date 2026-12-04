@@ -1,0 +1,23 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_ui_get` and `aigod_ui_set` result.",
+  "properties": {
+    "layers": {
+      "additionalProperties": {
+        "type": "boolean"
+      },
+      "title": "Layers",
+      "type": "object"
+    },
+    "main_hidden": {
+      "title": "Main Hidden",
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "main_hidden",
+    "layers"
+  ],
+  "title": "UiState",
+  "type": "object"
+}

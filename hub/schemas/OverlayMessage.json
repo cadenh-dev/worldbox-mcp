@@ -1,0 +1,696 @@
+{
+  "$defs": {
+    "Attribution": {
+      "description": "How `caused_by` was chosen. See DECISIONS D-16.",
+      "enum": [
+        "direct",
+        "heuristic",
+        "none"
+      ],
+      "title": "Attribution",
+      "type": "string"
+    },
+    "ChartMessage": {
+      "additionalProperties": false,
+      "description": "A chart shown for `duration_s` seconds.",
+      "properties": {
+        "chart_id": {
+          "minLength": 1,
+          "title": "Chart Id",
+          "type": "string"
+        },
+        "duration_s": {
+          "exclusiveMinimum": 0,
+          "title": "Duration S",
+          "type": "number"
+        },
+        "series": {
+          "items": {
+            "$ref": "#/$defs/ChartSeries"
+          },
+          "title": "Series",
+          "type": "array"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "type": {
+          "const": "chart",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "chart_id",
+        "title",
+        "series",
+        "duration_s"
+      ],
+      "title": "ChartMessage",
+      "type": "object"
+    },
+    "ChartSeries": {
+      "additionalProperties": false,
+      "description": "One line on a chart. Each point is `[year, value]`.",
+      "properties": {
+        "color_hex": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color Hex",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "type": "array"
+          },
+          "title": "Points",
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "color_hex",
+        "points"
+      ],
+      "title": "ChartSeries",
+      "type": "object"
+    },
+    "ClearMessage": {
+      "additionalProperties": false,
+      "description": "Remove overlay elements.",
+      "properties": {
+        "type": {
+          "const": "clear",
+          "title": "Type",
+          "type": "string"
+        },
+        "what": {
+          "$ref": "#/$defs/ClearTarget"
+        }
+      },
+      "required": [
+        "type",
+        "what"
+      ],
+      "title": "ClearMessage",
+      "type": "object"
+    },
+    "ClearTarget": {
+      "description": "What `clear` removes.",
+      "enum": [
+        "all",
+        "subtitle",
+        "chart",
+        "title_card"
+      ],
+      "title": "ClearTarget",
+      "type": "string"
+    },
+    "Emotion": {
+      "description": "Portrait and speech emotion.",
+      "enum": [
+        "neutral",
+        "angry",
+        "pleased",
+        "shocked"
+      ],
+      "title": "Emotion",
+      "type": "string"
+    },
+    "Event": {
+      "additionalProperties": false,
+      "description": "One normalized event, as stored in `events.jsonl`.",
+      "properties": {
+        "actor_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Actor Ids",
+          "type": "array"
+        },
+        "attribution": {
+          "$ref": "#/$defs/Attribution"
+        },
+        "caused_by": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caused By"
+        },
+        "game_time": {
+          "title": "Game Time",
+          "type": "number"
+        },
+        "importance": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Importance",
+          "type": "integer"
+        },
+        "kingdom_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "title": "Kingdom Ids",
+          "type": "array"
+        },
+        "params": {
+          "additionalProperties": true,
+          "title": "Params",
+          "type": "object"
+        },
+        "rec_time": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rec Time"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "source": {
+          "$ref": "#/$defs/EventSource"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "type": {
+          "minLength": 1,
+          "title": "Type",
+          "type": "string"
+        },
+        "wall_time": {
+          "format": "date-time",
+          "title": "Wall Time",
+          "type": "string"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "year": {
+          "title": "Year",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seq",
+        "type",
+        "source",
+        "year",
+        "game_time",
+        "wall_time",
+        "text",
+        "params",
+        "attribution",
+        "importance"
+      ],
+      "title": "Event",
+      "type": "object"
+    },
+    "EventMessage": {
+      "additionalProperties": false,
+      "description": "Push one normalized event to the page.",
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/Event"
+        },
+        "type": {
+          "const": "event",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "event"
+      ],
+      "title": "EventMessage",
+      "type": "object"
+    },
+    "EventSource": {
+      "description": "Where a normalized event came from.",
+      "enum": [
+        "game",
+        "hub",
+        "rules",
+        "audience",
+        "stats"
+      ],
+      "title": "EventSource",
+      "type": "string"
+    },
+    "GodStateMessage": {
+      "additionalProperties": false,
+      "description": "Full god roster, mana, and portraits.",
+      "properties": {
+        "gods": {
+          "items": {
+            "$ref": "#/$defs/OverlayGod"
+          },
+          "title": "Gods",
+          "type": "array"
+        },
+        "type": {
+          "const": "god_state",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "gods"
+      ],
+      "title": "GodStateMessage",
+      "type": "object"
+    },
+    "HelloMessage": {
+      "additionalProperties": false,
+      "description": "First message from a page. The hub checks `token`.",
+      "properties": {
+        "page": {
+          "$ref": "#/$defs/OverlayPage"
+        },
+        "token": {
+          "minLength": 1,
+          "title": "Token",
+          "type": "string"
+        },
+        "type": {
+          "const": "hello",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "page",
+        "token"
+      ],
+      "title": "HelloMessage",
+      "type": "object"
+    },
+    "OverlayGod": {
+      "additionalProperties": false,
+      "description": "One god on the overlay.\n\n`portrait_urls` may hold any subset of the four emotions.",
+      "properties": {
+        "color_hex": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color Hex",
+          "type": "string"
+        },
+        "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "title": "God Id",
+          "type": "string"
+        },
+        "mana": {
+          "minimum": 0,
+          "title": "Mana",
+          "type": "integer"
+        },
+        "mana_max": {
+          "minimum": 0,
+          "title": "Mana Max",
+          "type": "integer"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "patron_kingdom_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Patron Kingdom Id"
+        },
+        "portrait_urls": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/Emotion"
+          },
+          "title": "Portrait Urls",
+          "type": "object"
+        }
+      },
+      "required": [
+        "god_id",
+        "name",
+        "color_hex",
+        "mana",
+        "mana_max",
+        "portrait_urls"
+      ],
+      "title": "OverlayGod",
+      "type": "object"
+    },
+    "OverlayPage": {
+      "description": "Page that sent `hello`.",
+      "enum": [
+        "overlay",
+        "dashboard",
+        "tree"
+      ],
+      "title": "OverlayPage",
+      "type": "string"
+    },
+    "SpeakEndMessage": {
+      "additionalProperties": false,
+      "description": "A spoken line ended.",
+      "properties": {
+        "cue_id": {
+          "minLength": 1,
+          "title": "Cue Id",
+          "type": "string"
+        },
+        "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "title": "God Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "speak_end",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "cue_id",
+        "god_id"
+      ],
+      "title": "SpeakEndMessage",
+      "type": "object"
+    },
+    "SpeakStartMessage": {
+      "additionalProperties": false,
+      "description": "A spoken line started.",
+      "properties": {
+        "audio_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Audio Url"
+        },
+        "cue_id": {
+          "minLength": 1,
+          "title": "Cue Id",
+          "type": "string"
+        },
+        "duration_s": {
+          "exclusiveMinimum": 0,
+          "title": "Duration S",
+          "type": "number"
+        },
+        "emotion": {
+          "$ref": "#/$defs/Emotion"
+        },
+        "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "title": "God Id",
+          "type": "string"
+        },
+        "text": {
+          "maxLength": 280,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "type": {
+          "const": "speak_start",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "cue_id",
+        "god_id",
+        "text",
+        "emotion",
+        "duration_s"
+      ],
+      "title": "SpeakStartMessage",
+      "type": "object"
+    },
+    "SubtitleMessage": {
+      "additionalProperties": false,
+      "description": "One subtitle line.",
+      "properties": {
+        "duration_s": {
+          "exclusiveMinimum": 0,
+          "title": "Duration S",
+          "type": "number"
+        },
+        "speaker": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speaker"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "type": {
+          "const": "subtitle",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "text",
+        "duration_s"
+      ],
+      "title": "SubtitleMessage",
+      "type": "object"
+    },
+    "TickerItem": {
+      "additionalProperties": false,
+      "description": "One line in the ticker.",
+      "properties": {
+        "importance": {
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Importance",
+          "type": "integer"
+        },
+        "text": {
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "importance"
+      ],
+      "title": "TickerItem",
+      "type": "object"
+    },
+    "TickerMessage": {
+      "additionalProperties": false,
+      "description": "Scrolling news items.",
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/$defs/TickerItem"
+          },
+          "title": "Items",
+          "type": "array"
+        },
+        "type": {
+          "const": "ticker",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "items"
+      ],
+      "title": "TickerMessage",
+      "type": "object"
+    },
+    "TitleCardMessage": {
+      "additionalProperties": false,
+      "description": "A full-frame title.",
+      "properties": {
+        "duration_s": {
+          "exclusiveMinimum": 0,
+          "title": "Duration S",
+          "type": "number"
+        },
+        "style": {
+          "$ref": "#/$defs/TitleStyle"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "title": {
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "type": {
+          "const": "title_card",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "title",
+        "duration_s",
+        "style"
+      ],
+      "title": "TitleCardMessage",
+      "type": "object"
+    },
+    "TitleStyle": {
+      "description": "Title-card layout.",
+      "enum": [
+        "era",
+        "chapter",
+        "ending"
+      ],
+      "title": "TitleStyle",
+      "type": "string"
+    }
+  },
+  "description": "One websocket JSON object, either hub to page or the page's `hello`.",
+  "discriminator": {
+    "mapping": {
+      "chart": "#/$defs/ChartMessage",
+      "clear": "#/$defs/ClearMessage",
+      "event": "#/$defs/EventMessage",
+      "god_state": "#/$defs/GodStateMessage",
+      "hello": "#/$defs/HelloMessage",
+      "speak_end": "#/$defs/SpeakEndMessage",
+      "speak_start": "#/$defs/SpeakStartMessage",
+      "subtitle": "#/$defs/SubtitleMessage",
+      "ticker": "#/$defs/TickerMessage",
+      "title_card": "#/$defs/TitleCardMessage"
+    },
+    "propertyName": "type"
+  },
+  "oneOf": [
+    {
+      "$ref": "#/$defs/GodStateMessage"
+    },
+    {
+      "$ref": "#/$defs/SpeakStartMessage"
+    },
+    {
+      "$ref": "#/$defs/SpeakEndMessage"
+    },
+    {
+      "$ref": "#/$defs/SubtitleMessage"
+    },
+    {
+      "$ref": "#/$defs/TitleCardMessage"
+    },
+    {
+      "$ref": "#/$defs/TickerMessage"
+    },
+    {
+      "$ref": "#/$defs/ChartMessage"
+    },
+    {
+      "$ref": "#/$defs/EventMessage"
+    },
+    {
+      "$ref": "#/$defs/ClearMessage"
+    },
+    {
+      "$ref": "#/$defs/HelloMessage"
+    }
+  ],
+  "title": "OverlayMessage"
+}

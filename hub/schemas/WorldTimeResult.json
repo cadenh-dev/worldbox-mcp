@@ -1,0 +1,43 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_world_time` result. `speed_id` is null when the game does not expose it.",
+  "properties": {
+    "age_id": {
+      "minLength": 1,
+      "title": "Age Id",
+      "type": "string"
+    },
+    "game_time": {
+      "title": "Game Time",
+      "type": "number"
+    },
+    "paused": {
+      "title": "Paused",
+      "type": "boolean"
+    },
+    "speed_id": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Speed Id"
+    },
+    "year": {
+      "title": "Year",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "year",
+    "game_time",
+    "age_id",
+    "paused"
+  ],
+  "title": "WorldTimeResult",
+  "type": "object"
+}

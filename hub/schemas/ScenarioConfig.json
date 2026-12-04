@@ -1,0 +1,452 @@
+{
+  "$defs": {
+    "AllLeaf": {
+      "additionalProperties": false,
+      "description": "Every child predicate is true.",
+      "properties": {
+        "all": {
+          "items": {
+            "$ref": "#/$defs/Predicate"
+          },
+          "minItems": 1,
+          "title": "All",
+          "type": "array"
+        }
+      },
+      "required": [
+        "all"
+      ],
+      "title": "AllLeaf",
+      "type": "object"
+    },
+    "AnyLeaf": {
+      "additionalProperties": false,
+      "description": "At least one child predicate is true.",
+      "properties": {
+        "any": {
+          "items": {
+            "$ref": "#/$defs/Predicate"
+          },
+          "minItems": 1,
+          "title": "Any",
+          "type": "array"
+        }
+      },
+      "required": [
+        "any"
+      ],
+      "title": "AnyLeaf",
+      "type": "object"
+    },
+    "CompareOp": {
+      "description": "Comparison used by `stat` and `year` leaves.",
+      "enum": [
+        "<",
+        "<=",
+        "==",
+        ">=",
+        ">",
+        "!="
+      ],
+      "title": "CompareOp",
+      "type": "string"
+    },
+    "EventLeaf": {
+      "additionalProperties": false,
+      "description": "Match a new `Event`.",
+      "properties": {
+        "event": {
+          "$ref": "#/$defs/EventMatch"
+        }
+      },
+      "required": [
+        "event"
+      ],
+      "title": "EventLeaf",
+      "type": "object"
+    },
+    "EventMatch": {
+      "additionalProperties": true,
+      "description": "Keys are `Event` fields or `params.<name>`.\n\n`kingdom_id` and `actor_id` match membership in `kingdom_ids` and `actor_ids`.\nEvery other key is an exact match.",
+      "properties": {},
+      "propertyNames": {
+        "pattern": "^(?:actor_id|actor_ids|attribution|caused_by|game_time|importance|kingdom_id|kingdom_ids|rec_time|seq|source|text|type|wall_time|x|y|year|params\\..+)$"
+      },
+      "title": "EventMatch",
+      "type": "object"
+    },
+    "ExistsCheck": {
+      "additionalProperties": false,
+      "description": "The meta object exists. `id` may be a kingdom id or a `$placeholder`.",
+      "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Id"
+        },
+        "meta": {
+          "$ref": "#/$defs/MetaType"
+        }
+      },
+      "required": [
+        "meta",
+        "id"
+      ],
+      "title": "ExistsCheck",
+      "type": "object"
+    },
+    "ExistsLeaf": {
+      "additionalProperties": false,
+      "description": "Match object existence.",
+      "properties": {
+        "exists": {
+          "$ref": "#/$defs/ExistsCheck"
+        }
+      },
+      "required": [
+        "exists"
+      ],
+      "title": "ExistsLeaf",
+      "type": "object"
+    },
+    "GenerateWorld": {
+      "additionalProperties": false,
+      "description": "Scenario world built from a template.",
+      "properties": {
+        "mode": {
+          "const": "generate",
+          "title": "Mode",
+          "type": "string"
+        },
+        "seed": {
+          "title": "Seed",
+          "type": "integer"
+        },
+        "size": {
+          "minLength": 1,
+          "title": "Size",
+          "type": "string"
+        },
+        "template": {
+          "minLength": 1,
+          "title": "Template",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "template",
+        "size",
+        "seed"
+      ],
+      "title": "GenerateWorld",
+      "type": "object"
+    },
+    "LoadWorld": {
+      "additionalProperties": false,
+      "description": "Scenario world loaded from a save name.",
+      "properties": {
+        "mode": {
+          "const": "load",
+          "title": "Mode",
+          "type": "string"
+        },
+        "save": {
+          "minLength": 1,
+          "title": "Save",
+          "type": "string"
+        }
+      },
+      "required": [
+        "mode",
+        "save"
+      ],
+      "title": "LoadWorld",
+      "type": "object"
+    },
+    "MetaType": {
+      "description": "Meta-object kind for `aigod_meta_*` and stat predicates.",
+      "enum": [
+        "religion",
+        "culture",
+        "language",
+        "clan",
+        "family",
+        "subspecies",
+        "alliance",
+        "army",
+        "kingdom",
+        "city"
+      ],
+      "title": "MetaType",
+      "type": "string"
+    },
+    "NotLeaf": {
+      "additionalProperties": false,
+      "description": "The child predicate is false.",
+      "properties": {
+        "not": {
+          "$ref": "#/$defs/Predicate"
+        }
+      },
+      "required": [
+        "not"
+      ],
+      "title": "NotLeaf",
+      "type": "object"
+    },
+    "Objective": {
+      "additionalProperties": false,
+      "description": "One scored goal. `god` is a god id or `*` for each god.",
+      "properties": {
+        "check": {
+          "$ref": "#/$defs/ObjectiveCheck"
+        },
+        "god": {
+          "minLength": 1,
+          "title": "God",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "points": {
+          "title": "Points",
+          "type": "integer"
+        },
+        "predicate": {
+          "$ref": "#/$defs/Predicate"
+        }
+      },
+      "required": [
+        "id",
+        "god",
+        "predicate",
+        "check",
+        "points"
+      ],
+      "title": "Objective",
+      "type": "object"
+    },
+    "ObjectiveCheck": {
+      "description": "When a scenario objective is scored.",
+      "enum": [
+        "at_end",
+        "always"
+      ],
+      "title": "ObjectiveCheck",
+      "type": "string"
+    },
+    "Predicate": {
+      "description": "One predicate object. The root is the leaf or combinator, not a wrapper.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/EventLeaf"
+        },
+        {
+          "$ref": "#/$defs/StatLeaf"
+        },
+        {
+          "$ref": "#/$defs/YearLeaf"
+        },
+        {
+          "$ref": "#/$defs/ExistsLeaf"
+        },
+        {
+          "$ref": "#/$defs/AllLeaf"
+        },
+        {
+          "$ref": "#/$defs/AnyLeaf"
+        },
+        {
+          "$ref": "#/$defs/NotLeaf"
+        }
+      ],
+      "title": "Predicate"
+    },
+    "StatCheck": {
+      "additionalProperties": false,
+      "description": "Compare the latest stats row for one meta object.",
+      "properties": {
+        "field": {
+          "minLength": 1,
+          "title": "Field",
+          "type": "string"
+        },
+        "id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "string"
+            }
+          ],
+          "title": "Id"
+        },
+        "meta": {
+          "$ref": "#/$defs/MetaType"
+        },
+        "op": {
+          "$ref": "#/$defs/CompareOp"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "number"
+            }
+          ],
+          "title": "Value"
+        }
+      },
+      "required": [
+        "meta",
+        "id",
+        "field",
+        "op",
+        "value"
+      ],
+      "title": "StatCheck",
+      "type": "object"
+    },
+    "StatLeaf": {
+      "additionalProperties": false,
+      "description": "Match a stats row.",
+      "properties": {
+        "stat": {
+          "$ref": "#/$defs/StatCheck"
+        }
+      },
+      "required": [
+        "stat"
+      ],
+      "title": "StatLeaf",
+      "type": "object"
+    },
+    "YearCheck": {
+      "additionalProperties": false,
+      "description": "Compare the current game year.",
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/CompareOp"
+        },
+        "value": {
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "op",
+        "value"
+      ],
+      "title": "YearCheck",
+      "type": "object"
+    },
+    "YearLeaf": {
+      "additionalProperties": false,
+      "description": "Match the current year.",
+      "properties": {
+        "year": {
+          "$ref": "#/$defs/YearCheck"
+        }
+      },
+      "required": [
+        "year"
+      ],
+      "title": "YearLeaf",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`config/scenarios/<id>.toml`.",
+  "properties": {
+    "director": {
+      "anyOf": [
+        {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Director"
+    },
+    "gods": {
+      "items": {
+        "pattern": "^[a-z][a-z0-9_]{1,31}$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Gods",
+      "type": "array"
+    },
+    "id": {
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "max_years": {
+      "minimum": 1,
+      "title": "Max Years",
+      "type": "integer"
+    },
+    "objectives": {
+      "items": {
+        "$ref": "#/$defs/Objective"
+      },
+      "title": "Objectives",
+      "type": "array"
+    },
+    "speed": {
+      "minLength": 1,
+      "title": "Speed",
+      "type": "string"
+    },
+    "title": {
+      "minLength": 1,
+      "title": "Title",
+      "type": "string"
+    },
+    "world": {
+      "discriminator": {
+        "mapping": {
+          "generate": "#/$defs/GenerateWorld",
+          "load": "#/$defs/LoadWorld"
+        },
+        "propertyName": "mode"
+      },
+      "oneOf": [
+        {
+          "$ref": "#/$defs/GenerateWorld"
+        },
+        {
+          "$ref": "#/$defs/LoadWorld"
+        }
+      ],
+      "title": "World"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "world",
+    "speed",
+    "max_years",
+    "gods"
+  ],
+  "title": "ScenarioConfig",
+  "type": "object"
+}

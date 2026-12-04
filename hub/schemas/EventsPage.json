@@ -1,0 +1,148 @@
+{
+  "$defs": {
+    "RawEvent": {
+      "additionalProperties": false,
+      "description": "One chronicle line from the in-game ring buffer.",
+      "properties": {
+        "asset_id": {
+          "minLength": 1,
+          "title": "Asset Id",
+          "type": "string"
+        },
+        "game_time": {
+          "title": "Game Time",
+          "type": "number"
+        },
+        "kingdom_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kingdom Id"
+        },
+        "seq": {
+          "minimum": 1,
+          "title": "Seq",
+          "type": "integer"
+        },
+        "special1": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Special1"
+        },
+        "special2": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Special2"
+        },
+        "special3": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Special3"
+        },
+        "unit_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit Id"
+        },
+        "x": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "X"
+        },
+        "y": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Y"
+        },
+        "year": {
+          "title": "Year",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "seq",
+        "asset_id",
+        "game_time",
+        "year"
+      ],
+      "title": "RawEvent",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`aigod_events_since` result.",
+  "properties": {
+    "dropped": {
+      "minimum": 0,
+      "title": "Dropped",
+      "type": "integer"
+    },
+    "events": {
+      "items": {
+        "$ref": "#/$defs/RawEvent"
+      },
+      "title": "Events",
+      "type": "array"
+    },
+    "next_cursor": {
+      "minimum": 0,
+      "title": "Next Cursor",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "events",
+    "next_cursor",
+    "dropped"
+  ],
+  "title": "EventsPage",
+  "type": "object"
+}

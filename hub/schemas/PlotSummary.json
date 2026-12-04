@@ -1,0 +1,37 @@
+{
+  "additionalProperties": false,
+  "description": "One plot in a list.",
+  "properties": {
+    "author_actor_id": {
+      "title": "Author Actor Id",
+      "type": "integer"
+    },
+    "id": {
+      "title": "Id",
+      "type": "integer"
+    },
+    "progress": {
+      "title": "Progress",
+      "type": "number"
+    },
+    "state": {
+      "minLength": 1,
+      "title": "State",
+      "type": "string"
+    },
+    "type_id": {
+      "minLength": 1,
+      "title": "Type Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "type_id",
+    "author_actor_id",
+    "state",
+    "progress"
+  ],
+  "title": "PlotSummary",
+  "type": "object"
+}

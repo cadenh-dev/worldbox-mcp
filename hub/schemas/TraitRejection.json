@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "A trait the game refused to add or remove.",
+  "properties": {
+    "id": {
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    },
+    "reason": {
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "reason"
+  ],
+  "title": "TraitRejection",
+  "type": "object"
+}

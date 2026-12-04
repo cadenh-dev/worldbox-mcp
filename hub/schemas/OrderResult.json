@@ -1,0 +1,27 @@
+{
+  "additionalProperties": false,
+  "description": "`aigod_actor_order` result.",
+  "properties": {
+    "accepted": {
+      "title": "Accepted",
+      "type": "boolean"
+    },
+    "reason": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Reason"
+    }
+  },
+  "required": [
+    "accepted"
+  ],
+  "title": "OrderResult",
+  "type": "object"
+}

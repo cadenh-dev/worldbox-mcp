@@ -1,0 +1,48 @@
+{
+  "$defs": {
+    "TraitInfo": {
+      "additionalProperties": false,
+      "description": "One trait in a catalog.",
+      "properties": {
+        "group": {
+          "minLength": 1,
+          "title": "Group",
+          "type": "string"
+        },
+        "id": {
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "group",
+        "name"
+      ],
+      "title": "TraitInfo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`aigod_traits_list` result.",
+  "properties": {
+    "traits": {
+      "items": {
+        "$ref": "#/$defs/TraitInfo"
+      },
+      "title": "Traits",
+      "type": "array"
+    }
+  },
+  "required": [
+    "traits"
+  ],
+  "title": "TraitCatalog",
+  "type": "object"
+}

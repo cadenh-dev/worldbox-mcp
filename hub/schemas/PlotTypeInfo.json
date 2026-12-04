@@ -1,0 +1,22 @@
+{
+  "additionalProperties": false,
+  "description": "One plot type.",
+  "properties": {
+    "group": {
+      "minLength": 1,
+      "title": "Group",
+      "type": "string"
+    },
+    "id": {
+      "minLength": 1,
+      "title": "Id",
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "group"
+  ],
+  "title": "PlotTypeInfo",
+  "type": "object"
+}

@@ -1,0 +1,90 @@
+{
+  "$defs": {
+    "Audience": {
+      "description": "Who should hear a line.",
+      "enum": [
+        "all",
+        "gods"
+      ],
+      "title": "Audience",
+      "type": "string"
+    },
+    "Emotion": {
+      "description": "Portrait and speech emotion.",
+      "enum": [
+        "neutral",
+        "angry",
+        "pleased",
+        "shocked"
+      ],
+      "title": "Emotion",
+      "type": "string"
+    },
+    "Focus": {
+      "additionalProperties": false,
+      "description": "Tile the camera should favor while a line plays.",
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "Focus",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Input of the `speak` tool.",
+  "properties": {
+    "audience": {
+      "$ref": "#/$defs/Audience",
+      "default": "all"
+    },
+    "emotion": {
+      "$ref": "#/$defs/Emotion",
+      "default": "neutral"
+    },
+    "focus": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Focus"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "target_actor_id": {
+      "anyOf": [
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Target Actor Id"
+    },
+    "text": {
+      "maxLength": 280,
+      "minLength": 1,
+      "title": "Text",
+      "type": "string"
+    }
+  },
+  "required": [
+    "text"
+  ],
+  "title": "SpeechRequest",
+  "type": "object"
+}

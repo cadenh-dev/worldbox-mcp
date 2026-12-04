@@ -1,0 +1,48 @@
+{
+  "$defs": {
+    "CompareOp": {
+      "description": "Comparison used by `stat` and `year` leaves.",
+      "enum": [
+        "<",
+        "<=",
+        "==",
+        ">=",
+        ">",
+        "!="
+      ],
+      "title": "CompareOp",
+      "type": "string"
+    },
+    "YearCheck": {
+      "additionalProperties": false,
+      "description": "Compare the current game year.",
+      "properties": {
+        "op": {
+          "$ref": "#/$defs/CompareOp"
+        },
+        "value": {
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "op",
+        "value"
+      ],
+      "title": "YearCheck",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Match the current year.",
+  "properties": {
+    "year": {
+      "$ref": "#/$defs/YearCheck"
+    }
+  },
+  "required": [
+    "year"
+  ],
+  "title": "YearLeaf",
+  "type": "object"
+}

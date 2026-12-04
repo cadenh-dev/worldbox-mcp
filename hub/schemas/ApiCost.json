@@ -1,0 +1,47 @@
+{
+  "additionalProperties": false,
+  "description": "Spend recorded for one god. Fields match the money columns of `ActionRecord`.",
+  "properties": {
+    "budget_usd": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Budget Usd"
+    },
+    "god_id": {
+      "pattern": "^[a-z][a-z0-9_]{1,31}$",
+      "title": "God Id",
+      "type": "string"
+    },
+    "tokens_in": {
+      "minimum": 0,
+      "title": "Tokens In",
+      "type": "integer"
+    },
+    "tokens_out": {
+      "minimum": 0,
+      "title": "Tokens Out",
+      "type": "integer"
+    },
+    "usd": {
+      "minimum": 0,
+      "title": "Usd",
+      "type": "number"
+    }
+  },
+  "required": [
+    "god_id",
+    "usd",
+    "tokens_in",
+    "tokens_out"
+  ],
+  "title": "ApiCost",
+  "type": "object"
+}

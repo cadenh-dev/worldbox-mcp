@@ -1,0 +1,270 @@
+{
+  "$defs": {
+    "ApiGod": {
+      "additionalProperties": false,
+      "description": "One god in `GET /api/state`.",
+      "properties": {
+        "color_hex": {
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "title": "Color Hex",
+          "type": "string"
+        },
+        "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "title": "God Id",
+          "type": "string"
+        },
+        "mana": {
+          "minimum": 0,
+          "title": "Mana",
+          "type": "integer"
+        },
+        "mana_max": {
+          "minimum": 0,
+          "title": "Mana Max",
+          "type": "integer"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "patron_kingdom_id": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Patron Kingdom Id"
+        },
+        "role": {
+          "$ref": "#/$defs/Role"
+        }
+      },
+      "required": [
+        "god_id",
+        "name",
+        "role",
+        "color_hex",
+        "mana",
+        "mana_max"
+      ],
+      "title": "ApiGod",
+      "type": "object"
+    },
+    "ApiTime": {
+      "additionalProperties": false,
+      "description": "Clock block in `GET /api/state`.",
+      "properties": {
+        "age_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Age Id"
+        },
+        "game_time": {
+          "title": "Game Time",
+          "type": "number"
+        },
+        "paused": {
+          "title": "Paused",
+          "type": "boolean"
+        },
+        "rec_time": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rec Time"
+        },
+        "speed_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed Id"
+        },
+        "wall_time": {
+          "format": "date-time",
+          "title": "Wall Time",
+          "type": "string"
+        },
+        "year": {
+          "title": "Year",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "year",
+        "game_time",
+        "wall_time",
+        "paused"
+      ],
+      "title": "ApiTime",
+      "type": "object"
+    },
+    "EpisodeRecord": {
+      "additionalProperties": false,
+      "description": "`episode.json` as returned inside dashboard state.",
+      "properties": {
+        "ended_wall": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ended Wall"
+        },
+        "episode_id": {
+          "pattern": "^(\\d{4})(\\d{2})(\\d{2})-(\\d{2})(\\d{2})(\\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)$",
+          "title": "Episode Id",
+          "type": "string"
+        },
+        "gods": {
+          "items": {
+            "pattern": "^[a-z][a-z0-9_]{1,31}$",
+            "type": "string"
+          },
+          "title": "Gods",
+          "type": "array"
+        },
+        "recording": {
+          "$ref": "#/$defs/EpisodeRecording"
+        },
+        "scenario_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scenario Id"
+        },
+        "started_wall": {
+          "format": "date-time",
+          "title": "Started Wall",
+          "type": "string"
+        },
+        "world": {
+          "additionalProperties": true,
+          "title": "World",
+          "type": "object"
+        }
+      },
+      "required": [
+        "episode_id",
+        "started_wall",
+        "gods",
+        "world",
+        "recording"
+      ],
+      "title": "EpisodeRecord",
+      "type": "object"
+    },
+    "EpisodeRecording": {
+      "additionalProperties": false,
+      "description": "Recording block inside `episode.json`.",
+      "properties": {
+        "file": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "File"
+        },
+        "started_wall": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Started Wall"
+        }
+      },
+      "title": "EpisodeRecording",
+      "type": "object"
+    },
+    "Role": {
+      "description": "Who is calling the hub. See CONTRACTS.md section 8.1.",
+      "enum": [
+        "god",
+        "director",
+        "narrator",
+        "observer",
+        "human"
+      ],
+      "title": "Role",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`GET /api/state` body. Mana is on each god, not a side map.",
+  "properties": {
+    "episode": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EpisodeRecord"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "gods": {
+      "items": {
+        "$ref": "#/$defs/ApiGod"
+      },
+      "title": "Gods",
+      "type": "array"
+    },
+    "time": {
+      "$ref": "#/$defs/ApiTime"
+    }
+  },
+  "required": [
+    "gods",
+    "time"
+  ],
+  "title": "ApiState",
+  "type": "object"
+}
