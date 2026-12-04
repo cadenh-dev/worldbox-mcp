@@ -2,7 +2,14 @@
 
 Every reader raises `FakeBridgeError("BAD_ARGS", ...)` the way the upstream
 bridge rejects a value that fails JSON-schema validation. Integer arguments
-accept JSON integers and integral floats, as CONTRACTS.md section 1 requires.
+accept JSON integers and integral floats, as CONTRACTS.md section 1 requires;
+strings and non-integral floats are `BAD_ARGS`.
+
+Nothing here opens a fake route the live bridge lacks. The fake is deliberately
+stricter in one direction only: `reject_unknown` refuses argument names that the
+upstream command does not declare, where the live bridge's schema check may let
+an extra key through depending on its validator. Every range it enforces is the
+range in the upstream `ArgsSchema`.
 """
 
 from __future__ import annotations
@@ -21,6 +28,11 @@ def reject_unknown(args: dict[str, Any], allowed: set[str]) -> None:
         raise FakeBridgeError(
             "BAD_ARGS", f"unknown argument(s) {', '.join(unknown)}; accepted: {known}"
         )
+
+
+def not_found(kind: str, object_id: object) -> FakeBridgeError:
+    """The `"<kind> <id> not found"` rejection CONTRACTS.md section 1 asks for."""
+    return FakeBridgeError("BAD_ARGS", f"{kind} {object_id} not found")
 
 
 def opt_int(
@@ -64,11 +76,18 @@ def req_int(
 
 
 def require_cell(world: FakeWorld, x: int, y: int) -> None:
-    """Reject a tile outside the map."""
-    if not 0 <= x < world.width or not 0 <= y < world.height:
-        raise FakeBridgeError(
-            "OUT_OF_BOUNDS", f"({x}, {y}) is outside the {world.width}x{world.height} map"
+    """Reject a tile outside the map.
+
+    With no playable world the dimensions are 0, so every cell is out of bounds,
+    which is what upstream reports too (`get_tile` before a world exists).
+    """
+    if not 0 <= x < world.map_width or not 0 <= y < world.map_height:
+        dims = (
+            f"the {world.map_width}x{world.map_height} map"
+            if world.is_playable
+            else "any map, no world is loaded"
         )
+        raise FakeBridgeError("OUT_OF_BOUNDS", f"({x}, {y}) is outside {dims}")
 
 
 def opt_float(

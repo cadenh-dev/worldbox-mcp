@@ -95,10 +95,16 @@ class FakeBridgeClient:
         raise hub_error_from_envelope(_error_object(body))
 
     async def health(self) -> dict[str, Any]:
-        """`GET /health`. The whole envelope is the result, as upstream returns it."""
+        """`GET /health`. Returns the nested `result`, as the upstream client does.
+
+        The body is `{"ok": true, "result": {ok, mod_version, ..., tick}, "tick": n}`
+        (`HealthCommand` wrapped in `SuccessEnvelope`), so the useful fields — the
+        versions and the inner `ok` — live one level down.
+        """
         body = await self._request_json("GET", "/health")
         if body.get("ok") is True:
-            return body
+            result = body.get("result")
+            return result if isinstance(result, dict) else {}
         raise hub_error_from_envelope(_error_object(body))
 
     async def capabilities(self) -> dict[str, Any]:
