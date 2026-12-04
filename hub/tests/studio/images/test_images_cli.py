@@ -171,3 +171,22 @@ def test_cli_portraits_force_passes_with_a_corrupt_episode_json(
     saved = store.get("ignis")
     assert saved is not None
     assert saved.version == 2
+
+
+def test_cli_portraits_reports_an_os_error_as_internal(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    config_dir = repo / "config"
+    write_hub_toml(config_dir, backend="solid_color")
+
+    def _denied(self: CharacterStore, god_id: str) -> None:
+        raise OSError(13, "Permission denied")
+
+    monkeypatch.setattr(CharacterStore, "get", _denied)
+
+    exit_code = cli.main(["portraits", "ignis", "--config-dir", str(config_dir)])
+    assert exit_code == 1
+    err = capsys.readouterr().err
+    assert "INTERNAL" in err
+    assert "Permission denied" in err
