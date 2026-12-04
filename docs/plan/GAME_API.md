@@ -133,6 +133,9 @@ Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/W
 
 - The game has `NameplateManager` (internal, `World.world.nameplate_manager`) for kingdom/city name plates. Do not reuse it for god markers; it is rebuilt every frame from game data.
 - Plan: our own world-space canvas (Unity `Canvas` in `RenderMode.WorldSpace`, or screen-space with world→screen conversion each frame) owned by AiGodBridge. Text via `UnityEngine.UI.Text` with the game's font (find a font asset used by `NameplateText`). Sigil = colored sprite (generate a circle texture at runtime).
+- As built (g12, merged): a screen-space overlay canvas created by an IAiGodStartup, bound to `CanvasMain.instance.canvas_windows` / `canvas_ui` (public `Canvas`, CanvasMain.cs:11,13) and re-bound when the canvas, render mode or `worldCamera` changes; world-to-screen uses the camera's `pixelRect`. Font: `LocalizedTextManager.current_font` (static; wait for internal `.initiated`). Labels hide while `Config.ui_main_hidden` (static bool, Config.cs:27); sigils and bubbles stay.
+- Bubble anchors: `World.world.units.get(id)`, `Actor.isAlive()`, `Actor.getHeadOffsetPositionForFunRendering()` (Actor.cs:4703), `BaseSimObject.cur_transform_position` (internal Vector3, BaseSimObject.cs:41).
+- Removing units: `MapAction.removeLifeFromTile` (MapAction.cs:495-510, used by `life_eraser`) spares actors with `created_time_unscaled >= PlayerControl.click_started_at`; the game refreshes `click_started_at` (PlayerControl.cs:248) every frame only while a hold-action power is selected over the map with the mouse up. Units spawned by a bridge call after that survive the eraser until the operator selects a brush power again.
 
 ## 13. Saves (h11 uses upstream; listed for reference)
 
