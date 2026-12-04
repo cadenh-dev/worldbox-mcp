@@ -29,7 +29,12 @@ def _read_events(path: Path) -> list[Event]:
 
 @pytest.mark.parametrize(
     "tail",
-    [b'{"seq":2,"text":"unfinished', b'{"seq":2,"text":"\xe2\x80', b"broken\n"],
+    [
+        b'{"seq":2,"text":"unfinished',
+        b'{"seq":2,"text":"\xe2\x80',
+        b"broken\n",
+        b"broken\n\n \r\n",
+    ],
 )
 async def test_recovers_invalid_tail_and_appends(tmp_path, caplog, tail: bytes) -> None:
     episode = Episode.create(tmp_path, "recovery", now=WALL)
