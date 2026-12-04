@@ -73,8 +73,8 @@ Last update: 2026-12-04 15:08 (new orchestrator; Claude Zach limited until 15:30
 | p06-shorts | 3 | needs-refine | Antigravity Hydrogen (high) | h13, p03 | – | – |  |
 | p07-thumbnails | 2 | needs-refine | Antigravity Hydrogen (medium) | g10, g11, c02 | – | – |  |
 | p08-music-sfx | 3 | needs-refine | Mistral Vibe Mistral Large 4 (high) | p01, h08 | – | – |  |
-| o04-charts | 3 | needs-refine | Antigravity Hydrogen (high) | o01, h12 | – | – |  |
-| o05-ticker | 2 | running | Antigravity Hydrogen (medium) | o01, h08 | wp/o05-ticker | – | Expanded by Opus (HANDOFF 6): full section in E6; CONTRACTS 11 ticker items gain year? and god_id?. Launched on antigravity_zach Hydrogen (medium), pipelined on Sonnet-approved wp/o01-overlay-server-r2 (62c7b2d); merges after the o01 group |
+| o04-charts | 3 | running | Antigravity Hydrogen (high) | o01, h12 | wp/o04-charts | – | Expanded by Opus (HANDOFF 6) with dataviz rules (validated dark categorical steps, one axis, legend + direct labels); CONTRACTS 8.2 show_chart row. Launched on antigravity_zach Hydrogen (high), pipelined on wp/o01-overlay-server-r2 (62c7b2d) |
+| o05-ticker | 2 | review | Antigravity Hydrogen (medium) | o01, h08 | wp/o05-ticker (2401b0e) | – | Expanded by Opus; CONTRACTS 11 ticker year?/god_id?. Built on antigravity_zach, pipelined on o01-r2 (make check 2028 py, 517 C#). Kiro Gate 1 running. Check heads.css bottom 52px vs the 56 px ticker band. Merges after the o01 group |
 
 ## Phase 4
 
