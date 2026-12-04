@@ -323,7 +323,9 @@ async def test_backoff_grows_and_caps_while_the_bridge_is_down(
     assert [record.message for record in caplog.records] == ["chronicle bridge is down"]
 
 
-async def test_backoff_resets_after_a_successful_poll(tmp_path, fake_world: FakeWorld, caplog) -> None:
+async def test_backoff_resets_after_a_successful_poll(
+    tmp_path, fake_world: FakeWorld, caplog
+) -> None:
     sleeps: list[float] = []
     app = make_app(fake_world)
     client = FakeBridgeClient(app)

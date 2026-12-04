@@ -1,8 +1,10 @@
-"""Publish, predicate subscribe, fan-out, and a full subscriber queue."""
+"""Publish, eager subscriptions, a full queue, and a bad predicate."""
 
 from __future__ import annotations
 
 import asyncio
+import gc
+import logging
 from datetime import UTC, datetime
 
 from events_support import MemoryWriter
@@ -18,13 +20,14 @@ WALL = datetime(2026, 12, 4, 12, 0, 0, tzinfo=UTC)
 IMPORTANCE = ImportanceConfig(importance={"god_spoke": 35}, attribution={})
 
 
-def _bus(tmp_path, *, writer=None) -> InMemoryEventBus:
+def _bus(tmp_path, *, writer=None, now=None) -> InMemoryEventBus:
     episode = Episode.create(tmp_path, "live", now=WALL)
     return InMemoryEventBus(
         episode,
         IMPORTANCE,
         clock_of=lambda: FixedClock(WALL, rec=3.0),
         writer=writer,
+        now=now,
     )
 
 
@@ -158,6 +161,96 @@ async def test_seq_continues_from_the_log(tmp_path) -> None:
     rows = list(JsonlReader(episode.path / "events.jsonl", Event))
     assert [row.seq for row in rows] == [1, 2]
     assert rows[1].text == "two"
+
+
+async def test_subscribe_then_publish_then_iterate(tmp_path) -> None:
+    """Registration happens in subscribe(), not on the first __anext__."""
+    bus = _bus(tmp_path, writer=MemoryWriter())
+    sub = bus.subscribe()
+    await bus.publish_hub("city_new", text="rose")
+    event = await asyncio.wait_for(sub.__anext__(), timeout=1)
+    assert event.type == "city_new"
+    assert event.text == "rose"
+    assert sub.dropped == 0
+    await sub.aclose()
+    assert bus._subscribers == []
+    await sub.aclose()
+
+
+async def test_async_with_unregisters(tmp_path) -> None:
+    bus = _bus(tmp_path, writer=MemoryWriter())
+    async with bus.subscribe() as sub:
+        await bus.publish_hub("note", text="hi")
+        event = await sub.__anext__()
+        assert event.text == "hi"
+    assert bus._subscribers == []
+
+
+def test_an_abandoned_subscription_unregisters(tmp_path) -> None:
+    bus = _bus(tmp_path, writer=MemoryWriter())
+    sub = bus.subscribe()
+    assert len(bus._subscribers) == 1
+    del sub
+    gc.collect()
+    assert bus._subscribers == []
+
+
+async def test_a_raising_predicate_is_skipped(tmp_path, caplog) -> None:
+    bus = _bus(tmp_path, writer=MemoryWriter())
+
+    def boom(_event: Event) -> bool:
+        raise RuntimeError("nope")
+
+    bad = bus.subscribe(boom)
+    good = bus.subscribe()
+    with caplog.at_level(logging.ERROR, logger="aigod.events.bus"):
+        await bus.publish_hub("note", text="ok")
+    event = await good.__anext__()
+    assert event.text == "ok"
+    assert bad.dropped == 0
+    assert any("subscriber predicate failed" in record.message for record in caplog.records)
+
+
+async def test_god_action_is_remembered_before_fanout(tmp_path) -> None:
+    bus = _bus(tmp_path, writer=MemoryWriter())
+    seen: list[int] = []
+
+    def spy(event: Event) -> bool:
+        if event.type == "god_action":
+            seen.append(len(bus._attributor._actions))
+        return False
+
+    sub = bus.subscribe(spy)
+    await bus.publish_hub(
+        "god_action",
+        text="acted",
+        caused_by="ignis",
+        year=3,
+        game_time=9.0,
+        x=1,
+        y=2,
+    )
+    assert seen == [1]
+    await sub.aclose()
+
+
+async def test_overflow_warning_is_rate_limited(tmp_path, caplog) -> None:
+    times = [0.0]
+    bus = _bus(tmp_path, writer=MemoryWriter(), now=lambda: times[0])
+    sub = bus.subscribe()
+    with caplog.at_level(logging.WARNING, logger="aigod.events.bus"):
+        for index in range(SUBSCRIBER_QUEUE_LIMIT + 3):
+            await bus.publish_hub("note", text=f"n{index}")
+        assert sub.dropped == 3
+        assert _overflows(caplog) == 1
+        times[0] = 30.0
+        await bus.publish_hub("note", text="later")
+    assert sub.dropped == 4
+    assert _overflows(caplog) == 2
+
+
+def _overflows(caplog) -> int:
+    return sum(1 for record in caplog.records if "subscriber queue overflow" in record.message)
 
 
 async def _until(ready) -> None:
