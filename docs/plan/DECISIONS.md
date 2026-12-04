@@ -1,0 +1,74 @@
+# Decisions
+
+Status values: **decided** (agents must follow), **default** (decided for now; the user may change it), **open** (needs the user; work that depends on it waits).
+
+Agents: do not reopen a decided or default item. If your task conflicts with one, stop and ask.
+
+## Architecture
+
+### D-01 Extend upstream with a companion plugin, do not fork — default
+AiGodBridge is a separate BepInEx plugin. It declares `[BepInDependency("com.fullya99.worldbox-mcp.bridge")]`. At startup it gets WorldBoxBridge's `CommandRegistry` by reflection (`Plugin._bridge` → `HttpBridge._registry`) and calls `Register(ICommand)` for each `aigod_*` command.
+- Why: one port, one token, one main-thread dispatcher, and no merge work when upstream updates. `ICommand`, `RequestContext` and `MainThreadDispatcher` are public.
+- Risk: the two private field names can change in a later upstream version. All reflection sits in one file (`src/Game/UpstreamRegistryHook.cs`). If it fails, the plugin logs one error and stays inert.
+- Fallback: fork upstream into `vendor/` and register commands at compile time.
+
+### D-02 Thin bridge, smart hub — decided
+Game code exposes primitives only. Mana, roles, turns, speech, rules and recording live in the Python hub. Only the hub holds the bridge token. WorldBoxBridge runs in legacy single-token mode; its own multi-agent session layer is not used.
+
+### D-03 AiGodBridge binds to the game at compile time — decided
+It references a **publicized** `Assembly-CSharp.dll` (package `BepInEx.AssemblyPublicizer.MSBuild`, `Publicize="true"`), so internal members such as `MoveCamera.instance` are usable. The compiler then catches API changes after a game update. Upstream uses reflection only; we do not copy that style.
+
+### D-04 Record everything, cut later; snapshots only for branches — decided
+WorldBox does not replay the same way twice. Do not build features that assume re-simulation gives the same result. OBS records the whole episode. Cues and events carry `rec_time`, and editing cuts from the recording. Snapshots give "what-if" branches (each branch is a new episode) and safety saves.
+
+### D-05 History comes from the game's own database — decided
+The game writes yearly stats for every world, kingdom, city, clan, culture, family, language, religion, subspecies, war, army and alliance, plus every WorldLog message, to `stats.s3db` (SQLite, ~110 tables). `aigod.stats` reads a temporary copy of it. The live chronicle hook (g01) is only for push events with low latency.
+
+### D-06 Overlays: OBS browser source first, small in-game markers second — decided
+Portraits, subtitles, charts, ticker and title cards are web pages served by the hub. They appear as an OBS browser source. In the game, only small markers: god sigils at impact points, name tags, short speech bubbles.
+
+### D-07 God characters are made once per god, by one image model — default
+At first use, each god writes its own character sheet (text). The hub sends the appearance prompt to **one** configured image backend and stores 4 expressions (neutral, angry, pleased, shocked) in `data/gods/<god_id>/portraits/`. They are reused across episodes. Nothing is generated mid-episode.
+
+### D-08 Voices: pluggable TTS, local by default — default
+Default engine: Kokoro (local). Fallback: Piper. Cloud engines are optional adapters. Always write one WAV file per line plus a cue entry. Live playback during recording is optional (per episode).
+
+### D-09 Gods connect to one multi-tenant MCP server — decided
+The hub is one MCP server on `/mcp` (Streamable HTTP). Each god has its own bearer token. The token decides the god's identity and role. The in-process runner (h14) calls the same tool functions directly. External clients and the runner can be mixed in one episode.
+
+### D-10 Balance numbers live in config — default
+Mana costs, regen, discounts, cooldowns and power tiers are in `config/balance.toml`. Defaults are in CONTRACTS.md §9.3. Tuning needs no code change.
+
+### D-11 Only the director controls time — default
+`pause`, `resume` and `set_speed` are allowed only for the `director` role (and `human`). Other gods call `request_time_change`; the director decides. With no director in the episode, the hub applies requests itself, at most one change every 30 real seconds.
+
+### D-12 Stack — decided
+C#: net472, C# 10, BepInEx 5.4.23, HarmonyX. Python: 3.12, uv, pydantic v2, `mcp` 2.x, httpx, starlette + uvicorn, pytest. Web: plain HTML + ES modules, no build step. Video: ffmpeg (system binary), OpenTimelineIO, DaVinci Resolve scripting.
+
+### D-13 Everything except game behavior is tested without the game — decided
+See ARCHITECTURE.md §8. Agents never need the game. Humans run `LIVE_TESTS.md`.
+
+### D-14 Drop-in registration — decided
+Commands, tools, fake handlers and live checks are discovered by convention. Parallel agents add files; they never edit a shared list. See AGENTS.md.
+
+### D-15 IDs and time — decided
+- `god_id`: `^[a-z][a-z0-9_]{1,31}$`.
+- `episode_id`: `YYYYMMDD-HHMMSS-<slug>` (UTC).
+- Time fields: `wall_time` (ISO 8601 UTC string), `game_time` (game's double timestamp), `year` (int, from `Date.getYear`), `rec_time` (float seconds since OBS recording start, or null when not recording).
+- Coordinates: tile x/y as used by upstream (origin bottom-left, same as `worldbox_get_tile`).
+
+### D-16 Event attribution is a labeled guess — default
+A game event is attributed to a god when the god acted within 20 tiles and 2 in-game years before it, and the god's power category can cause that event type (table in CONTRACTS.md §3.3). Such events carry `attribution: "heuristic"`. Direct effects of a hub action carry `attribution: "direct"`.
+
+## Open (needs the user)
+
+| Id | Question | Default used until answered | Blocks |
+|---|---|---|---|
+| O-01 | Art style for god portraits (pixel art, painterly, stained glass, ...) | painterly fantasy bust portrait, transparent background | c02 final assets only |
+| O-02 | Which image model / API for portraits | adapter interface + `openai_images` and `local_file` backends; user picks in config | c02 live use |
+| O-03 | Which LLMs play which gods, and the cost cap per episode | gods.example.toml lists placeholders; runner refuses to start without `budget_usd` | h14 live use |
+| O-04 | Cloud TTS allowed? (quality vs cost) | local only (Kokoro, Piper) | c03 cloud adapter |
+| O-05 | Streaming platform(s): Twitch, YouTube, both, none | build both adapters; disabled in config | a01, a02 live use |
+| O-06 | Content tone limits for gods (violence wording, insults between gods) | PG-13 wording rules in persona prompts | h15 |
+| O-07 | Video formats to prioritize first (long documentary, Shorts, live stream) | long documentary first | phase order of p05–p11 |
+| O-08 | Routing policy says web research goes to `antigravity:gemini-3.8-flash`, but that model is not offered now (only `gemini-4-hydrogen`) | no web-research units are planned; ask before adding one | none today |

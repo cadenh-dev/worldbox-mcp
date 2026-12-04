@@ -1,0 +1,79 @@
+{
+  "goal": "Wave 1 of the AI God plan: create the repository skeleton (f01-scaffold) so later work packages only add files.",
+  "mode": "delegated",
+  "ignore_cost": false,
+  "units": [
+    {
+      "id": "f01-scaffold",
+      "title": "f01-scaffold: Repository skeleton",
+      "role": "implementation",
+      "objective": "Create the empty hub, bridge, overlay and config structure with build files, default configs and a passing make check.",
+      "depends_on": [],
+      "isolation": "worktree",
+      "mode": "async",
+      "target": {
+        "providerInstanceId": "opencode",
+        "model": "opencode/deepseek-v4.1-flash-free",
+        "options": {
+          "variant": "high"
+        }
+      },
+      "write_scope": [
+        "Makefile",
+        ".gitignore",
+        "config/hub.toml",
+        "config/gods.example.toml",
+        "config/balance.toml",
+        "config/importance.toml",
+        "config/scenarios/.gitkeep",
+        "hub/pyproject.toml",
+        "hub/uv.lock",
+        "hub/README.md",
+        "hub/src/aigod/**/__init__.py",
+        "hub/src/aigod/core/cli.py",
+        "hub/tests/conftest.py",
+        "hub/tests/test_smoke.py",
+        "hub/tests/fakes/__init__.py",
+        "hub/tests/fakes/handlers/__init__.py",
+        "hub/livecheck/__init__.py",
+        "hub/livecheck/checks/__init__.py",
+        "mods/AiGodBridge/AiGodBridge.csproj",
+        "mods/AiGodBridge/src/Core/.gitkeep",
+        "mods/AiGodBridge/src/Commands/.gitkeep",
+        "mods/AiGodBridge/src/Game/.gitkeep",
+        "mods/AiGodBridge/tests/AiGodBridge.Tests/AiGodBridge.Tests.csproj",
+        "mods/AiGodBridge/tests/AiGodBridge.Tests/SmokeTests.cs",
+        "overlay/shared/.gitkeep",
+        "overlay/overlay/.gitkeep",
+        "overlay/dashboard/.gitkeep",
+        "overlay/tree/.gitkeep"
+      ],
+      "acceptance": [
+        "make check passes (ruff check, ruff format --check, pytest, dotnet build, dotnet test).",
+        "cd hub && uv run aigod --version prints 0.1.0.",
+        "dotnet build mods/AiGodBridge -c Release produces AiGodBridge.dll (no plugin class yet).",
+        "hub/tests/test_smoke.py imports every package listed in docs/plan/ARCHITECTURE.md section 3.",
+        "aigod/core/commands/ discovery works: a module that defines register(subparsers) is picked up without editing cli.py (covered by a test).",
+        "config/*.toml files match CONTRACTS.md section 9 and importance.toml covers GAME_API.md section 3 and CONTRACTS.md sections 3.2 to 3.4.",
+        "git diff --name-only main...wp/f01-scaffold lists only paths inside the write scope."
+      ],
+      "commands": [
+        "make check",
+        "cd hub && uv run aigod --version"
+      ],
+      "deliverable": "Commits on branch wp/f01-scaffold in the delegate worktree; report with test output.",
+      "brief": "ROLE: implementation\nOBJECTIVE: Complete work package f01-scaffold (\"Repository skeleton\") exactly as its section specifies.\n\nCONTEXT\n- Repository: /home/cadenh/Documents/T3Code/projects/worldbox-mod-ai-god (use the worktree you are given)\n- Base branch: main, at the commit that contains docs/plan/ (run `git log -1 --oneline` to see it). Create and work on branch wp/f01-scaffold.\n- Read first, in this order, and nothing else unless the WP says so:\n  1. AGENTS.md\n  2. docs/plan/tasks/E0-foundation.md: the \"Epic context\" section, then the \"f01-scaffold\" section\n  3. docs/plan/ARCHITECTURE.md sections 3 and 7; docs/plan/CONTRACTS.md sections 3.2-3.4 and 9; docs/plan/GAME_API.md section 3 (WorldLog ids only)\n  4. mods/UnlockEverything/UnlockEverything.csproj (model for the new csproj; do not edit it)\n- Environment: Linux. .NET 8 SDK in ~/.dotnet: run `export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH` first. uv for Python 3.12. The game is installed at $HOME/.local/share/Steam/steamapps/common/worldbox but you must not start it.\n\nWRITE SCOPE\n- Makefile\n- .gitignore\n- config/hub.toml\n- config/gods.example.toml\n- config/balance.toml\n- config/importance.toml\n- config/scenarios/.gitkeep\n- hub/pyproject.toml\n- hub/uv.lock\n- hub/README.md\n- hub/src/aigod/**/__init__.py\n- hub/src/aigod/core/cli.py\n- hub/tests/conftest.py\n- hub/tests/test_smoke.py\n- hub/tests/fakes/__init__.py\n- hub/tests/fakes/handlers/__init__.py\n- hub/livecheck/__init__.py\n- hub/livecheck/checks/__init__.py\n- mods/AiGodBridge/AiGodBridge.csproj\n- mods/AiGodBridge/src/Core/.gitkeep\n- mods/AiGodBridge/src/Commands/.gitkeep\n- mods/AiGodBridge/src/Game/.gitkeep\n- mods/AiGodBridge/tests/AiGodBridge.Tests/AiGodBridge.Tests.csproj\n- mods/AiGodBridge/tests/AiGodBridge.Tests/SmokeTests.cs\n- overlay/shared/.gitkeep\n- overlay/overlay/.gitkeep\n- overlay/dashboard/.gitkeep\n- overlay/tree/.gitkeep\n\nDO NOT TOUCH\n- Any path outside the write scope, including docs/plan/**, docs/upstream/**, AGENTS.md and mods/UnlockEverything/**.\n- Do not add dependencies beyond the ones the f01 section lists. Do not reformat unrelated files.\n- Keep the existing bin/ and obj/ lines in .gitignore.\n\nACCEPTANCE\n- make check passes (ruff check, ruff format --check, pytest, dotnet build, dotnet test).\n- cd hub && uv run aigod --version prints 0.1.0.\n- dotnet build mods/AiGodBridge -c Release produces AiGodBridge.dll (no plugin class yet).\n- hub/tests/test_smoke.py imports every package listed in docs/plan/ARCHITECTURE.md section 3.\n- aigod/core/commands/ discovery works: a module that defines register(subparsers) is picked up without editing cli.py (covered by a test).\n- config/*.toml files match CONTRACTS.md section 9 and importance.toml covers GAME_API.md section 3 and CONTRACTS.md sections 3.2 to 3.4.\n- git diff --name-only main...wp/f01-scaffold lists only paths inside the write scope.\n\nCOMMANDS\n- make check\n- cd hub && uv run aigod --version\n\nDELIVERABLE\n- Commits on wp/f01-scaffold. There is no git remote yet: leave the branch in the worktree and say so. Do not push to main.\n\nREPORT\n- Changed files; commands and results (paste the last lines of test output); any extra that failed to resolve and which package you dropped; what needs the live game; open questions.\n\nRULES\n- Do the work yourself. Do not start subagents.\n- Use the checkout you are given; do not create a worktree.\n- Do not modify files outside the write scope. Do not touch secrets. Do not start WorldBox, Steam or OBS.\n- If the WP is unclear or conflicts with CONTRACTS.md, stop and ask one specific question with the options you considered.\n"
+    }
+  ],
+  "integration": {
+    "order": [
+      "f01-scaffold"
+    ],
+    "tests": [
+      "make check"
+    ],
+    "review": true,
+    "notes": "Depth 2: the parent reads the diff (Gate 3) instead of a review unit. Merge with a merge commit, run make check on main, then update STATUS.md and launch Wave 2 (f02, f04). Before launch: commit the plan to main and run the offpeak-scheduler gate for the DeepSeek target."
+  },
+  "fallback": "If the DeepSeek free target is rate-limited or deferred by the off-peak gate, report it and ask the user before switching to cursor:composer-2.5. Never route this unit to a Claude model."
+}

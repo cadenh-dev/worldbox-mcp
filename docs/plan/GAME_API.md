@@ -1,0 +1,129 @@
+# WorldBox game API notes (for AiGodBridge)
+
+Researched on the installed build: WorldBox native Linux, Unity 2022.3.60f1 (Mono), `Assembly-CSharp.dll` decompiled with ILSpy 8.2 on 2026-12-03. Upstream WorldBoxBridge is 0.6.0. Names below are exact. Line numbers are approximate and help you find code in a decompile.
+
+**How to look up more:** decompile once, then grep.
+```
+export DOTNET_ROOT=$HOME/.dotnet PATH=$HOME/.dotnet:$PATH DOTNET_ROLL_FORWARD=Major
+M=$HOME/.local/share/Steam/steamapps/common/worldbox/worldbox_Data/Managed
+~/.dotnet/tools/ilspycmd -p -o /tmp/wb-decomp -r $M $M/Assembly-CSharp.dll
+grep -rn "void startWar" /tmp/wb-decomp
+```
+Put the decompile outside the repo. Never commit decompiled game code.
+
+**Mark every API you use but did not find here** in your report, so this file can be updated.
+
+## 1. Upstream WorldBoxBridge (public API we use)
+
+| Item | Kind | Notes |
+|---|---|---|
+| `WorldBoxBridge.Commands.ICommand` | public interface | `Name`, `Category` (`CommandCategory` enum), `Description`, `ArgsSchema` (JObject), `RequiresMainThread`, `Task<object?> ExecuteAsync(JObject args, RequestContext ctx, CancellationToken ct)` |
+| `WorldBoxBridge.Session.RequestContext` | public readonly struct | caller identity; we ignore it (hub is the only caller) |
+| `WorldBoxBridge.Threading.MainThreadDispatcher` | public static | `RunOnMainThreadAsync<T>(...)`, `RunPerFrameOnMainThreadAsync<T>(...)` |
+| `WorldBoxBridge.Commands.Action.BridgeRejectionException` | exception → error codes | check its constructor in the upstream source before use |
+| Plugin GUID | `"com.fullya99.worldbox-mcp.bridge"` | use in `[BepInDependency]` |
+| Registry path (private) | `Plugin._bridge` (HttpBridge) → `HttpBridge._registry` (CommandRegistry) → `Register(ICommand)` | reflection, only in `src/Game/UpstreamRegistryHook.cs` (D-01) |
+
+If `RequiresMainThread` is `true`, upstream runs `ExecuteAsync` on the main thread. Do not `await` inside such a command (see the long remark in upstream `ICommand.cs`). Write one synchronous body and return `Task.FromResult(...)`.
+
+Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/WorldBoxBridge/Commands/Read/ListKingdomsCommand.cs` as a worked example of a command.
+
+## 2. World access
+
+| Need | API |
+|---|---|
+| The world | `World.world` (static `MapBox`), also `MapBox.instance` |
+| Tile | `World.world.GetTile(int x, int y)` → `WorldTile` (null when out of bounds) |
+| Map size | `MapBox.width`, `MapBox.height` (check field names; upstream `WorldAccess.cs` reads them) |
+| Current game time | `World.world.getCurWorldTime()` (double); `World.world.map_stats.world_time` |
+| Year | `Date.getCurrentYear()`; `Date.getYear(double timestamp)` |
+| Paused | `Config.paused` |
+| Managers (fields on `MapBox`) | `units` (ActorManager), `kingdoms`, `kingdoms_wild`, `cities`, `wars`, `plots`, `alliances`, `clans`, `cultures`, `books`, `subspecies`, `religions`, `languages`, `families`, `armies`, `items` (ItemManager), `diplomacy` (DiplomacyManager), `buildings`; internal: `era_manager` (WorldAgeManager), `world_laws` (WorldLaws), `nameplate_manager`, `save_manager`, `map_stats` |
+| Object by id | every manager inherits `SystemManager<T,D>.get(long id)` → object or null |
+| Iterate | managers implement `IEnumerable<T>` (`foreach (var k in World.world.kingdoms)`) |
+
+## 3. Chronicle (g01)
+
+- Every log entry calls the extension method `WorldLogMessageExtensions.add(this WorldLogMessage msg)` (static class `WorldLogMessageExtensions`). It calls `HistoryHud.instance.newHistory(msg)` and `DBInserter.insertLog(msg)`. **Hook this method with a Harmony postfix.**
+- `WorldLogMessage` properties: `asset_id`, `timestamp` (int), `special1..3`, `color_special_1..3`, `unit_id` (long, -1 = none), `kingdom_id` (long, -1 = none), `x`, `y` (int?), `location` (Vector2).
+- `WorldLog` (static helpers `logNewKing`, `logKingDead`, `logNewWar`, …) creates messages; you do not need to patch them.
+- Asset ids (`WorldLogLibrary`): `king_new king_left king_fled_capital king_fled_city king_dead king_killed favorite_dead favorite_killed city_new log_city_revolted diplomacy_war_ended diplomacy_war_started total_war_started alliance_new alliance_dissolved kingdom_new kingdom_destroyed kingdom_shattered kingdom_fractured kingdom_royal_clan_new kingdom_royal_clan_changed kingdom_royal_clan_dead city_destroyed worldlog_disaster_tornado worldlog_disaster_meteorite worldlog_disaster_hellspawn worldlog_disaster_earthquake worldlog_disaster_greg_abominations worldlog_disaster_ice_ones worldlog_disaster_sudden_snowman worldlog_disaster_garden_surprise worldlog_disaster_dragon_from_farlands worldlog_disaster_bandits worldlog_disaster_alien_invasion worldlog_disaster_biomass worldlog_disaster_tumor worldlog_disaster_heatwave worldlog_disaster_evil_mage worldlog_disaster_underground_necromancer worldlog_disaster_mad_thoughts` (ignore `auto_tester`).
+- The postfix runs on the main thread. Copy the fields into a plain struct and push it into a lock-protected ring buffer (`src/Core/EventRing.cs`). Do no other work there.
+
+## 4. Stats database (h12, read by Python)
+
+- File: `~/.config/unity3d/mkarpenko/WorldBox/stats.s3db` (SQLite). `DBManager` deletes and replaces it when a world loads (`loadDBFrom`), so always open a **copy**.
+- Tables: `<Meta>Yearly<N>` for Meta in `World Kingdom City Clan Culture Family Language Religion Subspecies War Army Alliance` and N in `1 5 10 50 100 500 1000 5000 10000` (rows every N years). Plus `WorldLogMessage` and `KingdomData`.
+- Common columns: `id` (meta id), `timestamp` (game time; convert with the `Date.getYear` formula), then counters. Examples: KingdomYearly has `population adults children boats army sick hungry starving happy kills deaths births joined left moved migrated territory buildings homeless housed food families males females cities renown …`; WarYearly has `population_attackers population_defenders army_attackers army_defenders deaths_attackers deaths_defenders …`.
+- Year formula (from `Date.cs`, exact): `year0 = int(t / 60.0)`, `year = year0 + 1`; `month = int((t - year0 * 60) / 5) + 1` (12 months of 5 game-seconds; 60 game-seconds per year). Port it exactly in h12 and test it.
+- Writes are batched (`DBInserter`), so the newest year can lag by a few seconds.
+
+## 5. Actors (g02, g03, g04)
+
+| Need | API |
+|---|---|
+| Find | `World.world.units.get(id)` |
+| Name | `actor.getName()`; set: `actor.data.setName(string)` (on `NanoObject`/data — verify which object has `setName(string pName, bool pTrack=true)`) |
+| Traits | `actor.addTrait(string id, bool pRemoveOpposites=false)` → bool; `actor.removeTrait(string id)`; `actor.hasTrait(string id)`; `actor.clearTraits()` |
+| Trait catalogs | `AssetManager.traits` (actor), `culture_traits`, `religion_traits`, `kingdoms_traits`, `clan_traits`, `language_traits`, `subspecies_traits` (each has `.list`) |
+| Favorite | `actor.isFavorite()`, `actor.switchFavorite()` |
+| Parents | `actor.data.parent_id_1`, `parent_id_2` (long, -1 = none) |
+| Links | `actor.kingdom`, `actor.city`, `actor.clan`, `actor.culture` (+ check `religion`, `language`, `family`, `subspecies` fields) |
+| Equipment | `actor.equipment` (`ActorEquipment`, enumerable of `ActorEquipmentSlot`). Create: `World.world.items.generateItem(EquipmentAsset asset, Kingdom k=null, string who=null, int tries=1, Actor a=null, ...)`. Put on: `slot.setItem(Item item, Actor actor)`. Catalog: `AssetManager.items.list` (EquipmentAsset; check field for slot type) |
+| Move | `actor.goTo(WorldTile tile, bool pPathOnWater=false, ...)` |
+| Attack | `actor.setAttackTarget(BaseSimObject target)` |
+| Built-in possession | `ControllableUnit` (player mouse/keyboard control). **Not used**: it reads human input. |
+
+## 6. World laws and ages (g05)
+
+- Laws: `World.world.world_laws` (`WorldLaws`): `list`, `dict` (`Dictionary<string, PlayerOptionData>`), `isEnabled(string id)`. Set by changing the `PlayerOptionData` value (check its `boolVal` field) and then calling whatever the laws window calls on toggle (see `WorldLawElement` click handler). Catalog: `AssetManager.world_laws_library`. Ids start with `world_law_` (e.g. `world_law_diplomacy`, `world_law_rebellions`, `world_law_old_age`, `world_law_hunger`, `world_law_kingdom_expansion`, `world_law_disasters_nature`, `world_law_civ_army`, …).
+- Ages: `World.world.era_manager` (`WorldAgeManager`): `getCurrentAge()`, `getNextAge()`, `getTimeTillNextAge()`, `isPaused()`, `togglePlay(bool)`, `startNextAge(float progress=0)`, `setAgeToSlot(WorldAgeAsset, int slot)`, `getCurrentSlotIndex()`, `getNextSlotIndex()`, `setCurrentSlotIndex(int, float)`. Catalog: `AssetManager.era_library`. Ids: `age_hope age_sun age_dark age_tears age_moon age_chaos age_wonders age_ice age_ash age_despair age_unknown`.
+- To set "now": put the asset in the next slot, then `startNextAge()`. To set "next": `setAgeToSlot(asset, getNextSlotIndex())`.
+
+## 7. Diplomacy (g06)
+
+| Need | API |
+|---|---|
+| Start war | `World.world.diplomacy.startWar(Kingdom attacker, Kingdom defender, WarTypeAsset type, bool pLog=true)` (internal; publicized) |
+| End war | `World.world.wars.endWar(War war, WarWinner winner = WarWinner.Nobody)` |
+| War types | `AssetManager.war_types_library` |
+| Alliance | `World.world.alliances.newAlliance(Kingdom a, Kingdom b)`, `dissolveAlliance(Alliance)`; `alliance.join(Kingdom, bool recalc=true, bool force=false)`, `alliance.leave(Kingdom)` |
+| Rebellion | `DiplomacyHelpersRebellion.startRebellion(Actor leader, Plot plot, bool checkHappiness)`. Simplest route: start the `rebellion` plot with the city leader as author (see §8). |
+
+## 8. Plots (g07)
+
+- `World.world.plots` (`PlotManager`): `tryStartPlot(Actor author, PlotAsset asset, bool forced=true)`, `newPlot(Actor, PlotAsset, bool forced)`, `cancelPlot(Plot)`.
+- Catalog: `AssetManager.plots_library`. Ids: `rebellion new_war alliance_create alliance_join alliance_destroy attacker_stop_war new_book new_language new_religion new_culture clan_ascension culture_divide religion_schism language_divergence summon_meteor_rain summon_earthquake summon_thunderstorm summon_stormfront summon_hellstorm summon_demons summon_angles summon_skeletons summon_living_plants big_cast_coffee big_cast_bubble_shield big_cast_madness big_cast_slowness cause_rebellion`.
+
+## 9. Meta objects, families, books (g08, g09)
+
+- Each manager in §2 holds objects with `id`, `name`/`getName()`, `data` (has `created_time`), and usually `countUnits()` or similar for population (check per type).
+- Kingdom: `kingdom.culture`, `.language`, `.religion`, `getReligion()`, `getColor()`, `location`.
+- Families: `World.world.families`; family tree comes from actor `parent_id_1/2` (walk up with `units.get`; walking down needs a scan of living units, limit it).
+- Books: `World.world.books` (`BookManager`): `generateNewBook(Actor)`, `newBook(Actor)`, `copyBook`, `burnBook`. `BookData` fields: `book_type`, `author_name`, `author_clan_name`, `author_kingdom_name`, `author_city_name`, `language_name`, `culture_name`, `religion_name`, `times_read`. No text field.
+
+## 10. Camera (g10)
+
+- `MoveCamera.instance` (internal static). Instance methods: `focusOn(Vector3 pos)`, `focusOn(pos, Action reached, Action cancelled)`, `focusOnAndFollow(Actor, Action, Action)`, `forceZoom(float)`, `setTargetZoom(float)`, `getTargetZoom()`. Static: `setFocusUnit(Actor)`, `getFocusUnit()`, `clearFocusUnitOnly()`, `hasFocusUnit()`.
+- Smooth moves: write our own tween (a MonoBehaviour created by the plugin) that sets the camera transform position and zoom each frame, with the easing math in `src/Core/Easing.cs`. Read `MoveCamera.update()` first to avoid fighting it (it also moves the camera); disable its follow while tweening.
+- Tile → world position: check how `focusOn` is called from tile code (search `focusOn(` callers); tiles have a `posV3` or similar.
+
+## 11. UI (g11)
+
+- Clean plate: `Config.ui_main_hidden` (bool). The `H` hotkey flips it (`HotkeyLibrary.hide_ui`).
+- Map layers (kingdom borders, city zones, etc.): **not researched yet.** g11 starts with a research step: find the map-mode toggles (search `MetaZoneDrawAction`, `PlayerConfig` options like `map_kingdom_layer`, and the zone toggle buttons) and document the layer ids here.
+
+## 12. Markers and name tags (g12)
+
+- The game has `NameplateManager` (internal, `World.world.nameplate_manager`) for kingdom/city name plates. Do not reuse it for god markers; it is rebuilt every frame from game data.
+- Plan: our own world-space canvas (Unity `Canvas` in `RenderMode.WorldSpace`, or screen-space with world→screen conversion each frame) owned by AiGodBridge. Text via `UnityEngine.UI.Text` with the game's font (find a font asset used by `NameplateText`). Sigil = colored sprite (generate a circle texture at runtime).
+
+## 13. Saves (h11 uses upstream; listed for reference)
+
+- Upstream `save_world {folder}` / `load_world {folder}` already work and resolve names under `saves/`.
+- Game API: `SaveManager.saveWorldToDirectory(string folder, bool compress=true, bool checkFolder=true)`, `SaveManager.saveMapData(...)`, `save_manager.loadWorld(string path, bool workshop=false)`.
+- A save folder includes the stats DB (`DBManager.loadDBFrom` copies it back on load).
+
+## 14. Unlocks (done: UnlockEverything plugin)
+
+`DebugConfig.setOption(DebugOption.UnlockAllTraits|UnlockAllEquipment|UnlockAllGenes|UnlockAllActors|UnlockAllPlots, true)`; premium via `Config.hasPremium`. See `mods/UnlockEverything/UnlockEverythingPlugin.cs`.

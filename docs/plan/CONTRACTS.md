@@ -1,0 +1,400 @@
+# Contracts
+
+This is the single source of truth for shared shapes. f02 implements §3–§6 and §8 as pydantic models in `hub/src/aigod/contracts/`. C# commands follow §2. If you need a field that is not here, stop and ask.
+
+## 1. Conventions
+
+- JSON keys: `snake_case`. Enums: lowercase strings.
+- Optional fields are omitted or `null`; never empty strings as "no value".
+- Lists that can be long take `limit` (default 50, max 500) and `offset` (default 0) and return `has_more`.
+- Time fields: see DECISIONS D-15. `year` is always present on anything that happens in the game.
+- Ids from the game (actor, kingdom, city, war, alliance, plot, book, meta objects) are `long` in C# and `int` in JSON.
+- Colors: `"#RRGGBB"`.
+
+## 2. Bridge commands (AiGodBridge)
+
+Transport is upstream's: `POST /cmd {"name": "...", "args": {...}}` on port 8723 with the same bearer. Success: `{"ok": true, "result": {...}, "tick": n}`. Errors use upstream codes (`BAD_ARGS`, `UNKNOWN_ASSET`, `OUT_OF_BOUNDS`, `GAME_REJECTED`, `GAME_CRASH`, `MAIN_THREAD_TIMEOUT`). Add `NOT_FOUND`-style cases as `BAD_ARGS` with message `"<kind> <id> not found"`.
+
+Every command name starts with `aigod_`. Every command needs a loaded world unless marked *(no world)*; without one it returns `GAME_REJECTED` with message `"no world loaded"`.
+
+### 2.1 Meta (f04)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_ping` *(no world)* | – | `{plugin_version, game_version, world_loaded, year?}` |
+| `aigod_world_time` | – | `{year, game_time, age_id, paused, speed_id}` |
+
+### 2.2 Chronicle (g01)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_events_since` *(no world)* | `cursor:int=0`, `limit:int=200 (1..1000)`, `types?:[str]` | `{events:[RawEvent], next_cursor:int, dropped:int}` |
+
+`RawEvent = {seq:int, asset_id:str, game_time:float, year:int, special1?, special2?, special3?, unit_id?, kingdom_id?, x?, y?}`.
+`seq` starts at 1 and increases by 1 for every captured message, also across world loads. The buffer holds the last 5000 messages. `dropped` = messages older than the buffer that the caller missed. A new world load adds a synthetic event with `asset_id = "aigod_world_loaded"`.
+
+### 2.3 Actors (g02, g03, g04)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_actor_get` | `actor_id` | `ActorDetail` |
+| `aigod_actor_set` | `actor_id`, `name?:str (1..40)`, `favorite?:bool` | `ActorDetail` |
+| `aigod_actor_traits` | `actor_id`, `add:[str]=[]`, `remove:[str]=[]` | `{traits:[str], added:[str], removed:[str], rejected:[{id, reason}]}` |
+| `aigod_traits_list` *(no world)* | `kind: actor\|culture\|religion\|kingdom\|clan\|language\|subspecies` | `{traits:[{id, group, name}]}` |
+| `aigod_items_list` *(no world)* | – | `{items:[{id, slot, name}]}` |
+| `aigod_actor_equip` (g03) | `actor_id`, `item_id`, `material?:str` | `{equipment:[{slot, item_id, name}]}` |
+| `aigod_actor_unequip` (g03) | `actor_id`, `slot` | same |
+| `aigod_actor_order` (g04) | `actor_id`, `action: go_to\|attack\|stop`, `x?`, `y?`, `target_actor_id?` | `{accepted:bool, reason?}` |
+
+`ActorDetail = {id, name, species_id, alive, x, y, age, level, health, max_health, kills, kingdom_id?, city_id?, clan_id?, family_id?, culture_id?, religion_id?, language_id?, parent_ids:[int], is_king, is_city_leader, is_favorite, traits:[str], equipment:[{slot, item_id, name}]}`.
+
+### 2.4 World laws and ages (g05)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_laws_list` | – | `{laws:[{id, enabled}]}` |
+| `aigod_law_set` | `law_id`, `enabled:bool` | `{id, enabled}` |
+| `aigod_age_get` | – | `{current_id, next_id, seconds_to_next, paused}` |
+| `aigod_age_set` | `age_id`, `when: now\|next` | `{current_id, next_id}` |
+
+### 2.5 Diplomacy (g06)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_wars_list` | `limit`, `offset` | `{wars:[{id, name, type_id, attackers:[int], defenders:[int], started_year}], has_more}` |
+| `aigod_war_start` | `attacker_kingdom_id`, `defender_kingdom_id`, `type_id="normal"` | `{war_id}` |
+| `aigod_war_end` | `war_id`, `winner: attackers\|defenders\|nobody` | `{ended:true}` |
+| `aigod_alliances_list` | – | `{alliances:[{id, name, kingdom_ids:[int]}]}` |
+| `aigod_alliance_create` | `kingdom_ids:[int,int]` | `{alliance_id}` |
+| `aigod_alliance_join` | `alliance_id`, `kingdom_id` | `{kingdom_ids}` |
+| `aigod_alliance_dissolve` | `alliance_id` | `{dissolved:true}` |
+| `aigod_city_rebel` | `city_id` | `{new_kingdom_id?}` |
+
+### 2.6 Plots (g07)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_plot_types_list` *(no world)* | – | `{plot_types:[{id, group}]}` |
+| `aigod_plots_list` | `limit`, `offset` | `{plots:[{id, type_id, author_actor_id, state, progress}], has_more}` |
+| `aigod_plot_start` | `author_actor_id`, `type_id` | `{plot_id}` |
+| `aigod_plot_cancel` | `plot_id` | `{cancelled:true}` |
+
+### 2.7 Meta objects and families (g08)
+`MetaType = religion | culture | language | clan | family | subspecies | alliance | army | kingdom | city`.
+
+| Command | Args | Result |
+|---|---|---|
+| `aigod_meta_list` | `type`, `limit`, `offset` | `{items:[MetaSummary], has_more}` |
+| `aigod_meta_get` | `type`, `id` | `MetaSummary & {traits:[str], extra:{...}}` |
+| `aigod_family_tree` | `actor_id`, `up:int=3 (0..6)`, `down:int=2 (0..4)` | `{nodes:[{actor_id, name, alive, is_king, kingdom_id?}], edges:[{parent_id, child_id}]}` |
+
+`MetaSummary = {type, id, name, population, created_year, color_hex?}`.
+
+### 2.8 Books (g09)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_books_list` | `limit`, `offset` | `{books:[{id, name, type_id, author_name, language_name?, religion_name?, times_read}], has_more}` |
+| `aigod_book_create` | `author_actor_id` | `{book_id, name}` |
+| `aigod_book_set` | `book_id`, `name` | `{book_id, name}` |
+
+Book **text** is not stored in the game. The hub stores it (l01).
+
+### 2.9 Camera (g10)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_camera_get` | – | `{x, y, zoom, follow_actor_id?, moving}` |
+| `aigod_camera_move` | `x`, `y`, `zoom?`, `duration_s:float=2.0 (0..30)`, `ease: linear\|in_out\|out = in_out` | `{started:true, eta_s}` |
+| `aigod_camera_follow` | `actor_id`, `zoom?` | `{following:true}` |
+| `aigod_camera_stop` | – | `{stopped:true}` |
+| `aigod_camera_shake` | `strength:float (0..1)`, `duration_s (0..5)` | `{started:true}` |
+| `aigod_camera_fit_world` | `duration_s=1.0` | `{started:true}` |
+
+A new `move` cancels a running move or follow.
+
+### 2.10 UI (g11)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_ui_get` | – | `{main_hidden, layers:{<layer_id>: bool}}` |
+| `aigod_ui_set` | `main_hidden?:bool`, `layers?:{<layer_id>: bool}` | same as get |
+
+`layer_id` values are found by g11 research. g11 reports them; the parent then adds them here and to GAME_API.md §11.
+
+### 2.11 Markers (g12)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_marker_show` | `kind: sigil\|label\|bubble`, `x?`, `y?`, `actor_id?`, `text?:str (≤120)`, `color_hex`, `duration_s:float=4 (0.5..60)`, `god_id?` | `{marker_id}` |
+| `aigod_marker_clear` | `marker_id?` (missing = clear all) | `{cleared:int}` |
+
+Rules: `label` and `bubble` need `text`. A marker needs either `actor_id` (follows the actor) or `x`+`y`. At most 64 markers at once; the oldest is removed first.
+
+### 2.12 Map grid (g13)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_map_grid` | `cell:int=8 (2..32)`, `layer: terrain\|kingdom\|biome` | `{width, height, cell, rows:[str], legend:{<char>: <id>}}` |
+
+One character per cell. Majority value wins inside a cell. At most 62 legend entries (`0-9a-zA-Z`); rarer values map to `?`.
+
+### 2.13 Kingdom and city edits (g14)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_kingdom_set` | `kingdom_id`, `name?`, `color_index?:int` | `MetaSummary` |
+| `aigod_city_set` | `city_id`, `name?` | `MetaSummary` |
+
+## 3. Events
+
+### 3.1 Event (normalized, hub)
+```json
+{
+  "seq": 1532,
+  "type": "king_killed",
+  "source": "game",
+  "year": 142, "game_time": 51234.5,
+  "wall_time": "2026-12-03T19:40:00Z", "rec_time": 812.4,
+  "x": 120, "y": 80,
+  "kingdom_ids": [12], "actor_ids": [5531, 6120],
+  "text": "King Bob of Aletalda was killed by Grug",
+  "params": {"special1": "Aletalda", "special2": "Bob", "special3": "Grug"},
+  "caused_by": "ignis", "attribution": "heuristic",
+  "importance": 70
+}
+```
+| Field | Type | Notes |
+|---|---|---|
+| `seq` | int | Hub sequence, starts at 1 per episode |
+| `type` | str | WorldLog `asset_id` for game events, or a hub type from §3.2 |
+| `source` | `game\|hub\|rules\|audience\|stats` | |
+| `caused_by` | god_id \| `"nature"` \| null | |
+| `attribution` | `direct\|heuristic\|none` | D-16 |
+| `importance` | int 0..100 | From `config/importance.toml`; default 30 |
+
+### 3.2 Hub event types
+`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed`, `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired`, `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`.
+
+### 3.3 Attribution table (default; in `config/importance.toml` under `[attribution]`)
+| Power category (CONTRACTS §9.3 tiers) | Event types it can cause |
+|---|---|
+| `disaster` | `worldlog_disaster_*`, `city_destroyed`, `king_dead`, `kingdom_destroyed` |
+| `spawn_monster` | `king_killed`, `favorite_killed`, `city_destroyed`, `kingdom_destroyed` |
+| `diplomacy` (aigod war/alliance/rebel) | `diplomacy_war_started`, `diplomacy_war_ended`, `alliance_new`, `alliance_dissolved`, `log_city_revolted`, `kingdom_new` |
+| `blessing` / `curse` | `king_new`, `king_dead`, `favorite_dead` |
+
+### 3.4 Default importance (excerpt; full list in `config/importance.toml`)
+`kingdom_destroyed 90`, `king_killed 70`, `diplomacy_war_started 65`, `total_war_started 80`, `city_destroyed 70`, `log_city_revolted 60`, `kingdom_new 55`, `alliance_new 45`, `king_new 40`, `city_new 25`, `worldlog_disaster_* 60`, `god_spoke 35`, `prophecy_resolved 75`.
+
+## 4. Logs
+
+### 4.1 ActionRecord (`decisions.jsonl`)
+`{seq, god_id, role, tool, args, intent?, ok, error_code?, cost, mana_after, year?, wall_time, rec_time?, latency_ms, via: mcp|runner|dashboard, model?, tokens_in?, tokens_out?, usd?}`.
+`intent` is a free-text reason (≤300 chars) the god may pass with any acting tool.
+
+### 4.2 ManaEntry (`mana.jsonl`)
+`{god_id, kind: reserve|commit|refund|regen|grant|bet_stake|bet_payout|answer_prayer, amount, balance_after, ref_seq?, year?, wall_time}`.
+
+## 5. Studio shapes
+
+### 5.1 CharacterSheet (`data/gods/<god_id>/character.json`)
+```json
+{
+  "god_id": "ignis", "name": "Ignis", "title": "Architect of Ash",
+  "domain": "fire and renewal", "personality": "proud, impatient, secretly kind",
+  "appearance_prompt": "bust portrait of a deity made of embers ...",
+  "color_hex": "#E8572A",
+  "voice": {"engine": "kokoro", "voice_id": "am_adam", "speed": 1.0, "pitch": 0.0},
+  "catchphrases": ["From ash, order."],
+  "portraits": {"neutral": "portraits/neutral.png", "angry": "portraits/angry.png", "pleased": "portraits/pleased.png", "shocked": "portraits/shocked.png"},
+  "created_with": {"image_backend": "openai_images", "model": "…", "seed": 1234},
+  "version": 1
+}
+```
+`Emotion = neutral | angry | pleased | shocked`.
+
+### 5.2 SpeechRequest (input of the `speak` tool)
+`{text: str (1..280), emotion: Emotion = neutral, focus?: {x, y}, target_actor_id?: int, audience: all|gods = all}`.
+
+### 5.3 Cue (`cues.jsonl`)
+`{cue_id, kind: speech|camera|sfx|music|title|chapter|overlay|marker, start_rec, end_rec?, god_id?, text?, emotion?, audio_path?, x?, y?, params:{}}`.
+`start_rec`/`end_rec` are `rec_time` values. Paths are relative to the episode folder.
+
+### 5.4 Snapshot (`snapshots.json` is a list)
+`{snapshot_id, save_name, year, wall_time, rec_time?, reason: periodic|pre_destructive|manual|branch_point, trigger_seq?}`. `save_name` = `aigod_<episode_id>_<nnnn>` (resolved by upstream under `saves/`).
+
+### 5.5 Highlight (`exports/highlights.json`)
+`{highlight_id, score: float, title, start_year, end_year, start_rec?, end_rec?, x?, y?, event_seqs:[int], gods:[god_id]}`.
+
+## 6. Rules shapes
+
+### 6.1 Predicate (used by triggers, prophecies, objectives)
+A small JSON form; no code strings.
+```json
+{"all": [
+  {"event": {"type": "city_destroyed", "kingdom_id": 12}},
+  {"stat":  {"meta": "kingdom", "id": 12, "field": "population", "op": "<", "value": 50}},
+  {"year":  {"op": ">=", "value": 200}}
+]}
+```
+Leaves: `event` (matches a new Event; keys are Event fields or `params.*`), `stat` (latest stats row; `op` in `< <= == >= > !=`), `year`, `exists` (`{"meta": "kingdom", "id": 12}`). Combinators: `all`, `any`, `not`.
+
+### 6.2 TriggerRule
+`{rule_id, god_id, when: Predicate | {"at_year": int} | {"in_years": int}, then: {tool, args}, repeat: once|every, max_fires=1, expires_year?, state: armed|fired|expired|cancelled, mana_on_fire: true}`. Mana is charged when it fires. If mana is short, it fails and logs `trigger_fired` with `ok=false`.
+
+### 6.3 Prophecy
+`{prophecy_id, god_id, text, condition: Predicate, deadline_year, stake: int, state: open|fulfilled|failed, resolved_year?}`. Fulfilled pays `stake*2` mana and +renown; failed loses the stake.
+
+### 6.4 Prayer
+`{prayer_id, kingdom_id, city_id?, need: famine|plague|war|monsters|disaster, severity: 1..5, text, patron_god_id?, created_year, expires_year, state: open|answered|ignored|expired, answered_by?}`.
+
+### 6.5 Bet
+`{bet_id, proposer, acceptor?, claim_text, condition: Predicate, deadline_year, stake, state: proposed|active|won|lost|void}`.
+
+### 6.6 Scenario (`config/scenarios/<id>.toml`)
+```toml
+id = "last_pantheon"
+title = "Last Pantheon Standing"
+world = { mode = "generate", template = "default", size = "medium", seed = 42 }   # or { mode = "load", save = "save3" }
+speed = "x5"
+max_years = 300
+gods = ["ignis", "mira"]          # ids from gods.toml
+director = "director"             # optional
+[[objectives]]
+id = "survive"
+god = "*"                         # each god
+predicate = { exists = { meta = "kingdom", id = "$patron" } }
+check = "at_end"                  # or "always"
+points = 100
+```
+
+## 7. Hub internal interfaces
+
+Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in their packages. Fakes for tests live in `hub/tests/fakes/`.
+
+| Protocol | Methods (async unless noted) | Real impl | Fake |
+|---|---|---|---|
+| `BridgePort` | `call(name, args) -> dict`, `health() -> dict` | `aigod.bridge.client` | `fake_bridge` |
+| `Clock` | `now_wall()`, `rec_time() -> float|None` (sync) | `aigod.studio.cues.clock` | `FixedClock` |
+| `EventBus` | `publish(Event)`, `subscribe(filter) -> AsyncIterator[Event]` | `aigod.events.bus` | in-memory |
+| `ManaLedger` | `price(god, tool, args) -> int` (sync; patron checks use a cached ownership grid), `reserve`, `commit`, `refund`, `balance(god)`, `grant(god, amount, kind, ref_seq)` | `aigod.mana` | – |
+| `ServiceContainer` | `get(port_name)`, `set(port_name, impl)` (sync) | `aigod.core.container` | plain dict |
+| `TtsEngine` | `synthesize(text, voice) -> Path` (wav), `voices() -> list` | `aigod.studio.tts.*` | `NullTts` (writes silence) |
+| `ImageBackend` | `generate(prompt, size, seed) -> bytes` (png) | `aigod.studio.images.*` | `SolidColorImages` |
+| `LlmClient` | `chat(messages, tools, model, max_tokens) -> LlmResponse` | `aigod.runner.llm` | `ScriptedLlm` |
+| `ObsPort` | `start_record()`, `stop_record() -> Path`, `set_scene(name)`, `record_status()` | `aigod.studio.obs` | `FakeObs` |
+| `OverlaySink` | `send(OverlayMessage)` | `aigod.overlay` | list recorder |
+
+## 8. Hub MCP tools and errors
+
+### 8.1 Roles
+`god` (acts, spends mana), `director` (time control, camera, cannot act on the world), `narrator` (observe + speak), `observer` (observe only), `human` (everything; no mana unless `human_uses_mana = true`).
+
+### 8.2 Tool list (names gods see)
+| Group (WP) | Tools | Roles |
+|---|---|---|
+| observe (h04) | `world_overview`, `map_summary`, `list_kingdoms`, `list_cities`, `kingdom_detail`, `find_actors`, `actor_detail`, `list_wars`, `list_alliances`, `list_meta`, `family_tree`, `look` (screenshot), `catalog` (powers/actors/traits/items/laws/ages/plots) | all |
+| act (h05) | `cast` (any power; x, y, radius?, pulses?, to?), `cast_path` (power along points), `cast_area` (rect/circle fill), `spawn`, `paint`, `edit_actor` (name/favorite/traits), `equip`, `order_actor`, `set_law`, `set_age`, `start_war`, `end_war`, `make_alliance`, `dissolve_alliance`, `incite_rebellion`, `start_plot`, `cancel_plot`, `rename` | god, human |
+| time (h07) | `pause`, `resume`, `set_speed` (director, human); `request_time_change` (others) | see D-11 |
+| mana (h06) | `mana_status` | all |
+| events (h09) | `subscribe`, `unsubscribe`, `wait_events` (long poll ≤ 60 s), `recent_events` | all |
+| history (h12, h13) | `stats_series`, `history_summary`, `highlights` | all |
+| speech (c04) | `speak` | god, narrator, director, human |
+| memory (c05, c06) | `journal_write`, `journal_read`, `bible_read`, `bible_propose` | all |
+| rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god (list tools: all) |
+| camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean` | director, human |
+| snapshots (h11) | `snapshots`, `branch_from` | director, human |
+| lore (l01) | `write_book` | god, narrator |
+
+Every acting tool accepts an optional `intent` string (§4.1).
+
+### 8.3 Hub error codes (`HubError.code`)
+`UNAUTHORIZED`, `FORBIDDEN_ROLE`, `NOT_YOUR_TURN`, `INSUFFICIENT_MANA`, `COOLDOWN`, `BAD_ARGS`, `NOT_FOUND`, `BRIDGE_UNAVAILABLE`, `GAME_REJECTED`, `BUDGET_EXCEEDED`, `RATE_LIMITED`, `INTERNAL`. Bridge error codes pass through in `detail.bridge_code`.
+
+## 9. Config files
+
+### 9.1 `config/hub.toml`
+```toml
+[hub]      host = "127.0.0.1"   port = 8730   episodes_dir = "episodes"   data_dir = "data"
+[bridge]   url = "http://127.0.0.1:8723"   token_env = "WORLDBOX_MCP_TOKEN"   # empty env → read WorldBoxBridge.cfg
+[game]     dir = "~/.local/share/Steam/steamapps/common/worldbox"   stats_db = "~/.config/unity3d/mkarpenko/WorldBox/stats.s3db"
+[events]   poll_interval_s = 1.0
+[snapshots] every_years = 25   keep = 12   pre_destructive = true
+[obs]      enabled = false   url = "ws://127.0.0.1:4455"   password_env = "OBS_PASSWORD"
+[tts]      engine = "kokoro"   live_playback = false
+[images]   backend = "local_file"
+```
+
+### 9.2 `config/gods.toml` (example committed as `gods.example.toml`)
+```toml
+[[god]]
+id = "ignis"
+role = "god"
+token_env = "AIGOD_TOKEN_IGNIS"
+patron_kingdom = "auto"            # "auto" = largest unclaimed kingdom at start, or a kingdom id
+persona = "chaotic_trickster"      # prompt pack id (h15)
+mana = { start = 100, max = 300, regen_per_year = 10 }
+runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:gpt-…", budget_usd = 2.0, think_every_s = 20 }
+```
+
+### 9.3 `config/balance.toml` defaults
+```toml
+[tiers]       # mana cost per call
+free = 0
+minor = 5        # bless, small spawns, single paint
+moderate = 20    # creatures, radius ≤ 5 brushes, set_law
+major = 50       # dragons, monsters, disasters (minor), start_war, plots
+cataclysm = 120  # meteorite, tsar bomba, grey goo, plague, age change
+
+[power_tiers]    # glob → tier; first match wins; unmatched powers → "moderate"
+"tsar_bomba" = "cataclysm"
+"grey_goo" = "cataclysm"
+"meteorite*" = "cataclysm"
+"dragon*" = "major"
+"bless*" = "minor"
+
+[tool_tiers]     # hub tools that are not powers
+observe = "free"   speak = "free"   edit_actor = "minor"   equip = "minor"
+set_law = "moderate"   set_age = "cataclysm"   start_war = "major"   incite_rebellion = "major"
+
+[modifiers]
+radius_cost_per_unit = 2       # extra mana per radius above 1
+pulses_cost_per_10 = 1
+patron_discount = 0.5           # acting inside your patron kingdom
+rival_patron_multiplier = 2.0   # acting inside another god's patron kingdom
+
+[cooldowns_s]   # real seconds per god per tier
+cataclysm = 120   major = 30
+
+[destructive]    # these trigger a pre-action snapshot (h11)
+powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
+```
+
+### 9.4 Environment variables
+`WORLDBOX_MCP_TOKEN` (optional override), `AIGOD_TOKEN_<GODID>` (per god bearer), `OBS_PASSWORD`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TWITCH_TOKEN`, `YOUTUBE_API_KEY`. Code reads them; it never logs them.
+
+## 10. Episode folder
+```
+episodes/<episode_id>/
+  episode.json        {episode_id, scenario_id?, started_wall, ended_wall?, gods:[...], world:{...}, recording:{file?, started_wall?}}
+  events.jsonl        Event per line
+  decisions.jsonl     ActionRecord per line
+  mana.jsonl          ManaEntry per line
+  cues.jsonl          Cue per line
+  snapshots.json      [Snapshot]
+  rules.json          triggers, prophecies, bets, prayers (current state)
+  audio/<cue_id>.wav
+  images/             timelapse frames, thumbnails
+  exports/            highlights.json, subtitles.srt, timeline.otio, timeline.fcpxml, shorts/*.mp4, wiki/
+data/
+  gods/<god_id>/character.json, portraits/*.png, journal.jsonl, summary.md
+  world_bible/<section>.md
+  books/<book_id>.md
+```
+
+## 11. Overlay websocket messages (`/ws`, JSON, hub → page)
+| `type` | Fields |
+|---|---|
+| `god_state` | `gods:[{god_id, name, color_hex, mana, mana_max, patron_kingdom_id?, portrait_urls:{emotion: url}}]` |
+| `speak_start` | `cue_id, god_id, text, emotion, audio_url?, duration_s` |
+| `speak_end` | `cue_id, god_id` |
+| `subtitle` | `text, speaker?, duration_s` |
+| `title_card` | `title, subtitle?, duration_s, style: era\|chapter\|ending` |
+| `ticker` | `items:[{text, importance}]` |
+| `chart` | `chart_id, title, series:[{name, color_hex, points:[[year, value]]}], duration_s` |
+| `event` | `event: Event` |
+| `clear` | `what: all\|subtitle\|chart\|title_card` |
+
+Pages subscribe with `{"type": "hello", "page": "overlay|dashboard|tree", "token": "<dashboard token>"}` as the first message.
+
+## 12. Dashboard REST (`/api`, bearer = dashboard token from `AIGOD_DASHBOARD_TOKEN`)
+`GET /api/state` (gods, mana, time, episode), `GET /api/events?after=seq`, `GET /api/decisions?after=seq`, `GET /api/costs`, `POST /api/control` (`{action: pause|resume|speed|kill_god|revive_god|approve|reject, ...}`), `POST /api/human/act` (`{tool, args}` as the `human` role).
