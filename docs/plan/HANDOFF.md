@@ -22,7 +22,7 @@ Review pipeline, in order: **Kiro Haiku 5.5 (mechanical) → Claude Code Sonnet 
    - Only the dependency's **public interface** may be relied on. If a review later changes that interface, the dependent gets a small fix round.
    - Merge order into the integration branch stays dependency-first: a dependent is merged only after every dependency is accepted and merged, and it is re-checked (`make check`) on top of the accepted version.
    - A dependency that fails its gates twice blocks its dependents again; cancel or pause them.
-   - Cap: 6 builders at once (review capacity is the limit, not dependencies).
+   - Cap per harness, not overall: Cursor at most 5 builders, Codex 2, Mistral Vibe 2, Antigravity 2 (about 11 at most). Reviews (Kiro, Sonnet) do not count. A unit on the critical path may exceed its harness cap by one; note it in STATUS.md.
 4. Commit everything the WP needs to the integration branch (§7) first. Worktrees start from the parent's checked-out commit; uncommitted files stay out.
 5. Tier F (low-context) WPs: write the brief under the context budget in §3.1.
 6. Check the machine prerequisites in §1.1 for the WP's language.

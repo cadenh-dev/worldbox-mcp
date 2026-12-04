@@ -19,15 +19,15 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and m
 | x01b-hardening-followup | 2 | accepted-build | Codex sol (high) | x01 | wp/x01b-hardening-followup (756a54d) | – | Merged and deployed. Parent mechanical check, Sonnet approve (canary proven to fail CS0234 in a command namespace). Optional nits: a clone-isolation test; extend the canary list (Building, WorldTile, Clan, Culture) when a WP starts using those types; document the 64-char cap on Suggest.Top |
 | x02-platform-and-contracts | 3 | review | Cursor Grok 4.7 (high) | x01-foundation-hardening (built), f02-contracts | wp/x02-platform-and-contracts | – | D-17 Windows+Linux and GPU: per-OS csproj default, Makefile .NET detection, hub.toml auto paths and tts device; f02 strictness nits N1-N5. Launched from d1cb7cb + wp/x01 (pipelined) Built at 3dff15a (252 py, 70 C#; msbuild shows Windows and Linux WorldBoxDir). Gate 1 (Kiro): K1/K3 PASS, K2 scope flag overridden (base-range artifact; x02's own commit 3dff15a touches 29 in-scope files only). Gate 2 (Sonnet) running; Opus sign-off required (shared contracts) |
 | x03-gpu-packaging | 2 | todo | (route at launch) | c03-tts-engine | 3 | accepted | Antigravity Hydrogen (high) | f02-contracts | wp/c03-tts-engine-r2 (c23d436) | – | Merged. Kiro PASS, Sonnet changes then approve after 1 fix round (thread-safe cache, speed/pitch bounds, warmup, CUDA fallback). Real Kokoro/Piper and GPU unverified (extra not installed; x03 adds a CUDA extra). Nits for the next touch: get_tts_cache max_entries mismatch warning, no index rewrite on cache hit, in-flight dedupe across engine instances, Piper SynthesisConfig ImportError path drops speed, deterministic sleep in the concurrency test |
-| h01-hub-skeleton | 3 | running | Cursor Grok 4.7 (high) | f02-contracts | wp/h01-hub-skeleton | – | Wave 3 from d1d2fc0; steered for D-17 auto paths. Provider error mid-build (14 files uncommitted, no tests); resumed in the same thread and worktree, told to commit in small steps. If Grok fails again: pre-approved overflow is Sonnet 5.5 (Claude Zach) |
+| h01-hub-skeleton | 3 | review | Cursor Grok 4.7 (high) | f02-contracts | wp/h01-hub-skeleton | – | Wave 3 from d1d2fc0; steered for D-17 auto paths. Provider error mid-build (14 files uncommitted, no tests); resumed in the same thread and worktree, told to commit in small steps. Builder done (282 py). Open points for review: missing auto game dir stored as the sentinel 'not-found'; [tts] device ignored until x02 merges. Gate 1 (Kiro) running |
 
 ## Phase 1
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| g01-chronicle | 3 | review | Codex astra (high) | f04-bridge-core, f03-fake-bridge | wp/g01-chronicle-r2 (2746088) | – | Sonnet approve after fix round 1. Waiting for f03 acceptance before merge (branch carries unreviewed f03). Queued fix round 2 (small, next free slot): g01_chronicle.py load-poll loop retries BRIDGE_UNAVAILABLE/UNKNOWN_COMMAND/OSError like the bridge wait; move _wait_for_ping into a shared livecheck helper; conditional suppressed-count text. C#: needs live check |
+| g01-chronicle | 3 | review | Codex astra (high) | f04-bridge-core, f03-fake-bridge | wp/g01-chronicle-r2 (2746088) | – | Sonnet approve after fix round 1. Waiting for f03 acceptance before merge (branch carries unreviewed f03). Fix round 2 running on wp/g01-chronicle-r3: g01_chronicle.py load-poll loop retries BRIDGE_UNAVAILABLE/UNKNOWN_COMMAND/OSError like the bridge wait; move _wait_for_ping into a shared livecheck helper; conditional suppressed-count text. C#: needs live check |
 | g02-actor-editor | 3 | running | Cursor DeepSeek Flash (max) | f04-bridge-core, f03-fake-bridge | wp/g02-actor-editor | – | Pipelined from 19394f2 + x01 + f03. C#: needs live check |
-| g05-laws-ages | 2 | running | Cursor DeepSeek Flash (high) | f04-bridge-core, f03-fake-bridge | wp/g05-laws-ages | – | Area Laws. Pipelined from 19394f2 + x01 + f03. C#: needs live check |
+| g05-laws-ages | 2 | review | Cursor DeepSeek Flash (high) | f04-bridge-core, f03-fake-bridge | wp/g05-laws-ages | – | Area Laws. Built (99 C#, 347 py); follows WorldLawElement.click. Answers: age_unknown BAD_ARGS, laws_list keeps the premium law (gated), when=now starts at 0.5 like the window. Gate 1 (Kiro) running. At merge: add its game APIs to GAME_API 6. C#: needs live check |
 | g06-diplomacy | 3 | running | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | wp/g06-diplomacy | – | Pipelined from 1a556bc + f03. C#: needs live check |
 | g13-map-grid | 3 | running | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | wp/g13-map-grid | – | Pipelined from e047360 + f03. C#: needs live check |
 | h02-god-registry | 3 | todo | Cursor Grok 4.7 (high) | h01-hub-skeleton | – | – |  |
@@ -40,7 +40,7 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and m
 | h09-subscriptions | 3 | todo | Cursor DeepSeek Flash (max) | h08-event-bus, h03-mcp-server | – | – |  |
 | h10-decision-log | 2 | todo | Mistral Vibe GLM 5.3 (high, low-context) | h03-mcp-server | – | – |  |
 | h11-snapshots | 3 | todo | Cursor Grok 4.7 (high) | h05-tools-act, h08-event-bus | – | – |  |
-| h12-stats-reader | 3 | todo | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | – | – |  |
+| h12-stats-reader | 3 | running | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | wp/h12-stats-reader | – | Part 1 (stats package) pipelined from 1537d7d + h01. tools/history.py deferred until h03 builds the registry |
 | h15-persona-prompts | 2 | todo | Antigravity Hydrogen (medium) | h04-tools-observe, h05-tools-act | – | – |  |
 
 ## Phase 2
@@ -55,7 +55,7 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and m
 | c02-image-engine | 3 | todo | Antigravity Hydrogen (high) | c01-character-sheets | – | – |  |
 | c03-tts-engine | 3 | review | Antigravity Hydrogen (high) | f02-contracts | wp/c03-tts-engine | – | Launched from 1c7478d; steered for D-17 device auto/cpu/cuda. Builder done at b34b36d (267 passed, 4 skipped without the tts extra). Gate 1 (Kiro) PASS. Gate 2 (Sonnet): changes (blocker: cache/engine thread safety). Decisions in CONTRACTS 5.1/7 and c04 spec. Fix round 1 done at c23d436 (284 passed, 4 skipped); mechanical check by the parent PASS. Gate 2 re-review (Sonnet, medium) running |
 | c04-speech-queue | 3 | todo | Antigravity Hydrogen (high) | c03-tts-engine, p01-cue-clock, o01-overlay-server | – | – |  |
-| p01-cue-clock | 3 | todo | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | – | – |  |
+| p01-cue-clock | 3 | running | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | wp/p01-cue-clock | – | Pipelined from 1537d7d + h01; chapters via the EventBus protocol, tested with an in-memory fake (h08 not built). First Mistral Vibe run |
 | p02-obs | 3 | todo | Cursor Grok 4.7 (high) | p01-cue-clock | – | – |  |
 | p12-director | 3 | todo | Cursor Grok 4.7 (high) | g10-camera-director, g11-ui-layers, h08-event-bus, p01-cue-clock | – | – |  |
 | o01-overlay-server | 3 | todo | Cursor Grok 4.7 (high) | h01-hub-skeleton | – | – |  |
