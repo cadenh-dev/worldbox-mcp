@@ -51,11 +51,11 @@ public static class Args
         return (bool)token;
     }
 
-    public static string Str(JObject args, string name, int maxLen, string? @default = null) =>
-        OptionalStr(args, name, maxLen) ?? @default ?? throw Missing(name);
+    public static string Str(JObject args, string name, int maxLen, string? @default = null, int minLen = 0) =>
+        OptionalStr(args, name, maxLen, minLen) ?? @default ?? throw Missing(name);
 
-    public static string? OptionalStr(JObject args, string name, int maxLen) =>
-        Present(args, name) is JToken token ? ReadString(token, name, maxLen) : null;
+    public static string? OptionalStr(JObject args, string name, int maxLen, int minLen = 0) =>
+        Present(args, name) is JToken token ? ReadString(token, name, maxLen, minLen) : null;
 
     public static string Enum(JObject args, string name, string[] allowed, string? @default = null) =>
         OptionalEnum(args, name, allowed) ?? @default ?? throw Missing(name);
@@ -102,7 +102,7 @@ public static class Args
         return number;
     }
 
-    private static string ReadString(JToken token, string name, int maxLen)
+    private static string ReadString(JToken token, string name, int maxLen, int minLen = 0)
     {
         if (token.Type != JTokenType.String)
             throw new ArgError(name, "must be a string");
@@ -115,6 +115,9 @@ public static class Args
             if (char.IsSurrogatePair(value, i))
                 i++;
         }
+
+        if (length < minLen)
+            throw new ArgError(name, $"length must be at least {minLen}");
 
         return value;
     }

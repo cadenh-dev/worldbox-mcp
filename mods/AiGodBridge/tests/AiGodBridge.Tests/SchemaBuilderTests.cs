@@ -14,7 +14,8 @@ public sealed class SchemaBuilderTests
             .Long("id", 0, long.MaxValue)
             .Float("factor", 0.5f, 2)
             .Bool("enabled", required: false)
-            .Str("label", 80, required: false)
+            .Str("label", 40, required: false, minLength: 1)
+            .Str("note", 80, required: false)
             .Enum("mode", new[] { "fast", "slow" })
             .IntList("ids", 1, 10, 2, required: false)
             .StrList("names", 12, 3, required: false)
@@ -27,7 +28,8 @@ public sealed class SchemaBuilderTests
                 ""id"": {""type"": ""integer"", ""minimum"": 0, ""maximum"": 9223372036854775807},
                 ""factor"": {""type"": ""number"", ""minimum"": 0.5, ""maximum"": 2.0},
                 ""enabled"": {""type"": ""boolean""},
-                ""label"": {""type"": ""string"", ""maxLength"": 80},
+                ""label"": {""type"": ""string"", ""minLength"": 1, ""maxLength"": 40},
+                ""note"": {""type"": ""string"", ""maxLength"": 80},
                 ""mode"": {""type"": ""string"", ""enum"": [""fast"", ""slow""]},
                 ""ids"": {""type"": ""array"", ""maxItems"": 2,
                     ""items"": {""type"": ""integer"", ""minimum"": 1, ""maximum"": 10}},

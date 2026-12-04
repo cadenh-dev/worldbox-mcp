@@ -14,11 +14,15 @@ internal sealed class WorldTimeCommand : AiGodCommandBase
     public override object Execute(JObject args)
     {
         var world = WorldGuard.RequireWorld();
+        var ageId = world.era_manager?.getCurrentAge()?.id
+            ?? throw new WorldRejection("GAME_REJECTED", "no world loaded");
+        var gameTime = world.getCurWorldTime();
         return new JObject
         {
-            ["year"] = Date.getCurrentYear(),
-            ["game_time"] = world.getCurWorldTime(),
-            ["age_id"] = world.era_manager.getCurrentAge()?.id,
+            ["year"] = Date.getYear(gameTime),
+            ["game_time"] = gameTime,
+            ["age_id"] = ageId,
+            // This is the explicit pause flag.
             ["paused"] = Config.paused,
             ["speed_id"] = Config.time_scale_asset?.id,
         };

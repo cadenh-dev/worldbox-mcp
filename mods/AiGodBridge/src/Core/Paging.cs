@@ -4,16 +4,28 @@ using Newtonsoft.Json.Linq;
 
 namespace AiGodBridge.Core;
 
+public readonly struct PageResult<T>
+{
+    public PageResult(IReadOnlyList<T> items, bool hasMore)
+    {
+        Items = items;
+        HasMore = hasMore;
+    }
+
+    public IReadOnlyList<T> Items { get; }
+    public bool HasMore { get; }
+}
+
 public static class Paging
 {
     public const int DefaultLimit = 50;
     public const int MaxLimit = 500;
 
-    public static (IReadOnlyList<T> Items, bool HasMore) Apply<T>(IEnumerable<T> items, JObject args) =>
+    public static PageResult<T> Apply<T>(IEnumerable<T> items, JObject args) =>
         Apply(items, Args.Int(args, "limit", 1, MaxLimit, DefaultLimit),
             Args.Int(args, "offset", 0, int.MaxValue, 0));
 
-    public static (IReadOnlyList<T> Items, bool HasMore) Apply<T>(
+    public static PageResult<T> Apply<T>(
         IEnumerable<T> items, int limit = DefaultLimit, int offset = 0)
     {
         if (limit < 1 || limit > MaxLimit)
@@ -26,6 +38,6 @@ public static class Paging
         if (hasMore)
             page.RemoveAt(limit);
 
-        return (page, hasMore);
+        return new PageResult<T>(page, hasMore);
     }
 }

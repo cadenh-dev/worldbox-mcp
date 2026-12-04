@@ -19,8 +19,13 @@ public sealed class SchemaBuilder
     public SchemaBuilder Bool(string name, bool required = true) =>
         Property(name, new JObject { ["type"] = "boolean" }, required);
 
-    public SchemaBuilder Str(string name, int maxLen, bool required = true) =>
-        Property(name, new JObject { ["type"] = "string", ["maxLength"] = maxLen }, required);
+    public SchemaBuilder Str(string name, int maxLen, bool required = true, int? minLength = null)
+    {
+        var schema = new JObject { ["type"] = "string", ["maxLength"] = maxLen };
+        if (minLength.HasValue)
+            schema["minLength"] = minLength.Value;
+        return Property(name, schema, required);
+    }
 
     public SchemaBuilder Enum(string name, string[] allowed, bool required = true) =>
         Property(name, new JObject { ["type"] = "string", ["enum"] = new JArray(allowed) }, required);

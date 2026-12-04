@@ -5,7 +5,11 @@ public static class WorldGuard
     public static MapBox? LoadedWorld()
     {
         var world = World.world;
-        return world != null && !Config.worldLoading ? world : null;
+        if (world == null || Config.worldLoading || world.map_stats == null ||
+            world.era_manager?.getCurrentAge()?.id is null)
+            return null;
+
+        return world;
     }
 
     public static MapBox RequireWorld() =>

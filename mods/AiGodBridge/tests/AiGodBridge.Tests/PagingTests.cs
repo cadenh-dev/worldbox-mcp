@@ -10,9 +10,9 @@ public sealed class PagingTests
     [Fact]
     public void DefaultsToFirstFiftyItems()
     {
-        var (items, hasMore) = Paging.Apply(Enumerable.Range(0, 51), new JObject());
-        Assert.Equal(Enumerable.Range(0, 50), items);
-        Assert.True(hasMore);
+        var page = Paging.Apply(Enumerable.Range(0, 51), new JObject());
+        Assert.Equal(Enumerable.Range(0, 50), page.Items);
+        Assert.True(page.HasMore);
     }
 
     [Theory]
@@ -26,6 +26,20 @@ public sealed class PagingTests
         var page = Paging.Apply(Enumerable.Range(0, 4), new JObject { ["limit"] = 2, ["offset"] = offset });
         Assert.Equal(Enumerable.Range(0, 4).Skip(offset).Take(count), page.Items);
         Assert.Equal(hasMore, page.HasMore);
+    }
+
+    [Theory]
+    [InlineData(500, false)]
+    [InlineData(501, true)]
+    public void AcceptsLimitOfFiveHundred(int itemCount, bool hasMore)
+    {
+        var source = Enumerable.Range(0, itemCount);
+        var argsPage = Paging.Apply(source, new JObject { ["limit"] = 500 });
+        var directPage = Paging.Apply(source, limit: 500);
+        Assert.Equal(Enumerable.Range(0, 500), argsPage.Items);
+        Assert.Equal(argsPage.Items, directPage.Items);
+        Assert.Equal(hasMore, argsPage.HasMore);
+        Assert.Equal(hasMore, directPage.HasMore);
     }
 
     [Theory]

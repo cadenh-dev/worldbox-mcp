@@ -1,3 +1,4 @@
+using System;
 using AiGodBridge.Game;
 using BepInEx;
 using HarmonyLib;
@@ -15,16 +16,24 @@ public sealed class AiGodBridgePlugin : BaseUnityPlugin
 
     private void Awake()
     {
-        var (ok, reason) = UpstreamRegistryHook.Connect(out var hook);
-        if (!ok || hook == null)
+        try
         {
-            Logger.LogError($"Could not connect to WorldBoxBridge: {reason}");
-            return;
-        }
+            var result = UpstreamRegistryHook.Connect(out var hook);
+            if (!result.Ok || hook == null)
+            {
+                Logger.LogError($"Could not connect to WorldBoxBridge: {result.Reason}");
+                return;
+            }
 
-        var root = new GameObject(Name);
-        DontDestroyOnLoad(root);
-        var context = new AiGodStartupContext(new Harmony(Guid), Logger, root);
-        CommandLoader.Load(hook, context);
+            var root = new GameObject(Name) { hideFlags = HideFlags.HideAndDontSave };
+            DontDestroyOnLoad(root);
+            root.AddComponent<RootProbe>().Log = Logger;
+            var context = new AiGodStartupContext(new Harmony(Guid), Logger, root);
+            CommandLoader.Load(hook, context);
+        }
+        catch (Exception error)
+        {
+            Logger.LogError($"AiGodBridge startup failed: {error.ToString()}");
+        }
     }
 }

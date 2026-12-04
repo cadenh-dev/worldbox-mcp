@@ -99,10 +99,60 @@ public sealed class ArgsTests
     }
 
     [Fact]
+    public void IncludesFieldAndReasonInErrorMessage()
+    {
+        var args = new JObject { ["v"] = "1" };
+        var error = Assert.Throws<ArgError>(() => Args.Int(args, "v", 1, 2));
+        Assert.Equal("v", error.Field);
+        Assert.Equal("v: must be an integer", error.Message);
+    }
+
+    [Fact]
+    public void RejectsOutOfRangeOptionalValues()
+    {
+        var args = JObject.Parse(@"{
+            ""number"": 3,
+            ""label"": ""cat"",
+            ""numbers"": [1, 3],
+            ""labels"": [""cat""]
+        }");
+
+        Assert.Equal("number: must be between 1 and 2",
+            Assert.Throws<ArgError>(() => Args.OptionalInt(args, "number", 1, 2)).Message);
+        Assert.Equal("number: must be between 4 and 5",
+            Assert.Throws<ArgError>(() => Args.OptionalLong(args, "number", 4, 5)).Message);
+        Assert.Equal("number: must be between 0 and 2.5",
+            Assert.Throws<ArgError>(() => Args.OptionalFloat(args, "number", 0, 2.5f)).Message);
+        Assert.Equal("label: must have at most 2 characters",
+            Assert.Throws<ArgError>(() => Args.OptionalStr(args, "label", 2)).Message);
+        Assert.Equal("label: must be one of: dog",
+            Assert.Throws<ArgError>(() => Args.OptionalEnum(args, "label", new[] { "dog" })).Message);
+        Assert.Equal("numbers[1]: must be between 1 and 2",
+            Assert.Throws<ArgError>(() => Args.OptionalIntList(args, "numbers", 1, 2)).Message);
+        Assert.Equal("labels[0]: must have at most 2 characters",
+            Assert.Throws<ArgError>(() => Args.OptionalStrList(args, "labels", 2)).Message);
+    }
+
+    [Fact]
+    public void EnforcesMinimumStringLengthWhenSpecified()
+    {
+        var args = new JObject { ["v"] = "" };
+        Assert.Equal("", Args.Str(args, "v", 40));
+        Assert.Equal("v: length must be at least 1",
+            Assert.Throws<ArgError>(() => Args.Str(args, "v", 40, minLen: 1)).Message);
+        Assert.Equal("v: length must be at least 1",
+            Assert.Throws<ArgError>(() => Args.OptionalStr(args, "v", 40, minLen: 1)).Message);
+        Assert.Null(Args.OptionalStr(new JObject(), "v", 40, minLen: 1));
+        args["v"] = "x";
+        Assert.Equal("x", Args.OptionalStr(args, "v", 40, minLen: 1));
+    }
+
+    [Fact]
     public void CountsSupplementaryUnicodeAsOneCharacter()
     {
         var args = new JObject { ["v"] = "\U0001F600" };
-        Assert.Equal("\U0001F600", Args.Str(args, "v", 1));
+        Assert.Equal("\U0001F600", Args.Str(args, "v", 1, minLen: 1));
+        Assert.Throws<ArgError>(() => Args.Str(args, "v", 2, minLen: 2));
     }
 
     private static object Read(JObject args, string type) => type switch

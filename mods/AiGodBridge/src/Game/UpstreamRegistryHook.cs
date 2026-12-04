@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using AiGodBridge.Core;
@@ -8,6 +7,20 @@ using BepInEx.Logging;
 using WorldBoxBridge.Commands;
 
 namespace AiGodBridge.Game;
+
+internal readonly struct HookResult
+{
+    public HookResult(bool ok, string reason = "", bool duplicate = false)
+    {
+        Ok = ok;
+        Reason = reason;
+        Duplicate = duplicate;
+    }
+
+    public bool Ok { get; }
+    public string Reason { get; }
+    public bool Duplicate { get; }
+}
 
 internal sealed class UpstreamRegistryHook
 {
@@ -22,63 +35,81 @@ internal sealed class UpstreamRegistryHook
         _register = register;
     }
 
-    public static (bool Ok, string Reason) Connect(out UpstreamRegistryHook? hook)
+    public static HookResult Connect(out UpstreamRegistryHook? hook)
     {
         hook = null;
         var member = $"Chainloader.PluginInfos[{PluginGuid}].Instance";
         try
         {
             var plugin = Chainloader.PluginInfos[PluginGuid].Instance;
-            if (plugin == null)
-                return (false, $"{member} is missing");
+            if (plugin is null)
+                return new HookResult(false, $"{member} is missing");
 
             member = "Plugin._bridge";
             var bridge = ReadPrivateField(plugin, "_bridge");
             if (bridge == null)
-                return (false, $"{member} is missing or null");
+                return new HookResult(false, $"{member} is missing or null");
 
             member = "HttpBridge._registry";
             var registry = ReadPrivateField(bridge, "_registry");
             if (registry == null)
-                return (false, $"{member} is missing or null");
+                return new HookResult(false, $"{member} is missing or null");
 
             member = "CommandRegistry.Register(ICommand)";
             var register = registry.GetType().GetMethod("Register", BindingFlags.Instance | BindingFlags.Public,
                 binder: null, types: new[] { typeof(ICommand) }, modifiers: null);
             if (register == null)
-                return (false, $"{member} is missing");
+                return new HookResult(false, $"{member} is missing");
 
             hook = new UpstreamRegistryHook(registry, register);
-            return (true, "");
+            return new HookResult(true);
         }
         catch (Exception error)
         {
-            return (false, $"{member}: {error.GetBaseException().Message}");
+            return new HookResult(false, $"{member}: {error.ToString()}");
         }
     }
 
-    public (bool Ok, string Reason, bool Duplicate) Register(ICommand command)
+    public HookResult Register(ICommand command)
     {
         try
         {
             _register.Invoke(_registry, new object[] { command });
-            return (true, "", false);
+            return new HookResult(true);
         }
         catch (TargetInvocationException error) when (error.InnerException is InvalidOperationException duplicate
             && duplicate.Message.StartsWith("Duplicate command name:", StringComparison.Ordinal))
         {
-            return (false, duplicate.Message, true);
+            return new HookResult(false, duplicate.Message, duplicate: true);
         }
         catch (Exception error)
         {
-            return (false, $"CommandRegistry.Register(ICommand): {error.GetBaseException().Message}", false);
+            return new HookResult(false, $"CommandRegistry.Register(ICommand): {error.ToString()}");
         }
     }
 
-    public static IEnumerable<Type> StartupTypes() => FindImplementations<IAiGodStartup>();
+    public static Type[] GetLoadableTypes(ManualLogSource log)
+    {
+        try
+        {
+            return typeof(AiGodBridgePlugin).Assembly.GetTypes();
+        }
+        catch (ReflectionTypeLoadException error)
+        {
+            log.LogError($"Could not load all AiGodBridge types: {error.ToString()}");
+            return error.Types.OfType<Type>().ToArray();
+        }
+        catch (Exception error)
+        {
+            log.LogError($"Could not load AiGodBridge types: {error.ToString()}");
+            return Array.Empty<Type>();
+        }
+    }
 
-    public static IEnumerable<Type> CommandTypes() =>
-        FindImplementations<ICommand>().Where(type => type.IsDefined(typeof(AiGodCommandAttribute), false));
+    public static bool IsStartup(Type type) => IsImplementation<IAiGodStartup>(type);
+
+    public static bool IsCommand(Type type) =>
+        IsImplementation<ICommand>(type) && type.IsDefined(typeof(AiGodCommandAttribute), false);
 
     public static IAiGodStartup CreateStartup(Type type) => (IAiGodStartup)Activator.CreateInstance(type)!;
 
@@ -91,11 +122,9 @@ internal sealed class UpstreamRegistryHook
     }
 
     private static object? ReadPrivateField(object owner, string name) =>
-        owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(owner);
+        owner.GetType().GetField(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance)
+            ?.GetValue(owner);
 
-    private static IEnumerable<Type> FindImplementations<T>() =>
-        typeof(AiGodBridgePlugin).Assembly.GetTypes()
-            .Where(type => type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters
-                && typeof(T).IsAssignableFrom(type))
-            .OrderBy(type => type.FullName, StringComparer.Ordinal);
+    private static bool IsImplementation<T>(Type type) =>
+        type.IsClass && !type.IsAbstract && !type.ContainsGenericParameters && typeof(T).IsAssignableFrom(type);
 }
