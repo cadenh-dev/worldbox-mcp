@@ -95,11 +95,14 @@ public sealed class MarkerRenderer : MonoBehaviour
             var screenPoint = camera.WorldToScreenPoint(marker.Kind == MarkerKind.Bubble ? head : anchor);
             var x = (screenPoint.x - viewport.x) / scale;
             var y = (screenPoint.y - viewport.y) / scale;
-            var halfWidth = marker.Kind == MarkerKind.Sigil ? radius * 1.8f : view.HalfWidth;
-            var halfHeight = marker.Kind == MarkerKind.Sigil ? radius * 1.8f : view.HalfHeight;
             var visible = screenPoint.z >= 0f
                 && MarkerKinds.IsVisible(marker.Kind, mainUiHidden)
-                && ViewTest.Overlaps(x, y, halfWidth, halfHeight, screenWidth, screenHeight);
+                && (marker.Kind == MarkerKind.Bubble
+                    ? BubbleLayout.OverlapsViewport(x, y, view.Width, view.Height, screenWidth, screenHeight)
+                    : ViewTest.Overlaps(x, y,
+                        marker.Kind == MarkerKind.Sigil ? radius * 1.8f : view.Width / 2f,
+                        marker.Kind == MarkerKind.Sigil ? radius * 1.8f : view.Height / 2f,
+                        screenWidth, screenHeight));
             view.SetActive(visible);
             if (!visible)
                 continue;

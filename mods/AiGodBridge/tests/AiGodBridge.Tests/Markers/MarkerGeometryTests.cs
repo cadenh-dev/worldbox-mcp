@@ -30,6 +30,17 @@ public sealed class MarkerGeometryTests
         Assert.Equal(inside, ViewTest.Overlaps(x, y, halfW, halfH, 1000f, 590f));
     }
 
+    [Theory]
+    [InlineData(500, -71, true)]
+    [InlineData(500, -72, false)]
+    [InlineData(500, 871, true)]
+    [InlineData(500, 872, false)]
+    [InlineData(-101, 400, false)]
+    public void BubbleCullingIncludesTailAndFullBodyOnItsDrawnSide(float x, float y, bool visible)
+    {
+        Assert.Equal(visible, BubbleLayout.OverlapsViewport(x, y, 200, 60, 1000, 800));
+    }
+
     [Fact]
     public void BubbleSitsAboveTheAnchorWithTheTailOnIt()
     {

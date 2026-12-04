@@ -61,11 +61,24 @@ public static class BubbleLayout
         if (maxLeft < ScreenMargin)
             left = ScreenMargin;
 
-        var tailDown = anchorY + TailHeight + boxHeight <= screenHeight - ScreenMargin;
+        var tailDown = FitsAbove(anchorY, boxHeight, screenHeight);
         var bottom = tailDown ? anchorY + TailHeight : anchorY - TailHeight - boxHeight;
         var inset = CornerRadius + TailWidth / 2f;
         var tailX = Math.Max(inset, Math.Min(boxWidth - inset, anchorX - left));
         return new BubblePlacement { Left = left, Bottom = bottom, TailX = tailX, TailDown = tailDown };
+    }
+
+    private static bool FitsAbove(float anchorY, float boxHeight, float screenHeight) =>
+        anchorY + TailHeight + boxHeight <= screenHeight - ScreenMargin;
+
+    // Test horizontal reach before the box slides inward. Vertically the tail and body
+    // extend from the anchor on the same side chosen by Place.
+    public static bool OverlapsViewport(float anchorX, float anchorY, float boxWidth, float boxHeight,
+        float screenWidth, float screenHeight)
+    {
+        var halfHeight = (TailHeight + boxHeight) / 2f;
+        var centerY = FitsAbove(anchorY, boxHeight, screenHeight) ? anchorY + halfHeight : anchorY - halfHeight;
+        return ViewTest.Overlaps(anchorX, centerY, boxWidth / 2f, halfHeight, screenWidth, screenHeight);
     }
 
     // Width of a text block of `naturalWidth` (its unwrapped width): the text wraps at MaxWidth.

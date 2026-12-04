@@ -65,8 +65,7 @@ internal sealed class MarkerView
     public GameObject Root { get; }
     private Vector2 _viewportOrigin;
     public void SetViewportOrigin(Vector2 origin) => _viewportOrigin = origin;
-    public float HalfWidth => _width / 2f;
-    public float HalfHeight => _height / 2f;
+    public float Width => _width;
     public float Height => _height;
 
     public static GameObject NewObject(string name, Transform parent, int layer)
