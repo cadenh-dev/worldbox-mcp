@@ -26,8 +26,10 @@ internal sealed class ActorTraitsCommand : AiGodCommandBase
     public override string Description =>
         "Adds and/or removes actor traits. Every id is validated first: one unknown id rejects "
         + "the whole call and nothing changes. Removals run before additions, and an add strips "
-        + "the traits the game lists as opposites. Returns the traits the actor has after the "
-        + "call, the traits gained and lost, and the ids the game refused. The game editor hides traits for some species.";
+        + "the traits the game lists as opposites. A repeated id in a list counts once. Returns "
+        + "the traits the actor has after the call, the traits gained and lost, and the ids the "
+        + "game refused. An accepted change stuns the unit for about 5 seconds and refreshes its "
+        + "stats, as the game's trait editor does. The game editor hides traits for some species.";
 
     public override CommandCategory Category => CommandCategory.Action;
 
@@ -53,10 +55,8 @@ internal sealed class ActorTraitsCommand : AiGodCommandBase
             AssetRejection.Throw(missing);
 
         var before = ActorMapper.TraitIds(actor);
-        var plan = TraitPlan.Build(
-            before, add, remove, TraitRulesReader.Lookup, TraitRulesReader.HasStrongMind(actor));
-
-        var removals = plan.Remove;
+        // Only the removals come from the plan; the game decides every add itself.
+        var removals = TraitPlan.Build(before, add: null, remove: remove).Remove;
         foreach (var id in removals)
             actor.removeTrait(id);
 
@@ -73,7 +73,7 @@ internal sealed class ActorTraitsCommand : AiGodCommandBase
                 refused.Add(id);
         }
 
-        // The game helper stuns the actor and calls updateStats().
+        // The game helper stuns the actor for about 5 seconds and calls updateStats().
         if (changed)
             actor.makeStunnedFromUI();
 
