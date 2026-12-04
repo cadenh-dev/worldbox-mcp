@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import pkgutil
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -15,11 +16,13 @@ from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.ports import BridgePort, Clock
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
-from aigod.gods.permissions import can_use
+from aigod.gods.permissions import ROLE_GROUPS, can_use
 from aigod.gods.registry import GodIdentity
 
 INTENT_MAX_LENGTH = 300
 INTENT_DESCRIPTION = "Optional reason for taking this action, recorded in the decision log."
+_TOOL_GROUPS = frozenset().union(*ROLE_GROUPS.values())
+_TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 class ActionIntent(BaseModel):
@@ -43,9 +46,11 @@ class ToolSpec:
     def input_schema(self) -> dict[str, Any]:
         schema = self.params.model_json_schema()
         if self.acting:
-            schema.setdefault("properties", {})["intent"] = ActionIntent.model_json_schema()[
-                "properties"
-            ]["intent"]
+            properties = schema.setdefault("properties", {})
+            if "intent" in properties:
+                properties["intent"].setdefault("description", INTENT_DESCRIPTION)
+            else:
+                properties["intent"] = ActionIntent.model_json_schema()["properties"]["intent"]
         return schema
 
 
@@ -67,11 +72,29 @@ class ToolContext:
 class ToolRegistry:
     def __init__(self) -> None:
         self._specs: dict[str, ToolSpec] = {}
+        self._sources: dict[str, str] = {}
+        self._registering_module: str | None = None
 
     def add(self, spec: ToolSpec) -> None:
+        if not _TOOL_NAME.fullmatch(spec.name):
+            raise ValueError(f"invalid tool name: {spec.name!r}")
+        if spec.group not in _TOOL_GROUPS:
+            raise ValueError(f"unknown tool group: {spec.group!r}")
+        if spec.roles is not None and not spec.roles:
+            raise ValueError(f"tool {spec.name!r} has an empty roles set")
         if spec.name in self._specs:
-            raise ValueError(f"duplicate tool: {spec.name}")
+            raise ValueError(
+                f"duplicate tool: {spec.name} (first registered by {self._sources[spec.name]})"
+            )
         self._specs[spec.name] = spec
+        self._sources[spec.name] = self._registering_module or spec.handler.__module__
+
+    def _register(self, module_name: str, register: Callable[[ToolRegistry], None]) -> None:
+        self._registering_module = module_name
+        try:
+            register(self)
+        finally:
+            self._registering_module = None
 
     def get(self, name: str) -> ToolSpec:
         try:
@@ -89,5 +112,10 @@ def load_all() -> ToolRegistry:
     registry = ToolRegistry()
     for module in sorted(pkgutil.iter_modules(package.__path__), key=lambda info: info.name):
         if not module.name.startswith("_"):
-            importlib.import_module(f"{package.__name__}.{module.name}").register(registry)
+            module_name = f"{package.__name__}.{module.name}"
+            tool_module = importlib.import_module(module_name)
+            register = getattr(tool_module, "register", None)
+            if not callable(register):
+                raise ValueError(f"{module_name} must define register(registry)")
+            registry._register(module_name, register)
     return registry
