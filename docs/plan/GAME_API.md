@@ -103,6 +103,8 @@ Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/W
 
 - `World.world.plots` (`PlotManager`): `tryStartPlot(Actor author, PlotAsset asset, bool forced=true)`, `newPlot(Actor, PlotAsset, bool forced)`, `cancelPlot(Plot)`.
 - Catalog: `AssetManager.plots_library`. Ids: `rebellion new_war alliance_create alliance_join alliance_destroy attacker_stop_war new_book new_language new_religion new_culture clan_ascension culture_divide religion_schism language_divergence summon_meteor_rain summon_earthquake summon_thunderstorm summon_stormfront summon_hellstorm summon_demons summon_angles summon_skeletons summon_living_plants big_cast_coffee big_cast_bubble_shield big_cast_madness big_cast_slowness cause_rebellion`.
+- As built (g07, merged): `World.world.plots.get(long id)` and enumeration; `Plot.data` (`PlotData.id`, `founder_id` long default -1, `plot_type_id`, `progress_current`), `getID()`, `getAsset()`, `getState()` (`PlotState` Active 0, Finished 1, Cancelled 2), `isActive()`, `getProgress()`, `getProgressMax()` (`PlotAsset.progress_needed`, default 60). `PlotAsset.group_id`, `canBeDoneByRole(Actor)`, `check_can_be_forced` (nullable delegate; throws on an actor without kingdom or city), `isAllowedByWorldLaws()` (diplomacy and rebellion laws), `try_to_start_advanced`; `isTemplateAsset()` (Asset.cs). `Actor.plot`, `hasPlot()`.
+- Behaviour: `tryStartPlot` gates nothing on the plain path; the editor (`PlotsEditor.addAugmentation`) checks role and force first, and the bridge also applies world laws (CONTRACTS 2.6). An advanced starter can return true and create nothing. `attacker_stop_war` can `setPlot` onto another founder's plot. `checkForgottenPlots` cancels a plot whose author died.
 
 ## 9. Meta objects, families, books (g08, g09)
 
@@ -133,6 +135,9 @@ Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/W
 
 - The game has `NameplateManager` (internal, `World.world.nameplate_manager`) for kingdom/city name plates. Do not reuse it for god markers; it is rebuilt every frame from game data.
 - Plan: our own world-space canvas (Unity `Canvas` in `RenderMode.WorldSpace`, or screen-space with world→screen conversion each frame) owned by AiGodBridge. Text via `UnityEngine.UI.Text` with the game's font (find a font asset used by `NameplateText`). Sigil = colored sprite (generate a circle texture at runtime).
+- As built (g12, merged): a screen-space overlay canvas created by an IAiGodStartup, bound to `CanvasMain.instance.canvas_windows` / `canvas_ui` (public `Canvas`, CanvasMain.cs:11,13) and re-bound when the canvas, render mode or `worldCamera` changes; world-to-screen uses the camera's `pixelRect`. Font: `LocalizedTextManager.current_font` (static; wait for internal `.initiated`). Labels hide while `Config.ui_main_hidden` (static bool, Config.cs:27); sigils and bubbles stay.
+- Bubble anchors: `World.world.units.get(id)`, `Actor.isAlive()`, `Actor.getHeadOffsetPositionForFunRendering()` (Actor.cs:4703), `BaseSimObject.cur_transform_position` (internal Vector3, BaseSimObject.cs:41).
+- Removing units: `MapAction.removeLifeFromTile` (MapAction.cs:495-510, used by `life_eraser`) spares actors with `created_time_unscaled >= PlayerControl.click_started_at`; the game refreshes `click_started_at` (PlayerControl.cs:248) every frame only while a hold-action power is selected over the map with the mouse up. Units spawned by a bridge call after that survive the eraser until the operator selects a brush power again.
 
 ## 13. Saves (h11 uses upstream; listed for reference)
 

@@ -269,11 +269,15 @@ class PlotTypesResult(ContractModel):
 
 
 class PlotSummary(ContractModel):
-    """One plot in a list."""
+    """One plot in a list.
+
+    `author_actor_id` is null when the game has no founder id for the plot,
+    and `state` is `unknown` for a state this build does not name.
+    """
 
     id: int
     type_id: str = Field(min_length=1)
-    author_actor_id: int
+    author_actor_id: int | None = None
     state: str = Field(min_length=1)
     progress: float
 

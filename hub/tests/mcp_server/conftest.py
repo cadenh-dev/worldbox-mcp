@@ -7,6 +7,7 @@ import pytest
 
 from aigod.contracts.config import HubConfig
 from aigod.core.app import build_app
+from aigod.core.testing import make_test_config_dir
 from aigod.gods.registry import DASHBOARD_TOKEN_ENV
 
 GOD_TOKEN = "h03-test-god"
@@ -16,8 +17,7 @@ DASHBOARD_TOKEN = "h03-test-dashboard"
 
 @pytest.fixture
 def hub_app(tmp_path: Path, monkeypatch, bridge):
-    cfg_dir = tmp_path / "config"
-    cfg_dir.mkdir()
+    cfg_dir = make_test_config_dir(tmp_path)
     (cfg_dir / "gods.toml").write_text(
         """
 [[god]]

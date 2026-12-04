@@ -13,7 +13,7 @@ from aigod.contracts.config import GodConfig, GodsFile
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.studio import CharacterSheet
 from aigod.core.app import build_app
-from aigod.core.testing import FixedClock
+from aigod.core.testing import FixedClock, write_test_importance
 from aigod.gods.registry import DASHBOARD_TOKEN_ENV
 from aigod.studio.characters.colors import cie76_delta_e, shift_hue
 from aigod.tools import load_all
@@ -58,6 +58,7 @@ def character_app(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge):
     cfg_dir = tmp_path / "config"
     cfg_dir.mkdir()
     (cfg_dir / "gods.toml").write_text(_GODS_TOML, encoding="utf-8")
+    write_test_importance(cfg_dir)
     monkeypatch.setenv("C01_TEST_IGNIS", "tok-ignis")
     monkeypatch.setenv("C01_TEST_MIRA", "tok-mira")
     monkeypatch.setenv("C01_TEST_NARRATOR", "tok-narrator")

@@ -359,6 +359,7 @@ Every acting tool accepts an optional `intent` string (§4.1). The `human` role 
 [events]   poll_interval_s = 1.0
 [snapshots] every_years = 25   keep = 12   pre_destructive = true
 [obs]      enabled = false   url = "ws://127.0.0.1:4455"   password_env = "OBS_PASSWORD"
+[obs.scenes]   main = "Main"   map = "Map"   credits = "Credits"   # preset name -> OBS scene name (p02); optional, default {}
 [tts]      engine = "kokoro"   device = "auto"   live_playback = false     # device: auto | cpu | cuda
 [images]   backend = "local_file"   model = ""      # model: openai_images only; empty = the backend default
 [timectl]  turns = false   turn_timeout_s = 60   auto_apply_every_s = 30   # h07; D-11
@@ -401,6 +402,9 @@ cataclysm = 120  # meteorite, tsar bomba, grey goo, plague, age change
 [tool_tiers]     # hub tools that are not powers
 observe = "free"   speak = "free"   edit_actor = "minor"   equip = "minor"
 set_law = "moderate"   set_age = "cataclysm"   start_war = "major"   incite_rebellion = "major"
+spawn = "minor"   paint = "minor"   order_actor = "minor"   rename = "minor"   cancel_plot = "minor"
+end_war = "moderate"   make_alliance = "moderate"   dissolve_alliance = "moderate"   start_plot = "major"
+# Every acting tool has a row; a tool name with no row and no power price_key is free.
 
 [modifiers]
 radius_cost_per_unit = 2       # extra mana per radius above 1
@@ -441,7 +445,7 @@ data/
 ## 11. Overlay websocket messages (`/ws`, JSON, hub → page)
 | `type` | Fields |
 |---|---|
-| `god_state` | `gods:[{god_id, name, title?, color_hex, mana, mana_max, patron_kingdom_id?, portrait_urls:{emotion: url}}]` (any subset of the four emotions; pages fall back to `neutral`, then to a `color_hex` disc; `title` is the character sheet title, null without a sheet) |
+| `god_state` | `gods:[{god_id, role: god\|narrator\|director, name, title?, color_hex, mana, mana_max, patron_kingdom_id?, portrait_urls:{emotion: url}}]` (any subset of the four emotions; pages fall back to `neutral`, then to a `color_hex` disc; `title` is the character sheet title, null without a sheet) |
 | `speak_start` | `cue_id, god_id, text, emotion, audio_url?, duration_s` |
 | `speak_end` | `cue_id, god_id` |
 | `subtitle` | `text, speaker?, duration_s` |
