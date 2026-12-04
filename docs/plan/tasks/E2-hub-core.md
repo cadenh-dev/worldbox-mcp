@@ -395,6 +395,8 @@ class ToolResult:
 
 ---
 
+**From c01 (2026-12-04)**: `character_needed` is published once at hub start and the bus has no replay: when building a god's prompt, check `CharacterStore.exists(god_id)` and ask the god to call `create_character` first if it has no sheet; do not rely on the event alone.
+
 ## h15-persona-prompts — Persona prompt packs
 
 | Field | Value |
