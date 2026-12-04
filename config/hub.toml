@@ -12,8 +12,8 @@ url = "http://127.0.0.1:8723"
 token_env = "WORLDBOX_MCP_TOKEN"
 
 [game]
-dir = "C:/Program Files (x86)/Steam/steamapps/common/worldbox"
-stats_db = "~/AppData/LocalLow/mkarpenko/WorldBox/stats.s3db"
+dir = "auto"
+stats_db = "auto"
 
 [events]
 poll_interval_s = 1.0
@@ -30,6 +30,7 @@ password_env = "OBS_PASSWORD"
 
 [tts]
 engine = "kokoro"
+device = "auto"
 live_playback = false
 
 [images]

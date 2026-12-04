@@ -5,6 +5,7 @@
     "age_id": {
       "anyOf": [
         {
+          "minLength": 1,
           "type": "string"
         },
         {
@@ -38,6 +39,7 @@
     "speed_id": {
       "anyOf": [
         {
+          "minLength": 1,
           "type": "string"
         },
         {

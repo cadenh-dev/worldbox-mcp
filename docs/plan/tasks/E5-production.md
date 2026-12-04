@@ -34,6 +34,8 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ---
 
+**Decisions after Gate 2 (2026-12-04)**: the cue service runs at `PRIORITY = 1` (after core, before the bridge) so every service sees the recording clock; consumers still look the clock up lazily. `start_recording` after a stop raises `BAD_ARGS` (one recording segment per episode). `stop_recording()` returns the final rec time and `finish()` falls back to it. Atomic file writes use a unique temp name in the same folder and retry `os.replace` on Windows sharing errors.
+
 ## p02-obs — OBS control
 
 | Field | Value |
@@ -60,6 +62,8 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ---
 
+**From p01 (2026-12-04)**: call `end = clock.stop_recording()` then `cue_log.finish(end)` (or `finish()` with no argument, which uses the stored final time). p02 owns recovery after a hub restart mid-recording: rebuild the recording clock from `recording.started_wall` in `episode.json`, or mark the recording as interrupted. Write `episode.json` only through h01's `Episode` API.
+
 ## p12-director — Director behaviors and camera tools
 
 | Field | Value |
@@ -84,6 +88,8 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ---
 
+**From g11 (2026-12-04)**: camera follow clears the clean plate; re-apply `main_hidden` after a follow when it was set (CONTRACTS 2.10). Re-apply it through g11's `UiState.SetMainHidden(true)` (C#) or `aigod_ui_set {main_hidden: true}` (hub), never by writing `Config.ui_main_hidden` directly: g11's clean-plate flag would stay off and the unhide button would come back.
+
 ## p03-subtitles — SRT/VTT export (needs-refine)
 
 | Phase 3 · implementation · 2 · Mistral Vibe Mistral Large 4 (high) · depends on p01 |
@@ -92,6 +98,8 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 **Objective.** Export speech cues as `.srt` and `.vtt`, with speaker names, split at 42 chars × 2 lines, min 1 s per subtitle. Write scope `studio/subtitles/**`. CLI `aigod export <episode> --subtitles`.
 
 ---
+
+**From p01 (2026-12-04)**: if the hub crashed before `finish`, `cues.closed.jsonl` does not exist; fall back to `cues.jsonl` and treat open cues as ending at the last known rec time.
 
 ## p04-timeline-export — Timeline for DaVinci Resolve (needs-refine)
 
@@ -105,6 +113,8 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 **Refine questions**: frame rate source (read from the recording with ffprobe); Resolve Studio scripting module path on Windows.
 
 ---
+
+**From p01 (2026-12-04)**: same crash fallback as p03: read `cues.jsonl` when `cues.closed.jsonl` is missing.
 
 ## p05-timelapse — Political map timelapse (needs-refine)
 

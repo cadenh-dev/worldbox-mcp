@@ -5,12 +5,17 @@ repository's history:
 
 - `invoke_power` — `Commands/Action/InvokePowerCommand.cs`, plus
   `PowerDelegateSelector.cs` and `PulsePath.cs`. Validation order is
-  radius -> pulses -> x2/y2 pair -> power id -> cell bounds -> drag end bounds ->
-  power kind: a bad radius is `BAD_ARGS` before an unknown power id is
-  `UNKNOWN_ASSET`. Bounds reject with a message ending in a period
-  (`TryGetWorldTile`). `x2`/`y2` must come together, and they need
-  `pulses > 1`. A toggle power with `pulses > 1` is `BAD_ARGS`. A mouse-only
-  power is `GAME_REJECTED`.
+  power_id non-empty -> x/y required -> radius -> pulses -> x2/y2 pair ->
+  power id resolution -> cell bounds (both drag endpoints) -> power kind:
+  a missing x/y is `BAD_ARGS` before an unknown power id is `UNKNOWN_ASSET`,
+  and a bad radius or pulses is `BAD_ARGS` before both. Bounds reject with a
+  message ending in a period (`TryGetWorldTile`). `x2`/`y2` must come
+  together, and they need `pulses > 1`. A toggle power with `pulses > 1` is
+  `BAD_ARGS`. A mouse-only power is `GAME_REJECTED`. The five `via` names are
+  upstream's delegate switch verbatim (see the constants below); the fake's
+  simplified delegate model selects the plain click, the click brush and the
+  toggle. `stopped` is never set by the fake: it always runs every pulse, so
+  the aggregate never reports an early end.
 - `spawn` — `Commands/Action/SpawnCommand.cs`. Returns `names` (the actors'
   names), not ids. When every attempt is refused it raises `GAME_REJECTED`.
 - `paint_tile` — `Commands/Action/PaintTileCommand.cs`. Returns
@@ -22,7 +27,8 @@ repository's history:
   through `FakeWorld.generate`, which wipes kingdoms, cities, actors and terrain.
 
 Every accepted call appends one entry to `world.power_log`:
-`{name, args, year, game_time, tick}`. Handler-private counters live in
+`{name, args, year, game_time, tick}`. Rejected calls leave no entry and do not
+advance the tick. Handler-private counters live in
 `world.ext["upstream_action"]` (toggle state per power id).
 
 Deliberately stricter than live: unknown argument names are rejected, and so is
@@ -49,8 +55,15 @@ from fakes.handlers.upstream_common import (
 )
 
 EXT_KEY = "upstream_action"
-BRUSH_VIA = "click_brush_action"
+# The five `via` values of InvokePowerCommand's delegate switch, verbatim.
+# Upstream picks the two `power` variants when a GodPower only exposes the
+# GodPower-typed delegates; the fake's simplified model (the `supports_radius`
+# flag, every flagged power also having a plain click delegate) never does, so
+# it answers click_action, click_brush_action or toggle_action.
 CLICK_VIA = "click_action"
+POWER_CLICK_VIA = "click_power_action"
+BRUSH_VIA = "click_brush_action"
+POWER_BRUSH_VIA = "click_power_brush_action"
 TOGGLE_VIA = "toggle_action"
 
 # `PowerDelegateSelector.MinRadius` / `MaxRadius`.
@@ -87,12 +100,18 @@ def invoke_power(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     Single pulse: `{power_id, x, y, accepted, via}` plus `{radius, brush}` when a
     brush ran. Multi pulse: `{power_id, x, y, pulses, pulses_applied,
     accepted_count, via}` plus `{x2, y2}` and `{radius, brush}`, and `stopped`
-    when a run ends early. This fake always runs every pulse, so `stopped` only
-    appears if a caller makes it happen.
+    when a run ends early. The fake never sets `stopped`: it always runs every
+    pulse, so the aggregate never reports an early end.
     """
     reject_unknown(args, {"power_id", "x", "y", "radius", "pulses", "x2", "y2"})
 
-    # 1. Value ranges, in upstream order: radius, then pulses.
+    # 1. Value ranges, in upstream order: a non-empty power_id, then x and y
+    # required, then radius, then pulses.
+    raw_power_id = args.get("power_id")
+    if not isinstance(raw_power_id, str) or raw_power_id.strip() == "":
+        raise FakeBridgeError("BAD_ARGS", "power_id is required and must be a non-empty string.")
+    x = req_int(args, "x")
+    y = req_int(args, "y")
     radius = opt_int(args, "radius", minimum=MIN_RADIUS, maximum=MAX_RADIUS)
     pulses = MIN_PULSES
     if args.get("pulses") is not None:
@@ -117,13 +136,11 @@ def invoke_power(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 
     # 3. Resolve the power, so a bad id is UNKNOWN_ASSET with suggestions.
     known = [str(entry["id"]) for entry in world.god_powers]
-    power_id = require_asset(args.get("power_id"), known, "power", field_name="power_id")
+    power_id = require_asset(raw_power_id, known, "power", field_name="power_id")
     power = find_asset(world.god_powers, power_id)
     assert power is not None
 
     # 4. Bounds, both drag endpoints.
-    x = req_int(args, "x")
-    y = req_int(args, "y")
     _require_world_cell(world, x, y)
     if x2 is not None and y2 is not None:
         _require_world_cell(world, x2, y2)
@@ -234,16 +251,16 @@ def spawn(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
             f"({x},{y}) is outside the map or the world isn't initialised yet{dims}.",
         )
 
-    _log(world, "spawn", args)
-
     water = world.is_water(x, y)
     if water and entity_id not in WATER_ACTORS:
         # The game refuses every attempt; upstream turns that into GAME_REJECTED.
+        # A refused call is not an action: no log entry, no tick.
         raise FakeBridgeError(
             "GAME_REJECTED",
             f"spawn '{entity_id}' at ({x},{y}), the game refused all {count} attempts. "
             "Common cause: actor can't survive this terrain (e.g. land animal on water).",
         )
+    _log(world, "spawn", args)
     names = [world.add_actor(entity_id, x, y, adult=adult).name for _ in range(count)]
     return {
         "entity_id": entity_id,

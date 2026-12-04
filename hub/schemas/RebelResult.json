@@ -13,8 +13,15 @@
       ],
       "default": null,
       "title": "New Kingdom Id"
+    },
+    "plot_id": {
+      "title": "Plot Id",
+      "type": "integer"
     }
   },
+  "required": [
+    "plot_id"
+  ],
   "title": "RebelResult",
   "type": "object"
 }

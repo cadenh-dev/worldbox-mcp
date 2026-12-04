@@ -24,6 +24,8 @@ Put the decompile outside the repo. Never commit decompiled game code.
 | Plugin GUID | `"com.fullya99.worldbox-mcp.bridge"` | use in `[BepInDependency]` |
 | Registry path (private) | `Plugin._bridge` (HttpBridge) → `HttpBridge._registry` (CommandRegistry) → `Register(ICommand)` | reflection, only in `src/Game/UpstreamRegistryHook.cs` (D-01) |
 
+Upstream source vs the offline docs (checked in the h01 and f03 reviews): `GET /health` returns the success envelope `{ok, result:{ok, mod_version, worldbox_version, unity_version, tick, ...}, tick}` (HttpBridge.cs, HealthCommand.cs at ec3dbab), not the flat body that docs/upstream/worldbox-mcp/protocol.md shows; hub clients return the inner `result`. `BUSY` is described in the docs but does not appear in the ec3dbab source; the hub still retries it as the spec says.
+
 Load order (checked in the f04 review): upstream assigns `_bridge` synchronously in its own `Awake` (`Plugin.cs:94`) and BepInEx runs a hard dependency's `Awake` first, so AiGodBridge can hook the registry in its `Awake`. Upstream notes that its plugin MonoBehaviour is destroyed shortly after `Awake` on this game (`Plugin.cs:110`), so compare that instance with `ReferenceEquals`, not Unity's `==`. MonoBehaviours created from a plugin's `Awake` may also be destroyed (upstream `MainThreadDispatcher.cs`); AiGodBridge's startup root uses `HideFlags.HideAndDontSave` and must be proven alive live (LIVE_TESTS.md f04) before g10 or g12 rely on it.
 
 If `RequiresMainThread` is `true`, upstream runs `ExecuteAsync` on the main thread. Do not `await` inside such a command (see the long remark in upstream `ICommand.cs`). Write one synchronous body and return `Task.FromResult(...)`.

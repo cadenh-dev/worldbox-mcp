@@ -26,10 +26,10 @@ class WorldTimeResult(ContractModel):
     """`aigod_world_time` result. `speed_id` is null when the game does not expose it."""
 
     year: int
-    game_time: float
+    game_time: float = Field(allow_inf_nan=False)
     age_id: str = Field(min_length=1)
     paused: bool
-    speed_id: str | None = None
+    speed_id: str | None = Field(default=None, min_length=1)
 
 
 class RawEvent(ContractModel):
@@ -37,7 +37,7 @@ class RawEvent(ContractModel):
 
     seq: int = Field(ge=1)
     asset_id: str = Field(min_length=1)
-    game_time: float
+    game_time: float = Field(allow_inf_nan=False)
     year: int
     special1: str | None = None
     special2: str | None = None
@@ -175,7 +175,7 @@ class AgeStatus(ContractModel):
 
     current_id: str = Field(min_length=1)
     next_id: str = Field(min_length=1)
-    seconds_to_next: float = Field(ge=0)
+    seconds_to_next: float = Field(ge=0, allow_inf_nan=False)
     paused: bool
 
 
@@ -251,6 +251,7 @@ class AllianceDissolveResult(ContractModel):
 class RebelResult(ContractModel):
     """`aigod_city_rebel` result. `new_kingdom_id` is null when no kingdom formed."""
 
+    plot_id: int
     new_kingdom_id: int | None = None
 
 
@@ -374,9 +375,9 @@ class BookNameResult(ContractModel):
 class CameraState(ContractModel):
     """`aigod_camera_get` result."""
 
-    x: float
-    y: float
-    zoom: float = Field(gt=0)
+    x: float = Field(allow_inf_nan=False)
+    y: float = Field(allow_inf_nan=False)
+    zoom: float = Field(gt=0, allow_inf_nan=False)
     follow_actor_id: int | None = None
     moving: bool
 
@@ -385,7 +386,7 @@ class CameraMoveResult(ContractModel):
     """`aigod_camera_move` result."""
 
     started: Literal[True]
-    eta_s: float = Field(ge=0)
+    eta_s: float = Field(ge=0, allow_inf_nan=False)
 
 
 class CameraFollowResult(ContractModel):
