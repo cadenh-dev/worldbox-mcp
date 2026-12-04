@@ -120,6 +120,9 @@ Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/W
 - `MoveCamera.instance` (internal static). Instance methods: `focusOn(Vector3 pos)`, `focusOn(pos, Action reached, Action cancelled)`, `focusOnAndFollow(Actor, Action, Action)`, `forceZoom(float)`, `setTargetZoom(float)`, `getTargetZoom()`. Static: `setFocusUnit(Actor)`, `getFocusUnit()`, `clearFocusUnitOnly()`, `hasFocusUnit()`.
 - Smooth moves: write our own tween (a MonoBehaviour created by the plugin) that sets the camera transform position and zoom each frame, with the easing math in `src/Core/Easing.cs`. Read `MoveCamera.update()` first to avoid fighting it (it also moves the camera); disable its follow while tweening.
 - Tile → world position: check how `focusOn` is called from tile code (search `focusOn(` callers); tiles have a `posV3` or similar.
+- As built (g10, merged): `CameraDirector` (plugin MonoBehaviour) owns tweens, follow and shake. Harmony prefixes on the 8 `MoveCamera` input/focus methods in 0.51.2 (`focusOn` x2, `focusOnAndFollow`, static `move`, `zoomIn`, `zoomOut`, `zoomInWheel`, `zoomOutWheel` taking `HotkeyAsset`) cancel scripted motion on player input; startup warns if the count changes. Scripted motion also yields while `ControllableUnit.isControllingUnit()` (public static; `ControllableUnit.cs:58`) is true. A stale `MoveCamera.camera_drag_run` can cancel motion while controls are locked.
+- `MoveCamera.orthographic_size_max` starts at 130 and is recomputed as `(int)(1.1 * map width or height)`; zoom is clamped to it (`MoveCamera.cs:150-161`). Fit-world zoom can exceed it below aspect ~0.48; the game clamps it back.
+- Follow by id: pooled `Actor` objects are revived with new ids, so a follow stores `getID()` and ends when `!isAlive()` or the id changes.
 
 ## 11. UI (g11)
 
