@@ -96,6 +96,7 @@ class TimeArbiter:
         """The queued requests, oldest first."""
         return list(self._pending)
 
+    @property
     def auto_apply_every_s(self) -> float:
         """The configured rate-limit window for automatic applications."""
         return self._config.auto_apply_every_s
