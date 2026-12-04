@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from fakes.fake_obs import FakeObs
 
 from aigod.contracts.studio import Cue, CueKind
@@ -73,17 +74,30 @@ async def test_mark_chapter_is_a_no_op_before_obs_30_2(
     assert fake_obs.request_names.count("GetVersion") == 1
 
 
-async def test_a_refused_chapter_turns_chapters_off_for_the_episode(
-    fake_obs: FakeObs, obs_clock: EpisodeClock, episode: Episode
+@pytest.mark.parametrize("code", [204, 700])
+async def test_an_unsupported_chapter_turns_chapters_off_for_the_episode(
+    code: int, fake_obs: FakeObs, obs_clock: EpisodeClock, episode: Episode
 ) -> None:
     fake_obs.record_active = True
-    fake_obs.fail["CreateRecordChapter"] = (500, "Recording format does not support chapters")
+    fake_obs.fail["CreateRecordChapter"] = (code, "OBS cannot add this chapter")
     controller = make(fake_obs, obs_clock, episode)
 
     assert await controller.mark_chapter("A war begins") is False
     assert await controller.mark_chapter("Another") is False
 
     assert len(fake_obs.sent("CreateRecordChapter")) == 1
+
+
+async def test_chapters_remain_available_if_recording_is_not_running(
+    fake_obs: FakeObs, obs_clock: EpisodeClock, episode: Episode
+) -> None:
+    controller = make(fake_obs, obs_clock, episode)
+
+    assert await controller.mark_chapter("Too early") is False
+
+    await controller.start_record()
+    assert await controller.mark_chapter("On time") is True
+    assert fake_obs.chapters == ["On time"]
 
 
 async def test_chapter_markers_handles_only_chapter_cues(

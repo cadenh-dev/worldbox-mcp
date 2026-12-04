@@ -27,6 +27,13 @@ from aigod.studio.obs.transport import ObsConnectionError, ObsRequestError
 
 logger = logging.getLogger(__name__)
 
+# obsws-python logs its connection parameters, including the password.
+# Report SDK failures through this adapter's scrubbed errors instead.
+sdk_logger = logging.getLogger("obsws_python")
+sdk_logger.setLevel(logging.CRITICAL + 1)
+sdk_logger.addHandler(logging.NullHandler())
+sdk_logger.propagate = False
+
 DEFAULT_PORT = 4455
 REDACTED = "***"
 
@@ -90,8 +97,7 @@ class ObsWebsocketClient:
 
     def connect(self) -> None:
         """Connect both clients. Raises `ObsConnectionError` with a clean message."""
-        if self._requests is not None:
-            return
+        self.close()
         try:
             import obsws_python as obs
         except ImportError:
@@ -101,20 +107,22 @@ class ObsWebsocketClient:
         host, port = parse_ws_url(self._url)
         self._password = read_password(self._password_env)
         try:
-            requests = obs.ReqClient(
+            self._requests = obs.ReqClient(
                 host=host, port=port, password=self._password, timeout=self._timeout_s
             )
-            events = obs.EventClient(
+            self._events = obs.EventClient(
                 host=host, port=port, password=self._password, timeout=self._timeout_s
             )
+            self._attach_events(self._events)
         except Exception as exc:
-            message = f"cannot connect to OBS at {self._url}: {type(exc).__name__}: {exc}"
+            message = _scrub(
+                f"cannot connect to OBS at {self._url}: {type(exc).__name__}: {exc}",
+                self._password,
+            )
+            self.close()
             # The library may echo the password, so the original exception is
             # not chained: its message would land in a traceback.
-            raise ObsConnectionError(_scrub(message, self._password)) from None
-        self._requests = requests
-        self._events = events
-        self._attach_events(events)
+            raise ObsConnectionError(message) from None
 
     def _attach_events(self, events: Any) -> None:
         """Wire the record-state event on either obsws-python registration style."""
@@ -134,8 +142,12 @@ class ObsWebsocketClient:
             return
         try:
             handler(event_name, _as_dict(data))
-        except Exception:
-            logger.exception("OBS event handler failed for %s", event_name)
+        except Exception as exc:
+            logger.error(
+                "OBS event handler failed for %s: %s",
+                event_name,
+                _scrub(str(exc), self._password),
+            )
 
     def request(
         self, request_type: str, request_data: dict[str, Any] | None = None
@@ -147,9 +159,10 @@ class ObsWebsocketClient:
             response = self._requests.send(request_type, request_data)
         except Exception as exc:
             code = getattr(exc, "code", None)
-            code = code if isinstance(code, int) and not isinstance(code, bool) else None
-            message = f"{type(exc).__name__}: {exc}"
-            raise ObsRequestError(request_type, code, _scrub(message, self._password)) from None
+            message = _scrub(f"{type(exc).__name__}: {exc}", self._password)
+            if not isinstance(code, int) or isinstance(code, bool):
+                raise ObsConnectionError(message) from None
+            raise ObsRequestError(request_type, code, message) from None
         return _response_dict(response)
 
     def close(self) -> None:
@@ -160,7 +173,7 @@ class ObsWebsocketClient:
             try:
                 client.disconnect()
             except Exception:
-                logger.debug("OBS client did not disconnect cleanly", exc_info=True)
+                logger.debug("OBS client did not disconnect cleanly")
         self._events = None
         self._requests = None
         self._password = ""

@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from aigod.studio.obs.transport import ObsRequestError
+from aigod.studio.obs.transport import ObsConnectionError, ObsRequestError
 
 # The file OBS writes when a test does not pass one.
 DEFAULT_RECORDED_FILE = "recordings/take-0001.mkv"
@@ -93,6 +93,7 @@ class FakeObs:
         self.stop_returns_path = stop_returns_path
         self.fail = dict(fail or {})
         self.connected = False
+        self.connect_count = 0
         self.close_count = 0
         self.record_active = False
         self.record_paused = False
@@ -101,27 +102,30 @@ class FakeObs:
         self.requests: list[tuple[str, dict[str, Any]]] = []
         self.events: list[tuple[str, dict[str, Any]]] = []
         self.chapters: list[str] = []
-        self._handlers: list[Callable[[str, dict[str, Any]], None]] = []
+        self._handler: Callable[[str, dict[str, Any]], None] | None = None
 
     # -- transport ---------------------------------------------------------
 
     def connect(self) -> None:
         """Accept the connection."""
         self.connected = True
+        self.connect_count += 1
 
     def close(self) -> None:
         """Drop the connection and count the close."""
-        self.connected = False
+        self.drop_connection()
         self.close_count += 1
 
     def on_event(self, handler: Callable[[str, dict[str, Any]], None]) -> None:
         """Keep `handler` for every event this OBS emits."""
-        self._handlers.append(handler)
+        self._handler = handler
 
     def request(
         self, request_type: str, request_data: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """Answer one obs-websocket request, or raise `ObsRequestError`."""
+        """Answer one obs-websocket request, or raise a transport error."""
+        if not self.connected:
+            raise ObsConnectionError("OBS socket disconnected")
         data = dict(request_data or {})
         self.requests.append((request_type, data))
         failure = self.fail.get(request_type)
@@ -135,12 +139,16 @@ class FakeObs:
 
     # -- helpers for tests -------------------------------------------------
 
+    def drop_connection(self) -> None:
+        """Drop both sockets without informing the controller."""
+        self.connected = False
+
     def emit_event(self, event_name: str, data: dict[str, Any]) -> None:
-        """Deliver one event to every registered handler."""
+        """Deliver one event when the event socket is connected."""
         payload = dict(data)
         self.events.append((event_name, payload))
-        for handler in list(self._handlers):
-            handler(event_name, dict(payload))
+        if self.connected and self._handler is not None:
+            self._handler(event_name, payload)
 
     def sent(self, request_type: str) -> list[dict[str, Any]]:
         """The request data of every `request_type` the controller sent."""
@@ -217,6 +225,6 @@ class FakeObs:
                 "CreateRecordChapter", 204, "Unknown request type: CreateRecordChapter"
             )
         if not self.record_active:
-            raise ObsRequestError("CreateRecordChapter", 500, "Recording is not active")
+            raise ObsRequestError("CreateRecordChapter", 501, "Recording is not active")
         self.chapters.append(data.get("chapterName", ""))
         return {}

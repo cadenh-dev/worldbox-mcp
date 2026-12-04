@@ -139,6 +139,30 @@ def test_record_stop_stores_the_file_and_finishes_the_cue_log(
     assert (episode.path / "cues.closed.jsonl").is_file()
 
 
+def test_record_stop_reports_a_save_failure(
+    repo: Path,
+    episode: Episode,
+    obs: FakeObs,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_save(self: Episode) -> None:
+        raise OSError("disk unavailable")
+
+    assert run_command(repo, "start") == 0
+    capsys.readouterr()
+    monkeypatch.setattr(Episode, "save", fail_save)
+
+    assert run_command(repo, "stop") == 1
+
+    output = capsys.readouterr()
+    assert output.out == ""
+    assert "INTERNAL" in output.err
+    assert "could not save the recording path in episode.json: disk unavailable" in output.err
+    assert obs.record_active is False
+    assert Episode.open(episode.path).record.recording.file is None
+
+
 def test_record_status_without_obs_reports_the_error(
     repo: Path,
     episode: Episode,

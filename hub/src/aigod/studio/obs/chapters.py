@@ -3,8 +3,8 @@
 OBS 30.2 and later write a chapter into a Hybrid MP4 recording on
 `CreateRecordChapter`. Older versions, and any other record format, cannot:
 the cue log keeps every chapter either way, and `ChapterMarkers` only asks OBS
-when the controller reports support. A refused request turns chapters off for
-the rest of the episode instead of failing the cue.
+when the controller reports support. An unsupported request or format turns
+chapters off for the rest of the episode.
 """
 
 from __future__ import annotations

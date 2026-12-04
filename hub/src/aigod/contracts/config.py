@@ -89,7 +89,9 @@ class ObsConfig(ContractModel):
     enabled: bool
     url: str = Field(min_length=1)
     password_env: str = Field(min_length=1)
-    scenes: dict[str, str] = Field(default_factory=dict)
+    scenes: dict[Annotated[str, Field(min_length=1)], Annotated[str, Field(min_length=1)]] = Field(
+        default_factory=dict
+    )
 
 
 class TtsConfig(ContractModel):

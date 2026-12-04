@@ -111,6 +111,25 @@ async def test_start_record_when_obs_already_records_anchors_now(
     assert obs_clock.rec_time() == 0.0
 
 
+async def test_start_record_refuses_a_finished_take(
+    fake_obs: FakeObs, obs_clock: EpisodeClock, episode: Episode
+) -> None:
+    controller = make(fake_obs, obs_clock, episode)
+    await controller.start_record()
+    path = await controller.stop_record()
+    await controller.close()
+    saved = Episode.open(episode.path)
+    restarted = make(fake_obs, EpisodeClock(saved), saved)
+    requests = fake_obs.request_names
+
+    with pytest.raises(HubError) as caught:
+        await restarted.start_record()
+
+    assert caught.value.code is HubErrorCode.BAD_ARGS
+    assert fake_obs.request_names == requests
+    assert saved.record.recording.file == str(path)
+
+
 async def test_start_record_maps_a_connection_failure_to_internal(
     fake_obs: FakeObs,
     obs_clock: EpisodeClock,
@@ -146,6 +165,51 @@ async def test_stop_record_stores_the_file_and_stops_the_clock(
     assert saved.started_wall == started
     assert obs_clock.rec_time() is None
     assert obs_clock.final_rec_time == 3.0
+
+
+async def test_external_stop_stops_the_clock_and_stores_the_event_path(
+    fake_obs: FakeObs, obs_clock: EpisodeClock, episode: Episode, time_source: Any
+) -> None:
+    controller = make(fake_obs, obs_clock, episode)
+    await controller.start_record()
+    time_source.advance(7)
+    fake_obs.record_active = False
+    output = str(episode.path / "external-stop.mp4")
+    fake_obs.emit_event(
+        "RecordStateChanged",
+        {"outputState": "OBS_WEBSOCKET_OUTPUT_STOPPED", "outputPath": output},
+    )
+    await wait_until(lambda: episode.record.recording.file == output)
+    await controller.close()
+
+    assert obs_clock.rec_time() is None
+    assert obs_clock.final_rec_time == 7.0
+    assert Episode.open(episode.path).record.recording.file == output
+    assert fake_obs.sent("StopRecord") == []
+
+
+async def test_stop_record_reports_a_save_failure_and_stops_the_clock(
+    fake_obs: FakeObs,
+    obs_clock: EpisodeClock,
+    episode: Episode,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def fail_save(self: Episode) -> None:
+        raise OSError("disk unavailable")
+
+    controller = make(fake_obs, obs_clock, episode)
+    await controller.start_record()
+    monkeypatch.setattr(Episode, "save", fail_save)
+
+    with pytest.raises(HubError) as caught:
+        await controller.stop_record()
+
+    assert caught.value.code is HubErrorCode.INTERNAL
+    assert "could not save the recording path in episode.json" in caught.value.message
+    assert obs_clock.rec_time() is None
+    assert obs_clock.final_rec_time is not None
+    assert episode.record.recording.file is None
+    assert Episode.open(episode.path).record.recording.file is None
 
 
 async def test_stop_record_waits_for_the_stopped_event_without_a_response_path(
@@ -237,6 +301,36 @@ async def test_close_disconnects_the_transport(
 
     assert fake_obs.connected is False
     assert fake_obs.close_count == 1
+
+
+async def test_concurrent_connect_calls_open_one_connection(
+    fake_obs: FakeObs, obs_clock: EpisodeClock, episode: Episode
+) -> None:
+    controller = make(fake_obs, obs_clock, episode)
+
+    await asyncio.gather(controller.connect(), controller.connect(), controller.record_status())
+    await controller.close()
+
+    assert fake_obs.connect_count == 1
+    assert fake_obs.close_count == 1
+
+
+async def test_next_call_reconnects_after_a_socket_drop(
+    fake_obs: FakeObs, obs_clock: EpisodeClock, episode: Episode
+) -> None:
+    controller = make(fake_obs, obs_clock, episode)
+    assert await controller.current_scene() == "Main"
+    fake_obs.drop_connection()
+
+    with pytest.raises(HubError, match="OBS socket disconnected") as caught:
+        await controller.current_scene()
+    assert caught.value.code is HubErrorCode.INTERNAL
+    assert fake_obs.close_count == 1
+
+    await controller.start_record()
+    assert fake_obs.connect_count == 2
+    assert obs_clock.rec_time() == 0.0
+    await controller.close()
 
 
 def test_episode_json_has_no_recording_file_before_a_stop(episode: Episode) -> None:

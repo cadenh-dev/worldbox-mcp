@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from fakes.fake_obs import FakeObs
+from pydantic import ValidationError
 
+from aigod.contracts.config import ObsConfig
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core.episode import Episode
 from aigod.studio.cues import EpisodeClock
@@ -12,6 +16,19 @@ from aigod.studio.obs import ObsController, resolve_scene
 from aigod.studio.obs.transport import ObsTransport
 
 PRESETS = {"main": "Main", "map": "Map", "credits": "Credits"}
+
+
+def test_scene_config_rejects_empty_keys_and_values() -> None:
+    fixture = (
+        Path(__file__).resolve().parents[2]
+        / "fixtures/contracts/invalid/obs/ObsConfig__empty_scenes.json"
+    )
+    with pytest.raises(ValidationError) as caught:
+        ObsConfig.model_validate_json(fixture.read_text(encoding="utf-8"))
+    assert {(error["loc"], error["type"]) for error in caught.value.errors()} == {
+        (("scenes", "", "[key]"), "string_too_short"),
+        (("scenes", "map"), "string_too_short"),
+    }
 
 
 def test_resolve_scene_maps_a_preset_to_its_obs_name() -> None:
@@ -84,7 +101,7 @@ async def test_set_scene_rejects_an_empty_name_before_talking_to_obs(
     assert fake_obs.requests == []
 
 
-async def test_an_unknown_scene_is_an_internal_error_with_the_obs_comment(
+async def test_an_unknown_scene_is_not_found_with_the_obs_comment(
     fake_obs: FakeObs, obs_clock: EpisodeClock, episode: Episode
 ) -> None:
     controller = ObsController(fake_obs, obs_clock, episode, scenes=PRESETS)
@@ -92,5 +109,17 @@ async def test_an_unknown_scene_is_an_internal_error_with_the_obs_comment(
     with pytest.raises(HubError) as caught:
         await controller.set_scene("nope")
 
-    assert caught.value.code is HubErrorCode.INTERNAL
+    assert caught.value.code is HubErrorCode.NOT_FOUND
     assert "No scene named 'nope'" in caught.value.message
+
+
+async def test_other_scene_errors_are_internal(
+    fake_obs: FakeObs, obs_clock: EpisodeClock, episode: Episode
+) -> None:
+    fake_obs.fail["SetCurrentProgramScene"] = (700, "Scene switch failed")
+    controller = ObsController(fake_obs, obs_clock, episode)
+
+    with pytest.raises(HubError) as caught:
+        await controller.set_scene("Main")
+
+    assert caught.value.code is HubErrorCode.INTERNAL

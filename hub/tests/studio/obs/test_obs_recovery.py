@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from typing import Any
 
@@ -21,6 +22,44 @@ def persist_started(episode: Episode, time_source: Any, seconds_ago: float) -> N
     """Write the `episode.json` a hub leaves behind while it is recording."""
     episode.record.recording.started_wall = time_source.wall - timedelta(seconds=seconds_ago)
     episode.save()
+
+
+async def test_second_start_after_restart_keeps_the_recording_anchor(
+    fake_obs: FakeObs, obs_clock: EpisodeClock, episode: Episode, time_source: Any
+) -> None:
+    first = make(fake_obs, obs_clock, episode)
+    await first.start_record()
+    await first.close()
+    time_source.advance(9)
+    started = episode.record.recording.started_wall
+    saved = Episode.open(episode.path)
+    clock = EpisodeClock(saved, monotonic=time_source.now_monotonic, wall=time_source.now_wall)
+    restarted = make(fake_obs, clock, saved)
+
+    await restarted.start_record()
+    await restarted.close()
+
+    assert len(fake_obs.sent("StartRecord")) == 1
+    assert Episode.open(episode.path).record.recording.started_wall == started
+    assert clock.rec_time() == 9.0
+    time_source.advance(2)
+    assert clock.rec_time() == 11.0
+
+
+async def test_unsolicited_start_event_rebuilds_the_saved_anchor(
+    fake_obs: FakeObs, obs_clock: EpisodeClock, episode: Episode, time_source: Any
+) -> None:
+    persist_started(episode, time_source, 120)
+    started = episode.record.recording.started_wall
+    controller = make(fake_obs, obs_clock, episode)
+    await controller.connect()
+
+    fake_obs.emit_event("RecordStateChanged", {"outputState": "OBS_WEBSOCKET_OUTPUT_STARTED"})
+    await asyncio.sleep(0)
+    await controller.close()
+
+    assert Episode.open(episode.path).record.recording.started_wall == started
+    assert obs_clock.rec_time() == 120.0
 
 
 async def test_recover_rebuilds_the_clock_when_obs_still_records(

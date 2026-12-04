@@ -5,10 +5,9 @@
 
 The recording clock is driven by OBS, not by the request. `start_record()`
 asks OBS to start and then waits for the `RecordStateChanged` "started" event;
-only that event calls `clock.start_recording(now)`. When OBS was already
-recording before the request (started by hand, for example), the clock is
-anchored at the moment the hub sees it, which is the best start time OBS
-offers.
+that event starts the clock. For a recording that OBS started by hand or
+that survived a hub restart, the clock uses the saved start time if there
+is one. Otherwise it uses the time the hub first sees the recording.
 
 Restart rule (E5 p02, "From p01"). A hub that starts again and finds
 `recording.started_wall` in `episode.json` with no `recording.file` knows a
@@ -19,8 +18,8 @@ recording was started and never stopped. `recover()` asks OBS:
 * OBS is not recording: the recording is marked interrupted with
   `episode.json state["recording_interrupted"] = true`, and the clock stays off.
 
-`recording.file` is only ever written by `stop_record()`, from the path OBS
-reports; recovery never invents one. `stop_record()` also rebuilds the clock
+`recording.file` comes from the stop response or stopped event.
+`stop_record()` also rebuilds the clock
 from `started_wall` when it runs in a fresh process, so the end time of a
 recording that survived a restart is still the real one.
 """
@@ -57,6 +56,9 @@ RECORD_STOPPED = "OBS_WEBSOCKET_OUTPUT_STOPPED"
 CREATE_CHAPTER = "CreateRecordChapter"
 CHAPTER_VERSION = (30, 2, 0)
 CHAPTER_NAME_MAX = 64
+# CreateRecordChapter reports 700 when the output does not support chapters.
+CHAPTER_UNSUPPORTED_CODES = {204, 700}
+SET_SCENE = "SetCurrentProgramScene"
 # How long to wait for OBS to report a record-state change.
 DEFAULT_TIMEOUT_S = 10.0
 
@@ -100,44 +102,61 @@ class ObsController:
         self._timeout_s = timeout_s
         self._chapters = chapters
         self._loop: asyncio.AbstractEventLoop | None = None
+        self._connection_lock = asyncio.Lock()
         self._connected = False
-        self._listening = False
         self._started: asyncio.Future[None] | None = None
         self._stopped: asyncio.Future[dict[str, Any]] | None = None
         self._start_failure: HubError | None = None
         self._last_output_path: str | None = None
+        self._external_stop: asyncio.Task[None] | None = None
 
     async def connect(self) -> None:
         """Connect to OBS and start delivering events. Safe to call twice."""
+        async with self._connection_lock:
+            try:
+                await self._connect()
+            except ObsConnectionError as exc:
+                raise HubError(HubErrorCode.INTERNAL, f"cannot reach OBS: {exc}") from None
+
+    async def _connect(self) -> None:
         if self._connected:
             return
         self._loop = asyncio.get_running_loop()
-        if not self._listening:
-            self._transport.on_event(self._on_event)
-            self._listening = True
+        self._transport.on_event(self._on_event)
         try:
             await asyncio.to_thread(self._transport.connect)
-        except ObsConnectionError as exc:
-            raise HubError(HubErrorCode.INTERNAL, f"cannot reach OBS: {exc}") from None
+        except ObsConnectionError:
+            await self._disconnect()
+            raise
         self._connected = True
 
     async def close(self) -> None:
         """Disconnect. Events that are still in flight are ignored."""
+        async with self._connection_lock:
+            await self._disconnect()
+        if self._external_stop is not None:
+            await self._external_stop
+
+    async def _disconnect(self) -> None:
         self._connected = False
-        if not self._listening:
+        if self._loop is None:
             return
+        self._loop = None
         try:
             await asyncio.to_thread(self._transport.close)
         except ObsConnectionError as exc:
             logger.warning("OBS did not close cleanly: %s", exc)
-        self._listening = False
 
     async def start_record(self) -> None:
         """Ask OBS to record; the clock starts when OBS reports it started."""
-        await self.connect()
+        if self._external_stop is not None:
+            await self._external_stop
+        recording = self._episode.record.recording
+        if recording.file is not None:
+            raise HubError(HubErrorCode.BAD_ARGS, "recording already finished for this episode")
         status = await self.record_status()
         if status["recording"]:
-            self._start_clock()
+            self._start_clock(at=recording.started_wall)
             return
         started = self._fresh_future()
         self._started = started
@@ -162,7 +181,7 @@ class ObsController:
         await self.connect()
         # A stop in a fresh process has no armed clock: rebuild it first, so
         # the end time is measured from the real recording start.
-        await self._arm_clock_from_episode()
+        self._arm_clock_from_episode()
         stopped = self._fresh_future()
         self._stopped = stopped
         try:
@@ -172,26 +191,18 @@ class ObsController:
                 output = self._last_output_path
             if output is None:
                 output = await self._await_stopped_path(stopped)
+            end = self._stop_clock()
+            return await self._complete_recording(output, end)
         finally:
             self._stopped = None
-        if output is None:
-            raise HubError(HubErrorCode.INTERNAL, "OBS did not report the recording file path")
-        path = Path(output)
-        await asyncio.to_thread(self._store_file, path)
-        end = self._stop_clock()
-        if end is not None:
-            await self._finish_cue_log(end)
-        return path
 
     async def set_scene(self, name: str) -> None:
         """Switch the program scene. `name` is a preset name or a scene name."""
         scene = resolve_scene(self._scenes, name)
-        await self.connect()
-        await self._request("SetCurrentProgramScene", {"sceneName": scene})
+        await self._request(SET_SCENE, {"sceneName": scene})
 
     async def current_scene(self) -> str | None:
         """The name of the scene OBS is showing, or None if it does not say."""
-        await self.connect()
         response = await self._request("GetCurrentProgramScene")
         return _text_field(
             response,
@@ -203,7 +214,6 @@ class ObsController:
 
     async def record_status(self) -> dict[str, Any]:
         """OBS recording state: active, paused, file, duration, chapter support."""
-        await self.connect()
         response = await self._request("GetRecordStatus")
         duration_ms = _number_field(response, "outputDuration", "output_duration")
         return {
@@ -230,8 +240,7 @@ class ObsController:
     async def mark_chapter(self, name: str | None = None) -> bool:
         """Write one chapter marker. False when OBS cannot take one.
 
-        A refusal (an old OBS, or a record format without chapters) turns
-        chapters off for the rest of the episode; the cue log still has them.
+        An unsupported request or format turns chapters off for the episode.
         """
         await self.connect()
         if not await self.supports_chapters():
@@ -240,8 +249,9 @@ class ObsController:
         try:
             await self._send(CREATE_CHAPTER, request_data)
         except ObsRequestError as exc:
-            self._chapters = False
-            logger.info("OBS refused a chapter marker; chapters off for this episode: %s", exc)
+            if exc.code in CHAPTER_UNSUPPORTED_CODES:
+                self._chapters = False
+                logger.info("OBS chapters off for this episode: %s", exc)
             return False
         except ObsConnectionError as exc:
             raise HubError(HubErrorCode.INTERNAL, f"cannot reach OBS: {exc}") from None
@@ -285,13 +295,22 @@ class ObsController:
         except ObsConnectionError as exc:
             raise HubError(HubErrorCode.INTERNAL, f"cannot reach OBS: {exc}") from None
         except ObsRequestError as exc:
-            raise HubError(HubErrorCode.INTERNAL, str(exc)) from None
+            code = HubErrorCode.INTERNAL
+            if request_type == SET_SCENE and exc.code == 600:
+                code = HubErrorCode.NOT_FOUND
+            raise HubError(code, str(exc)) from None
 
     async def _send(
         self, request_type: str, request_data: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """The blocking transport call, in a worker thread."""
-        return await asyncio.to_thread(self._transport.request, request_type, request_data)
+        """Serialize requests and discard both clients on a socket failure."""
+        async with self._connection_lock:
+            await self._connect()
+            try:
+                return await asyncio.to_thread(self._transport.request, request_type, request_data)
+            except ObsConnectionError:
+                await self._disconnect()
+                raise
 
     def _on_event(self, name: str, data: dict[str, Any]) -> None:
         """Transport callback. Runs on an unknown thread; hops to the loop."""
@@ -304,6 +323,8 @@ class ObsController:
 
     def _dispatch_record_state(self, data: dict[str, Any]) -> None:
         """Apply one `RecordStateChanged` payload on the hub's event loop."""
+        if self._loop is None:
+            return
         state = _field(data, "outputState", "output_state")
         if state == RECORD_STARTED:
             self._on_started(data)
@@ -312,21 +333,57 @@ class ObsController:
 
     def _on_started(self, data: dict[str, Any]) -> None:
         """OBS is recording: start the clock, then release `start_record`."""
+        recording = self._episode.record.recording
+        if recording.file is not None or self._external_stop is not None:
+            return
         output = _text_field(data, "outputPath", "output_path")
         if output is not None:
             self._last_output_path = output
         try:
-            self._start_clock()
+            at = recording.started_wall if self._started is None else None
+            self._start_clock(at=at)
         except HubError as exc:
-            self._start_failure = exc
+            if self._started is None:
+                logger.warning("could not start the recording clock: %s", exc)
+            else:
+                self._start_failure = exc
         self._resolve(self._started, None)
 
     def _on_stopped(self, data: dict[str, Any]) -> None:
-        """OBS stopped: keep the path for `stop_record`, then release it."""
+        """Pass the path to a pending stop or finish an external stop."""
         output = _text_field(data, "outputPath", "output_path")
         if output is not None:
             self._last_output_path = output
-        self._resolve(self._stopped, data)
+        if self._stopped is not None:
+            self._resolve(self._stopped, data)
+            return
+        recording = self._episode.record.recording
+        if recording.started_wall is None or recording.file is not None:
+            return
+        if self._external_stop is not None:
+            return
+        self._arm_clock_from_episode()
+        end = self._stop_clock()
+        self._external_stop = asyncio.create_task(self._finish_external_stop(output, end))
+
+    async def _finish_external_stop(self, output: str | None, end: float | None) -> None:
+        try:
+            await self._complete_recording(output, end)
+        except HubError as exc:
+            logger.warning("could not finish the OBS recording: %s", exc)
+        finally:
+            self._external_stop = None
+
+    async def _complete_recording(self, output: str | None, end: float | None) -> Path:
+        try:
+            if output is None:
+                raise HubError(HubErrorCode.INTERNAL, "OBS did not report the recording file path")
+            path = Path(output)
+            await asyncio.to_thread(self._store_file, path)
+            return path
+        finally:
+            if end is not None:
+                await self._finish_cue_log(end)
 
     def _start_clock(self, *, at: datetime | None = None) -> None:
         """Arm the clock unless it is already running."""
@@ -350,15 +407,23 @@ class ObsController:
 
     def _store_file(self, path: Path) -> None:
         """Write `recording.file` through h01's `Episode` API."""
-        self._episode.record.recording.file = str(path)
-        self._episode.save()
+        recording = self._episode.record.recording
+        previous = recording.file
+        recording.file = str(path)
+        try:
+            self._episode.save()
+        except OSError as exc:
+            recording.file = previous
+            raise HubError(
+                HubErrorCode.INTERNAL, f"could not save the recording path in episode.json: {exc}"
+            ) from exc
 
     def _mark_interrupted(self) -> None:
         """Record that a started recording never stopped."""
         self._episode.record.state["recording_interrupted"] = True
         self._episode.save()
 
-    async def _arm_clock_from_episode(self) -> None:
+    def _arm_clock_from_episode(self) -> None:
         """Rebuild a running clock from `recording.started_wall` if needed."""
         started = self._episode.record.recording.started_wall
         stored = self._episode.record.recording.file

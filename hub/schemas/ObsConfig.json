@@ -13,7 +13,11 @@
     },
     "scenes": {
       "additionalProperties": {
+        "minLength": 1,
         "type": "string"
+      },
+      "propertyNames": {
+        "minLength": 1
       },
       "title": "Scenes",
       "type": "object"
