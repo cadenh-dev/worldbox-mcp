@@ -388,9 +388,10 @@ async def _check_actor(
 ) -> list[Step]:
     # Pinned spawn and query_actors return names only. Unit Info shows the numeric id.
     actor_id = int(
-        input(
+        await asyncio.to_thread(
+            input,
             f"Hover over {row['name']} near ({row['x']}, {row['y']}) with debug Unit Info on. "
-            "Enter the displayed actor id: "
+            "Enter the displayed actor id: ",
         )
     )
     start = await bridge.call("aigod_actor_get", {"actor_id": actor_id})
