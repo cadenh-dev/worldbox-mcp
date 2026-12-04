@@ -40,10 +40,19 @@ internal sealed class UiSetCommand : AiGodCommandBase
                 Suggest.Top(error.Id, LayerTable.ById.Keys));
         }
 
-        foreach (var change in patch.Layers)
-            UiState.SetLayer(LayerTable.ById[change.Key], change.Value);
-        if (patch.MainHidden.HasValue)
-            global::Config.ui_main_hidden = patch.MainHidden.Value;
+        var changed = false;
+        try
+        {
+            foreach (var change in patch.Layers)
+                changed |= UiState.SetLayer(LayerTable.ById[change.Key], change.Value);
+            if (patch.MainHidden.HasValue)
+                UiState.SetMainHidden(patch.MainHidden.Value);
+        }
+        finally
+        {
+            if (changed)
+                UiState.FinishLayerChange();
+        }
         return UiState.Snapshot();
     }
 }
