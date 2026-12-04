@@ -88,21 +88,67 @@ Rules for pages:
 
 ---
 
-## o04-charts — Stat chart overlay (needs-refine)
+## o04-charts — Stat chart overlay
 
-| Phase 3 · implementation · 3 · Antigravity Hydrogen (high) · depends on o01, h12 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 3 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=high) |
+| Depends on | o01-overlay-server, h12-stats-reader |
+| Read | CONTRACTS.md §5.3, §8.2 (`show_chart` row), §8.3, §11 (`chart`, `clear`); this epic's context |
 
-**Objective.** Animated line charts (SVG drawn by hand, no chart library) of kingdom populations or war deaths over years, shown for a few seconds. Hub side `overlay/charts.py`: tool `show_chart(meta, ids[≤5], field, from_year?)` for director/narrator builds a `chart` message from h12 series. Follow the `dataviz` skill's color and labeling rules when refining.
+**Objective.** Animated line charts (SVG drawn by hand, no chart library) of kingdom populations or war deaths over years, shown for a few seconds on stream.
+
+**Write scope**: `hub/src/aigod/overlay/charts/**` (package), `hub/src/aigod/tools/charts.py`, `overlay/overlay/components/charts.js`, `overlay/overlay/components/charts.css`, `hub/tests/overlay/charts/**`.
+
+**Spec**
+1. Tool `show_chart(meta, ids, field, from_year=None, to_year=None, title=None, duration_s=8.0)` in `tools/charts.py` (`register(registry)`, group `history` (it reads h12 stats; no new group in `ROLE_GROUPS`) with explicit `roles` director, narrator, human; not acting, free). `ids`: 1..5 distinct ints. `duration_s`: 3..20. `title`: 1..60 chars; default `"<Field> of <meta>s"` with `_` replaced by spaces and the first letter upper-cased.
+2. `charts/core.py`: `build_chart(reader, meta, ids, field, from_year, to_year, names) -> ChartMessage`. Series data from h12 `StatsReader.series` (the `stats_reader` port; read in a worker thread like `tools/history.py`); max 200 points per series as the reader returns them. A series with no points is left out; when all are empty → `NOT_FOUND` "no stats for that field and span". Reader errors pass through (`BAD_ARGS`, `NOT_FOUND`); no `stats_reader` port → `NOT_FOUND` "stats database not available". `chart_id` = `chart-<n>` (counter per hub run).
+3. Colors (dataviz rules: categorical identity, fixed order, never cycled; validated dark steps for up to 5 adjacent line series): series *i* in the order of `ids` gets slot *i* of `#3987e5`, `#d95926`, `#199e70`, `#c98500`, `#d55181`. Color follows the entity within a call: the order of `ids` decides, not the value rank.
+4. Series names: for meta `Kingdom`, the kingdom name from the bridge (the command the observe tools use to read a kingdom; one call per id, run concurrently); any error or other metas → `"<Meta> <id>"`. Names are cut to 24 chars.
+5. The tool sends the message to `overlay_sink` (missing port → `NOT_FOUND` "overlay not available"), and when the `cue_log` port exists adds an `overlay` cue (CONTRACTS 5.3: `start_rec` now, `end_rec` = start + `duration_s` when the clock has a `rec_time`, `text` = title, `params = {chart_id, meta, field, ids}`). Returns a small result: `{chart_id, title, series:[{name, color_hex, points: <count>, first_year, last_year}]}`. Never return the points.
+6. `charts.js` (`export function mount(layer, ws)`; do not edit `main.js`, `index.html`, `ws.js`): on `chart`, draw an SVG panel in the upper-right area (about 720×405 at 1920×1080; must not cover o02 heads, o03 captions or the o05 ticker band) on a dark panel `#1a1a19` at 90 % opacity with 12 px corner radius. Inks: title `#f0efec`, labels `#c3c2b7`, axis and tick text `#898781`, gridlines `#2c2c2a` hairlines, baseline `#383835`. One y-axis only, starting at 0, 4 to 5 "nice" ticks with compact numbers (1.2k, 3.4M); x-axis years, 4 to 6 ticks. Lines 2 px, round joins; no markers except an 8 px dot at each series' last point. Legend row under the title (swatch + name, text in ink color, never in the series color); with ≤ 4 series also a direct label (name) at each line end, nudged apart so labels do not overlap. A single series: no legend, the title names it. Draw-in animation with `stroke-dasharray`/`stroke-dashoffset` over 1.2 s, fade in 0.3 s, hold, fade out 0.4 s at `duration_s`. A new `chart` replaces the current one; `clear` with `what: chart` or `all` hides it. All text via `textContent` or SVG text nodes, never `innerHTML` with data. No hover layer: this is a non-interactive video overlay.
+7. Pure JS helpers (nice ticks, compact number format, label de-overlap) live in `charts.js` as exported functions so a later browser test can import them.
+
+**Acceptance**
+- `core.py` tests with a fake stats reader: colors by `ids` order, empty series dropped, all empty → `NOT_FOUND`, 6 ids or duplicates → `BAD_ARGS`, default title text, name fallback on a bridge error, names cut to 24.
+- Tool test with the fake bridge, a list overlay sink and a cue log: one `chart` message that validates as `ChartMessage`, one `overlay` cue with the params, a small result without points; missing `stats_reader` and missing `overlay_sink` errors; roles (god is refused with `FORBIDDEN_ROLE`).
+- Manual: fake hub replay or a hand-sent `chart` message shows the panel, draw-in, legend and end labels (browser or OBS look; note it in the report).
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/overlay/charts`; `make check`.
 
 ---
 
-## o05-ticker — News ticker (needs-refine)
+## o05-ticker — News ticker
 
-| Phase 3 · implementation · 2 · Antigravity Hydrogen (medium) · depends on o01, h08 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 3 |
+| Role · depth | implementation · 2 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=medium) |
+| Depends on | o01-overlay-server, h08-event-bus |
+| Read | CONTRACTS.md §3.1, §11 (`ticker`, `god_state`, `clear`); this epic's context |
 
-**Objective.** A bottom ticker that scrolls the latest events with importance ≥ 50 (year, short text, god color dot), max 8 items, updated by `ticker` messages from `overlay/ticker.py`.
+**Objective.** A bottom ticker that scrolls the latest events with importance ≥ 50 (year, short text, god color dot), max 8 items, updated by `ticker` messages.
+
+**Write scope**: `hub/src/aigod/overlay/ticker/**` (package: `__init__.py`, `core.py`, `service.py`), `overlay/overlay/components/ticker.js`, `overlay/overlay/components/ticker.css`, `hub/tests/overlay/ticker/**`; for the contract change only: `hub/src/aigod/contracts/overlay.py` (`TickerItem` gains `year: int | None = None` (≥ 0) and `god_id: str | None = None`; nothing else), the regenerated `hub/schemas/TickerItem.json`, `TickerMessage.json`, `OverlayMessage.json` (`uv run python -m aigod.contracts.export_schemas`; no other schema may change) and `hub/tests/fixtures/contracts/valid/TickerItem.json`.
+
+**Spec**
+1. `ticker/core.py`: `TickerState(max_items=8, min_importance=50, max_text=90)`. `add(event) -> bool` keeps events with `importance >= min_importance`, newest first (by `seq`), drops duplicates by `seq`, keeps at most 8. Item text: the event `text` trimmed to 90 characters on a word boundary with `…`. `year` from the event (0 stays 0). `god_id` = `caused_by` when it is a god id (not `"nature"`, not null). `message() -> TickerMessage`.
+2. `ticker/service.py` (`PRIORITY = 21`, after the overlay service (20)): a task that subscribes to the event bus (the same way `aigod.overlay.titles.run_titles` does; skip quietly when `event_bus` or `overlay_sink` is missing) and sends a `ticker` message to `overlay_sink` after each kept event, at most once per second (coalesce bursts; always send the latest state). On a new episode the state starts empty.
+3. `ticker.js` (`export function mount(layer, ws)`, o01's component loader picks it up; do not edit `main.js`, `index.html` or `ws.js`): a bottom band 1920 wide, about 56 px high, above the stage bottom edge and below the caption zone (do not overlap o03 captions). Each item: god color dot (color from the latest `god_state` by `god_id`; neutral grey when absent or unknown), `Y<year>` (omitted when 0 or absent), text. Continuous right-to-left scroll with a CSS animation; the duration grows with content width so the speed is constant (about 120 px/s). A new `ticker` message replaces the list at the next loop start, without a jump. `clear` with `what: all` hides it. Transparent background outside the band. No external requests.
+4. Escape all text (`textContent`, never `innerHTML` with event text).
+
+**Acceptance**
+- `core.py` tests: importance filter, newest-first order, 8-item cap, duplicate `seq`, text trimming, `year` 0, `god_id` rules (god, `nature`, null).
+- Service test with an in-memory bus and a list sink: a burst of 20 events produces at most 2 messages within one second, and the last one holds the latest 8.
+- Contract tests pass with the new optional fields (old messages without them still validate).
+- Manual: `uv run aigod dev fake-hub --replay hub/tests/fixtures/overlay/two_gods.jsonl` shows the ticker scrolling with colored dots (human or browser check; note it in the report).
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/overlay/ticker tests/contracts`; `make check`.
 
 ---
 

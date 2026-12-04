@@ -35,6 +35,8 @@ live_playback = false
 
 [images]
 backend = "local_file"
+# openai_images only; empty = the backend default.
+model = ""
 
 # h07 time arbitration; D-11.
 [timectl]
