@@ -318,9 +318,12 @@ async def _human_tile(bridge: Any, name: str) -> dict[str, int] | None:
 
 
 async def _cleanup_human(bridge: Any, name: str, ask: Callable[[str], bool]) -> None:
-    """Life Eraser spares actors created at or after the last physical map click.
+    """Life Eraser spares actors created at or after PlayerControl.click_started_at.
 
-    A fresh click makes this human eligible. Recheck its tile after the operator confirms.
+    The game refreshes that time every frame only while a hold-action power (such as
+    Life Eraser) is selected, the cursor is over the map and the mouse button is up.
+    A click with no power selected does not change it. Recheck the tile after the
+    operator confirms.
     """
     if await _human_tile(bridge, name) is None:
         return
@@ -328,8 +331,8 @@ async def _cleanup_human(bridge: Any, name: str, ask: Callable[[str], bool]) -> 
     if not any(p["id"] == "life_eraser" for p in powers["items"]):
         raise ValueError("life_eraser is unavailable")
     if not ask(
-        "With no power selected, click once on the map away from units "
-        "(for example, use Inspect on open water). Have you made that click?"
+        "Select the Life Eraser power in the game, move the cursor over empty map "
+        "away from units without pressing the mouse button, then deselect it. Done?"
     ):
         raise ValueError("map click was not confirmed")
     tile = await _human_tile(bridge, name)

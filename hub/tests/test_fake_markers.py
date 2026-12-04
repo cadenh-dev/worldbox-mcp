@@ -404,7 +404,7 @@ async def test_follow_cleans_up_after_id_lookup_fails(
 
     def ask(message: str) -> bool:
         notices.append(message)
-        if "click once on the map" in message:
+        if "Select the Life Eraser power" in message:
             actions.append("prompt")
         return clicked
 
