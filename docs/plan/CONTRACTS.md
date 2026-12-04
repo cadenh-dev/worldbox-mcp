@@ -401,6 +401,9 @@ cataclysm = 120  # meteorite, tsar bomba, grey goo, plague, age change
 [tool_tiers]     # hub tools that are not powers
 observe = "free"   speak = "free"   edit_actor = "minor"   equip = "minor"
 set_law = "moderate"   set_age = "cataclysm"   start_war = "major"   incite_rebellion = "major"
+spawn = "minor"   paint = "minor"   order_actor = "minor"   rename = "minor"   cancel_plot = "minor"
+end_war = "moderate"   make_alliance = "moderate"   dissolve_alliance = "moderate"   start_plot = "major"
+# Every acting tool has a row; a tool name with no row and no power price_key is free.
 
 [modifiers]
 radius_cost_per_unit = 2       # extra mana per radius above 1

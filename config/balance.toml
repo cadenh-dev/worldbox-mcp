@@ -23,6 +23,15 @@ set_law = "moderate"
 set_age = "cataclysm"
 start_war = "major"
 incite_rebellion = "major"
+spawn = "minor"
+paint = "minor"
+order_actor = "minor"
+rename = "minor"
+cancel_plot = "minor"
+end_war = "moderate"
+make_alliance = "moderate"
+dissolve_alliance = "moderate"
+start_plot = "major"
 
 [modifiers]
 radius_cost_per_unit = 2       # extra mana per radius above 1
