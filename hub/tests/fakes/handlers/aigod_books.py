@@ -8,6 +8,8 @@ write one directly; its fields mirror `BookData` (`id`, `name`, `book_type`, `au
 
 The fake follows WorldBox 0.51.2's `BookManager` and `Book`:
 
+- Every command checks the world first (`RequireWorld`) and the arguments second, as the C#
+  commands do: no world plus a bad argument is "no world loaded".
 - `aigod_book_create` is `BookManager.generateNewBook(actor)`, the call the city window's
   "write a book" test button makes (`CityWindow.clickTestNewBook`). It fails when the
   author has no city, no language or no culture; when no building of the city has a free
@@ -19,11 +21,16 @@ The fake follows WorldBox 0.51.2's `BookManager` and `Book`:
   control characters.
 - `aigod_books_list` orders by book id.
 
-Book types are the twelve ids in `BookTypeLibrary.init`. The fake cannot model their
-per-unit requirement checks (family, weapon, subspecies), so it models the requirement the
-fixture can express (the author's city has a leader) and treats a book type as available.
+Book types are the twelve ids in `BookTypeLibrary.init`. The fake cannot model every
+per-unit requirement check (weapon, subspecies, clan), so it models the two the fixture can
+express. Most types need the author's kingdom to have a living king (the game also needs
+that king to have a clan, which the fake treats as given) and the author's city to have a
+leader; the family stories need a family. An author whose kingdom has no king is therefore
+rejected with "no book type is available". Live check l01 must handle that rejection: try
+another author or report that none can write.
 `world.ext["book_facts"]["no_book_type"] = True` stands for "no type accepts this author";
-`world.ext["book_facts"]["book_type"]` forces one type id.
+`world.ext["book_facts"]["book_type"]` forces one type id;
+`world.ext["book_facts"]["family_actors"]` lists the actor ids that have a family.
 """
 
 from __future__ import annotations
@@ -50,21 +57,22 @@ NAME_RULE = (
 )
 
 # Book type ids from BookTypeLibrary.init on WorldBox 0.51.2, in library order, with the
-# requirement the fake can check. Every manual and every non-family story needs a city
-# leader (`a.city.hasLeader()`); the family stories need a family the fake does not model.
+# requirement the fake can check. Most types need the kingdom's king (who must have a clan
+# in the game) and a city leader; the family stories need a family.
+_MOST = ("kingdom_king", "city_leader")
 BOOK_TYPES: list[dict[str, Any]] = [
-    {"id": "family_story", "needs": ()},
-    {"id": "love_story", "needs": ()},
-    {"id": "friendship_story", "needs": ()},
-    {"id": "bad_story_about_king", "needs": ("king_not_self",)},
-    {"id": "fable", "needs": ("city_leader",)},
-    {"id": "warfare_manual", "needs": ("city_leader",)},
-    {"id": "economy_manual", "needs": ("city_leader",)},
-    {"id": "stewardship_manual", "needs": ("city_leader",)},
-    {"id": "diplomacy_manual", "needs": ("city_leader",)},
-    {"id": "mathbook", "needs": ("city_leader",)},
-    {"id": "biology_book", "needs": ("city_leader",)},
-    {"id": "history_book", "needs": ("city_leader",)},
+    {"id": "family_story", "needs": ("family",)},
+    {"id": "love_story", "needs": _MOST},
+    {"id": "friendship_story", "needs": _MOST},
+    {"id": "bad_story_about_king", "needs": ("king_not_self", "city_leader")},
+    {"id": "fable", "needs": _MOST},
+    {"id": "warfare_manual", "needs": _MOST},
+    {"id": "economy_manual", "needs": _MOST},
+    {"id": "stewardship_manual", "needs": _MOST},
+    {"id": "diplomacy_manual", "needs": _MOST},
+    {"id": "mathbook", "needs": _MOST},
+    {"id": "biology_book", "needs": _MOST},
+    {"id": "history_book", "needs": _MOST},
 ]
 
 # The language and culture every fixture actor belongs to. A test overrides them through
@@ -86,9 +94,9 @@ _BOOK_FIELDS = (
 def aigod_books_list(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """One page of books, oldest id first."""
     _reject_unknown(args, {"limit", "offset"})
+    require_world(world)
     limit = _arg_int(args, "limit", 1, PAGE_LIMIT, default=50)
     offset = _arg_int(args, "offset", 0, INT_MAX, default=0)
-    require_world(world)
     books = sorted(_books(world), key=lambda book: book["id"])
     page = books[offset : offset + limit]
     return {"books": [_row(book) for book in page], "has_more": offset + limit < len(books)}
@@ -97,10 +105,10 @@ def aigod_books_list(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 def aigod_book_create(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """A living, civilized author writes a book. The game picks the type and the title."""
     _reject_unknown(args, {"author_actor_id"})
+    require_world(world)
     author_id = _arg_int(args, "author_actor_id", 0, LONG_MAX)
     if author_id is None:
         raise FakeBridgeError("BAD_ARGS", "author_actor_id: is required")
-    require_world(world)
     actor = world.actor(author_id)
     if actor is None or not actor.alive:
         raise FakeBridgeError("BAD_ARGS", f"actor {author_id} not found")
@@ -129,13 +137,13 @@ def aigod_book_create(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
 def aigod_book_set(world: FakeWorld, args: dict[str, Any]) -> dict[str, Any]:
     """Rename one book the way the game's meta windows rename an object."""
     _reject_unknown(args, {"book_id", "name"})
+    require_world(world)
     book_id = _arg_int(args, "book_id", 0, LONG_MAX)
     if book_id is None:
         raise FakeBridgeError("BAD_ARGS", "book_id: is required")
     if args.get("name") is None:
         raise FakeBridgeError("BAD_ARGS", "name: is required")
     name = _name(args["name"])
-    require_world(world)
     book = next((item for item in _books(world) if item["id"] == book_id), None)
     if book is None:
         raise FakeBridgeError("BAD_ARGS", f"book {book_id} not found")
@@ -225,6 +233,15 @@ def _meets(world: FakeWorld, actor: Any, need: str) -> bool:
             return False
         leaderless = _facts(world).get("leaderless_cities")
         return not (isinstance(leaderless, list | tuple | set) and city.id in leaderless)
+    if need == "kingdom_king":
+        kingdom = world.kingdom(actor.kingdom_id) if actor.kingdom_id is not None else None
+        if kingdom is None or kingdom.king_actor_id is None:
+            return False
+        king = world.actor(kingdom.king_actor_id)
+        return king is not None and king.alive
+    if need == "family":
+        families = _facts(world).get("family_actors")
+        return isinstance(families, list | tuple | set) and actor.id in families
     if need == "king_not_self":
         kingdom = world.kingdom(actor.kingdom_id) if actor.kingdom_id is not None else None
         if kingdom is None or actor.is_king or kingdom.king_actor_id is None:
