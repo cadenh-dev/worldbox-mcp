@@ -19,6 +19,8 @@ persona = "kind_healer"
 mana = { start = 100, max = 300, regen_per_year = 10 }
 runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:gpt-4.1", budget_usd = 2.0, think_every_s = 20 }
 
+# The director controls time and camera. It cannot act on the world, so it has no
+# patron kingdom and no mana block.
 [[god]]
 id = "director"
 role = "director"
