@@ -60,7 +60,7 @@ Last update: 2026-12-04 (afternoon). Merged today: x02, h01, h12 part 1, p01, f0
 | p02-obs | 3 | todo | Cursor Grok 4.7 (high) | p01-cue-clock | – | – |  |
 | p12-director | 3 | todo | Cursor Grok 4.7 (high) | g10-camera-director, g11-ui-layers, h08-event-bus, p01-cue-clock | – | – |  |
 | o01-overlay-server | 3 | review | Cursor Grok 4.7 (high) | h01-hub-skeleton | wp/o01-overlay-server (14b6590) | – | Built. Kiro: PASS except a missing-token test (Gate 2 required finding); routes and tokens recorded (27a30be). Sonnet Gate 2 failed on the Claude Caden limit: rerun after 10:00. More for the o01 fix round: test_bridge's test_build_app_mounts_overlay_routes must use make_test_config_dir (gods.toml now required); the overlay service starts o03's run_titles(container, hub) as a background task |
-| o02-talking-heads | 3 | todo | Antigravity Hydrogen (high) | o01-overlay-server, c02-image-engine | – | – |  |
+| o02-talking-heads | 3 | running | Antigravity Hydrogen (high) | o01-overlay-server, c02-image-engine | wp/o02-talking-heads | – | Pipelined from 86936d0 + o01 + c02 (built, in review). Needs a browser or OBS look |
 | o03-captions-titles | 2 | review | Antigravity Hydrogen (medium, antigravity_zach) | o01-overlay-server | wp/o03-captions-titles | – | Built (5 titles tests; components captions.js and titles.js listed by the fake hub). Its only failure is o01's test_bridge app test (gods.toml). o01 must start run_titles. Kiro PASS (only the known o01 test failure). Sonnet Gate 2 after 10:00 (Claude limits). Needs a browser or OBS look |
 
 ## Phase 3
