@@ -31,6 +31,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any
 
 from aigod.contracts.bridge import RawEvent
@@ -53,7 +54,10 @@ TILE_TYPES: list[dict[str, Any]] = [
     {"id": "lava0", "color_hex": "#c1440e", "has_biome_tags": False},
     {"id": "ice", "color_hex": "#cfe8f5", "has_biome_tags": False},
 ]
-TOP_TILE_IDS: list[str] = ["top_forest", "top_rock", "top_flowers"]
+# An immutable tuple, unlike the per-world catalogs above: a top tile is only a
+# paintable id string, so no test ever needs to patch it, and a tuple cannot leak
+# a mutation into the next world.
+TOP_TILE_IDS: tuple[str, ...] = ("top_forest", "top_rock", "top_flowers")
 WATER_TILES = frozenset({"deep_ocean", "shallow_ocean", "water"})
 
 ACTOR_ASSETS: list[dict[str, Any]] = [
@@ -547,12 +551,17 @@ class FakeWorld:
         """Replace this world's state with a snapshot taken earlier."""
         for name in SNAPSHOT_FIELDS:
             setattr(self, name, copy.deepcopy(state[name]))
-        # `ext` keys the snapshot carries come back from it. Everything else is
-        # bridge-side and stays as it is, including a key a handler started using
-        # after the save was taken: the snapshot has no value for it, so there is
-        # nothing to restore and dropping it would lose live state.
+        # `ext` keys the snapshot carries come back from it. Every other key is
+        # bridge-side and stays as it is, EXCEPT keys in `saved_ext_keys` the
+        # snapshot lacks: those model saved world data (a marker placed in the
+        # world, a law a player switched), and loading an older save must not
+        # keep that newer live state as ghosts in the restored world, so they
+        # are popped.
         restored = {key: copy.deepcopy(value) for key, value in state.get("ext", {}).items()}
-        self.ext = {**self.ext, **restored}
+        for key in self.saved_ext_keys:
+            if key not in restored:
+                self.ext.pop(key, None)
+        self.ext.update(restored)
 
     def save(self, name: str) -> None:
         """Store a snapshot under a save name, with the byte size of its file."""
@@ -683,8 +692,11 @@ class FakeWorld:
         self.current_window = None
         self.loading = False
         self.world_loaded = True
+        # A generated world is empty, so no handler's saved-world state may
+        # survive it; bridge-side keys do (the same rule `restore` applies).
+        for key in self.saved_ext_keys:
+            self.ext.pop(key, None)
         self.touch()
-        self.world_replaced()
 
 
 def find_asset(catalog: list[dict[str, Any]], asset_id: str) -> dict[str, Any] | None:
@@ -697,11 +709,31 @@ def render_save(state: Mapping[str, Any]) -> str:
 
     A real save is a zipped map; the fake's is canonical JSON, so the same
     snapshot is always the same number of bytes and `load_world` can report a
-    `bytes` value that matches the save that wrote it.
+    `bytes` value that matches the save that wrote it. Handler state is not
+    always plain JSON (a set, bytes, a datetime), so anything `json.dumps`
+    cannot encode goes through `_json_default` instead of crashing the save.
     """
     import json
 
-    return json.dumps(_jsonable(state), sort_keys=True, separators=(",", ":"))
+    return json.dumps(
+        _jsonable(state), sort_keys=True, separators=(",", ":"), default=_json_default
+    )
+
+
+def _json_default(value: Any) -> Any:
+    """`json.dumps` fallback for handler state that is not plain JSON.
+
+    Sets and frozensets become sorted lists, bytes become hex, a datetime
+    becomes its isoformat, and anything else falls back to `repr` so a save
+    never crashes on exotic handler state.
+    """
+    if isinstance(value, set | frozenset):
+        return sorted(value)
+    if isinstance(value, bytes | bytearray):
+        return value.hex()
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return repr(value)
 
 
 def _jsonable(value: Any) -> Any:

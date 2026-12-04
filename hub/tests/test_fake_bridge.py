@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import textwrap
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -1464,20 +1465,66 @@ def test_saved_ext_keys_are_saved_and_restored() -> None:
     assert world.ext["bridge_only"] == 2
 
 
-def test_an_ext_key_opted_in_after_the_save_is_not_lost() -> None:
-    """A key the snapshot has no value for stays as it is, instead of vanishing."""
+def test_an_ext_key_opted_in_after_the_save_is_dropped_by_the_load() -> None:
+    """The load drops an opted-in key the snapshot lacks.
+
+    A key in `saved_ext_keys` models saved world data. Loading an older save
+    must not keep the newer live value as a ghost in the restored world, so a
+    key the snapshot carries no value for is popped; only bridge-side keys
+    (outside `saved_ext_keys`) survive a load.
+    """
     world = make_world(seed=1)
     world.save("early")
     world.saved_ext_keys = {"later"}
     world.ext["later"] = "live value"
     world.load("early")
-    assert world.ext["later"] == "live value"
+    assert "later" not in world.ext
+
+
+def test_a_generate_pops_every_saved_ext_key() -> None:
+    """A generated world is empty, so no saved-world handler state survives it."""
+    world = make_world(seed=1)
+    world.saved_ext_keys = {"markers"}
+    world.ext["markers"] = {"shrine": (10, 10)}
+    world.ext["bridge_only"] = 1
+    world.generate()
+    assert "markers" not in world.ext
+    # Bridge-side state is not world state, so it survives the generate.
+    assert world.ext["bridge_only"] == 1
 
 
 def test_ext_is_empty_in_a_snapshot_by_default() -> None:
     world = make_world(seed=1)
     world.ext["scratch"] = "value"
     assert world.snapshot()["ext"] == {}
+
+
+def test_render_save_serialises_set_bytes_and_datetime() -> None:
+    """M4: handler state that is not plain JSON still saves.
+
+    `json.dumps` gets a `default=`: sets and frozensets become sorted lists,
+    bytes become hex, a datetime becomes isoformat, anything else repr, so an
+    opted-in ext key holding them cannot crash the save.
+    """
+    import json
+
+    from fakes.fake_world import render_save
+
+    world = make_world(seed=1)
+    world.saved_ext_keys = {"weird"}
+    world.ext["weird"] = {
+        "tags": {"beta", "alpha"},
+        "frozen": frozenset({"b", "a"}),
+        "blob": b"\x00\xff",
+        "at": datetime(2024, 5, 4, 3, 2, 1),
+    }
+    world.save("odd")  # renders the snapshot; before the fix this raised TypeError
+    assert world.save_bytes["odd"] > 0
+    weird = json.loads(render_save(world.saves["odd"]))["ext"]["weird"]
+    assert weird["tags"] == ["alpha", "beta"]
+    assert weird["frozen"] == ["a", "b"]
+    assert weird["blob"] == "00ff"
+    assert weird["at"] == "2024-05-04T03:02:01"
 
 
 def test_a_load_of_an_older_save_leaves_a_bridge_note_in_place() -> None:
@@ -1767,6 +1814,45 @@ def test_per_world_catalogs_start_as_independent_copies() -> None:
 
     assert "plague" not in {entry["id"] for entry in module.GOD_POWERS}
     assert module.TIME_SCALES
+
+
+def test_top_tile_ids_is_an_immutable_tuple() -> None:
+    """L3: the top-tile catalog cannot be mutated into another world's test."""
+    from fakes.fake_world import TOP_TILE_IDS
+
+    assert TOP_TILE_IDS == ("top_forest", "top_rock", "top_flowers")
+    assert isinstance(TOP_TILE_IDS, tuple)
+
+
+def test_overlapping_loads_replace_each_other_and_reset_the_latency() -> None:
+    """L6: a new load while one is pending replaces it, countdown reset.
+
+    The replaced load never applies; the new one takes the full configured
+    latency again, not whatever the old one had left.
+    """
+    world = make_world(seed=1)
+    world.save("one")
+    world.add_actor("dragon", 40, 40)  # "two" is a different snapshot
+    world.save("two")
+    assert world.saves["one"]["next_actor_id"] != world.saves["two"]["next_actor_id"]
+    world.load_latency_calls = 2
+
+    world.load("one")
+    assert world.is_pending_load() is True
+    # One command steps the first load; one step of its latency is left.
+    world.settle_pending_load()
+    assert world.is_pending_load() is True
+
+    # The second load replaces the first and restarts the countdown.
+    world.load("two")
+    world.settle_pending_load()
+    assert world.is_pending_load() is True
+    world.settle_pending_load()
+    assert world.is_pending_load() is False
+    # The world that arrives is the second save's; the first never applied.
+    assert world.next_actor_id == world.saves["two"]["next_actor_id"]
+    loaded = [e for e in world.event_ring if e.asset_id == "aigod_world_loaded"]
+    assert len(loaded) == 2
 
 
 # aigod meta handlers.
