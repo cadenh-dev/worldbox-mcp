@@ -190,8 +190,12 @@ class TriggerManager:
             state=TriggerState.armed,
         )
         # The bus assigns seq before dispatch. Skip events already queued at creation.
+        # The EventBus Protocol has no seq; a bus without `_seq` gives no baseline (None).
+        bus_seq = getattr(self._container.get("event_bus"), "_seq", None)
         record = TriggerRecord(
-            rule=rule, created_year=year, last_event_seq=self._container.get("event_bus")._seq
+            rule=rule,
+            created_year=year,
+            last_event_seq=bus_seq if isinstance(bus_seq, int) else None,
         )
         self._records[rule_id] = record
         try:
