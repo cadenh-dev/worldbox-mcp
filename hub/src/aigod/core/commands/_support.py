@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 from aigod.contracts.config import HubConfig
 from aigod.contracts.errors import HubError
-from aigod.core.config import load_cli_config
+from aigod.core.config import load_cli_config_dir
 
 
 def add_config_argument(parser: argparse.ArgumentParser) -> None:
@@ -19,9 +20,14 @@ def add_config_argument(parser: argparse.ArgumentParser) -> None:
     )
 
 
+def load_config_and_dir(args: argparse.Namespace) -> tuple[Path, HubConfig]:
+    """Load hub.toml and return the directory that was resolved for it."""
+    return load_cli_config_dir(getattr(args, "config_dir", None))
+
+
 def load_config(args: argparse.Namespace) -> HubConfig:
     """Load hub.toml from the command's `--config-dir` or the search order."""
-    return load_cli_config(getattr(args, "config_dir", None))
+    return load_config_and_dir(args)[1]
 
 
 def fail(exc: HubError) -> int:

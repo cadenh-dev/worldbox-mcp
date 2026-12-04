@@ -28,6 +28,7 @@
   },
   "tts": {
     "engine": "value",
+    "device": "auto",
     "live_playback": true
   },
   "images": {

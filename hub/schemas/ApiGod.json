@@ -44,6 +44,7 @@
     "patron_kingdom_id": {
       "anyOf": [
         {
+          "minimum": 1,
           "type": "integer"
         },
         {

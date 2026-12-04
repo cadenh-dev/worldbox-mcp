@@ -10,6 +10,7 @@
           "type": "string"
         },
         "request_id": {
+          "minLength": 1,
           "title": "Request Id",
           "type": "string"
         }
@@ -69,6 +70,7 @@
           "type": "string"
         },
         "request_id": {
+          "minLength": 1,
           "title": "Request Id",
           "type": "string"
         }
@@ -128,6 +130,7 @@
           "type": "string"
         },
         "speed_id": {
+          "minLength": 1,
           "title": "Speed Id",
           "type": "string"
         }

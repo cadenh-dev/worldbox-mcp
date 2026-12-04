@@ -2,7 +2,8 @@
 
 `~` and `${ENV}` expand in string values. Relative `episodes_dir` and `data_dir`
 resolve against the repository root (the parent of the config directory), not
-the working directory. `game.dir` and `game.stats_db` may be `"auto"`.
+the working directory. `game.dir` stays as written (`"auto"` or a path).
+`game.stats_db` may be `"auto"` and is resolved at load.
 """
 
 from __future__ import annotations
@@ -23,13 +24,8 @@ from aigod.contracts.config import (
     HubConfig,
     ImportanceConfig,
     ScenarioConfig,
-    TtsConfig,
 )
 from aigod.contracts.errors import HubError, HubErrorCode
-
-# `HubConfig.game.dir` must be a non-empty string. The finder returns None;
-# the loader stores this sentinel so startup still succeeds.
-GAME_DIR_NOT_FOUND = "not-found"
 
 WINDOWS_STEAM_DEFAULT = Path("C:/Program Files (x86)/Steam")
 
@@ -154,6 +150,59 @@ def resolve_stats_db(
     return _with_base(expanded, base)
 
 
+def game_dir_path(
+    config: HubConfig,
+    *,
+    platform: str | None = None,
+    home: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    read_registry: Callable[[], str | None] | None = None,
+) -> Path | None:
+    """Resolve `config.game.dir`.
+
+    `"auto"` is the first WorldBox install, or None when Steam has none.
+    Any other value is that path, even when the folder is missing.
+    The stored config is not changed.
+    """
+    system = sys.platform if platform is None else platform
+    home_dir = Path.home() if home is None else Path(home)
+    env = os.environ if environ is None else environ
+    registry = read_registry
+    if registry is None and _is_windows(system):
+        registry = read_steam_registry_path
+    return resolve_game_dir(
+        config.game.dir,
+        platform=system,
+        home=home_dir,
+        environ=env,
+        read_registry=registry,
+    )
+
+
+def require_game_dir(
+    config: HubConfig,
+    *,
+    platform: str | None = None,
+    home: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    read_registry: Callable[[], str | None] | None = None,
+) -> Path:
+    """Return the WorldBox folder, or raise when `"auto"` finds none."""
+    found = game_dir_path(
+        config,
+        platform=platform,
+        home=home,
+        environ=environ,
+        read_registry=read_registry,
+    )
+    if found is None:
+        raise HubError(
+            HubErrorCode.NOT_FOUND,
+            "WorldBox folder not found; set game.dir in hub.toml",
+        )
+    return found
+
+
 def read_steam_registry_path() -> str | None:
     """Return SteamPath from HKCU, or None. The winreg import stays inside Windows."""
     if not _is_windows(sys.platform):
@@ -182,20 +231,20 @@ def load_hub_config(
     read_registry: Callable[[], str | None] | None = None,
     windows_steam_default: Path | None = None,
 ) -> HubConfig:
-    """Load `hub.toml` into `HubConfig`."""
+    """Load `hub.toml` into `HubConfig`.
+
+    `game.dir` stays as written after `~` and `${ENV}` expansion (`"auto"` or
+    a path). `stats_db` is resolved here and is never missing. Steam lookup is
+    `game_dir_path`. `read_registry` and `windows_steam_default` are accepted
+    so callers can pass the same knobs they pass to the finder; this function
+    does not use them.
+    """
+    del read_registry, windows_steam_default
     config_path = _absolute_file(path)
     system = sys.platform if platform is None else platform
     home_dir = Path.home() if home is None else Path(home)
     env = os.environ if environ is None else environ
-    if windows_steam_default is None:
-        steam_default = WINDOWS_STEAM_DEFAULT
-    else:
-        steam_default = windows_steam_default
-    registry = read_registry
-    if registry is None and _is_windows(system):
-        registry = read_steam_registry_path
     data = _expand_data(_read_toml(config_path), home=home_dir, environ=env)
-    _ignore_tts_device(data)
     repo_root = config_path.parent.parent
     hub = data.get("hub")
     if isinstance(hub, dict):
@@ -205,18 +254,6 @@ def load_hub_config(
                 hub[key] = str(_with_base(value, repo_root))
     game = data.get("game")
     if isinstance(game, dict):
-        game_dir = game.get("dir")
-        if isinstance(game_dir, str):
-            found = resolve_game_dir(
-                game_dir,
-                platform=system,
-                home=home_dir,
-                environ=env,
-                read_registry=registry,
-                windows_steam_default=steam_default,
-                base=repo_root,
-            )
-            game["dir"] = GAME_DIR_NOT_FOUND if found is None else str(found)
         stats_db = game.get("stats_db")
         if isinstance(stats_db, str):
             game["stats_db"] = str(
@@ -271,15 +308,20 @@ def load_scenario(
     return _load_plain(path, ScenarioConfig, home=home, environ=environ)
 
 
-def load_cli_config(explicit: str | None = None) -> HubConfig:
-    """Resolve the config directory from the CLI and load `hub.toml`."""
+def load_cli_config_dir(explicit: str | None = None) -> tuple[Path, HubConfig]:
+    """Resolve the config directory once and load `hub.toml` from it."""
     directory = resolve_config_dir(
         explicit,
         cwd=Path.cwd(),
         home=Path.home(),
         environ=os.environ,
     )
-    return load_hub_config(directory / "hub.toml")
+    return directory, load_hub_config(directory / "hub.toml")
+
+
+def load_cli_config(explicit: str | None = None) -> HubConfig:
+    """Resolve the config directory from the CLI and load `hub.toml`."""
+    return load_cli_config_dir(explicit)[1]
 
 
 def _load_plain(
@@ -332,15 +374,13 @@ def _expand_data(value: Any, *, home: Path, environ: Mapping[str, str]) -> Any:
     return value
 
 
-def _ignore_tts_device(data: dict[str, Any]) -> None:
-    """Drop `[tts] device` until the contract model has that field."""
-    tts = data.get("tts")
-    if isinstance(tts, dict) and "device" not in TtsConfig.model_fields:
-        tts.pop("device", None)
-
-
 def _directory_candidate(value: str, *, cwd: Path, home: Path, environ: Mapping[str, str]) -> Path:
-    return _with_base(expand_text(value, home=home, environ=environ), cwd)
+    expanded = expand_text(value, home=home, environ=environ)
+    path = Path(expanded)
+    if path.is_absolute():
+        return path
+    # abspath normalizes ".." against the given cwd, not a later chdir.
+    return Path(os.path.abspath(os.path.join(os.fspath(cwd), expanded)))
 
 
 def _with_base(value: str, base: Path | None) -> Path:

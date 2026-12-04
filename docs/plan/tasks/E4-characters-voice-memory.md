@@ -111,6 +111,8 @@ Decisions: D-07 (characters once per god, one image backend), D-08 (pluggable TT
 
 ---
 
+**From c01 (2026-12-04)**: read the sheet with `CharacterStore.get` per line (no event needed). A voice_id the engine does not have installed (Piper ids come from a static catalog) falls back to the engine's default voice with a warning.
+
 ## c05-memory — God journals (needs-refine)
 
 | Phase 4 · implementation · 3 · Antigravity Hydrogen (high) · depends on h03 · contracts §10 |

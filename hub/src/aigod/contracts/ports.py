@@ -2,7 +2,8 @@
 
 Implementations live in their own packages. Tests use fakes. Every protocol
 is `runtime_checkable`. Methods are async except `Clock`, `ManaLedger.price`,
-and `ServiceContainer`.
+`ServiceContainer`, `TurnGate.settled`, `DecisionLog.next_seq` and the
+`PromptPacks` methods.
 """
 
 from __future__ import annotations
@@ -10,13 +11,19 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Callable
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, TypedDict, runtime_checkable
 
 from pydantic import Field, model_validator
 
 from aigod.contracts.common import ContractModel, _reject_empty_strings
 from aigod.contracts.events import Event
+from aigod.contracts.logs import ActionRecord
 from aigod.contracts.overlay import OverlayMessage
+
+if TYPE_CHECKING:
+    # Type-only: these packages import `aigod.contracts`, so a runtime import would be circular.
+    from aigod.gods.registry import GodIdentity
+    from aigod.tools._registry import ToolSpec
 
 
 class LlmToolCall(ContractModel):
@@ -37,9 +44,9 @@ class LlmResponse(ContractModel):
     content: str | None
     tool_calls: list[LlmToolCall] = Field(default_factory=list)
     model: str
-    tokens_in: int = Field(ge=0)
-    tokens_out: int = Field(ge=0)
-    usd: float | None = Field(default=None, ge=0)
+    tokens_in: int = Field(ge=0, allow_inf_nan=False)
+    tokens_out: int = Field(ge=0, allow_inf_nan=False)
+    usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
     @model_validator(mode="before")
     @classmethod
@@ -89,12 +96,22 @@ class EventBus(Protocol):
 class ManaLedger(Protocol):
     """Mana prices and the reserve / commit / refund cycle.
 
-    `price` is synchronous. `reserve` returns a reservation id after checking
-    the balance and the tool's tier cooldown. `commit` and `refund` take that
-    id. `grant` adds mana.
+    `price` is synchronous. The pipeline passes the tool's `price_key` and
+    `units = spec.cost_units(validated_params)` (1 without `cost_units`); the
+    ledger multiplies by `units`. `reserve` returns a reservation id after
+    checking the balance and the tool's tier cooldown. `commit` and `refund`
+    take that id. `grant` adds mana.
     """
 
-    def price(self, god: str, tool: str, args: dict[str, Any]) -> int: ...
+    def price(
+        self,
+        god: str,
+        tool: str,
+        args: dict[str, Any],
+        *,
+        price_key: str | None = None,
+        units: int = 1,
+    ) -> int: ...
 
     async def reserve(
         self, god: str, amount: int, tool: str, ref_seq: int | None = None
@@ -107,6 +124,56 @@ class ManaLedger(Protocol):
     async def balance(self, god: str) -> int: ...
 
     async def grant(self, god: str, amount: int, kind: str, ref_seq: int | None = None) -> None: ...
+
+
+@runtime_checkable
+class TurnGate(Protocol):
+    """Turn order for acting tools (h07).
+
+    `check` raises `NOT_YOUR_TURN`. `settled` is optional and synchronous: the
+    pipeline calls it once for every call that passed `check`, after the call
+    settles, with `ok` true when mana was committed. A gate may omit it (the
+    pipeline probes with `getattr`), so do not rely on `isinstance` to verify it.
+    """
+
+    async def check(self, identity: GodIdentity, spec: ToolSpec) -> None: ...
+
+    def settled(self, identity: GodIdentity, spec: ToolSpec, ok: bool) -> None: ...
+
+
+@runtime_checkable
+class DecisionLog(Protocol):
+    """Action records (h10).
+
+    `next_seq` is optional and synchronous. Without it the pipeline numbers
+    records itself, resuming from `decisions.jsonl`. A log may omit it, so do
+    not rely on `isinstance` to verify it.
+    """
+
+    def next_seq(self) -> int: ...
+
+    async def record(self, action: ActionRecord) -> None: ...
+
+
+class PromptPack(TypedDict):
+    """One prompt pack in `PromptPacks.list_for`."""
+
+    id: str
+    title: str
+    description: str
+
+
+@runtime_checkable
+class PromptPacks(Protocol):
+    """Persona prompt packs (h15). Both methods are synchronous.
+
+    `render` takes the caller's mana balance (None when there is no ledger);
+    the caller fetches it first.
+    """
+
+    def list_for(self, identity: GodIdentity) -> list[PromptPack]: ...
+
+    def render(self, pack_id: str, identity: GodIdentity, balance: int | None) -> str: ...
 
 
 @runtime_checkable

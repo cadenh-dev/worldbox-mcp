@@ -61,9 +61,9 @@ class Event(ContractModel):
     type: str = Field(min_length=1)
     source: EventSource
     year: int
-    game_time: float
+    game_time: float = Field(allow_inf_nan=False)
     wall_time: WallTime
-    rec_time: float | None = Field(default=None, ge=0)
+    rec_time: float | None = Field(default=None, ge=0, allow_inf_nan=False)
     x: int | None = None
     y: int | None = None
     kingdom_ids: list[int] = Field(default_factory=list)

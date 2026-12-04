@@ -44,7 +44,7 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 | Command | Args | Result |
 |---|---|---|
 | `aigod_actor_get` | `actor_id` | `ActorDetail` |
-| `aigod_actor_set` | `actor_id`, `name?:str (1..40)`, `favorite?:bool` | `ActorDetail` |
+| `aigod_actor_set` | `actor_id`, `name?:str (1..40 characters after trimming; no control characters)`, `favorite?:bool` | `ActorDetail` |
 | `aigod_actor_traits` | `actor_id`, `add:[str]=[]`, `remove:[str]=[]` | `{traits:[str], added:[str], removed:[str], rejected:[{id, reason}]}` |
 | `aigod_traits_list` *(no world)* | `kind: actor\|culture\|religion\|kingdom\|clan\|language\|subspecies` | `{traits:[{id, group, name}]}` |
 | `aigod_items_list` *(no world)* | – | `{items:[{id, slot, name}]}` |
@@ -54,6 +54,15 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 
 `ActorDetail = {id, name, species_id, alive, x, y, age, level, health, max_health, kills, kingdom_id?, city_id?, clan_id?, family_id?, culture_id?, religion_id?, language_id?, parent_ids:[int], is_king, is_city_leader, is_favorite, traits:[str], equipment:[{slot, item_id, name}]}`.
 
+- `kingdom_id` is null for an actor in a wild kingdom (animals; `Kingdom.wild`).
+- `aigod_actor_set` with `name` renames the way the game's unit window does: it sets `custom_name` and refreshes the cached copies of the name (rulers, founders, authors). The hub trims names before sending.
+- `rejected` lists every refused add, in request order, including adds the game would refuse before trying (already present, mind traits on a strong-minded actor). Removing a trait the actor lacks is a silent no-op.
+- A repeated id in `add` or `remove` counts once (its first occurrence); the repeat is not reported in `rejected`.
+- After any accepted trait change the actor is stunned for about 5 s and its stats refresh, exactly as after an edit in the game's trait editor (`makeStunnedFromUI`). Callers chaining edits see the unit frozen briefly.
+- A dead actor is "actor N not found" (`BAD_ARGS`) for every §2.3 command, even before the game disposes it.
+- `aigod_traits_list` returns group ids (`mind`, `physique`, ...), not group names.
+- `aigod_items_list` lists only items the game's equipment editor offers (`show_in_meta_editor`); g03 equip accepts the same set.
+
 ### 2.4 World laws and ages (g05)
 | Command | Args | Result |
 |---|---|---|
@@ -62,25 +71,34 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 | `aigod_age_get` | – | `{current_id, next_id, seconds_to_next, paused}` |
 | `aigod_age_set` | `age_id`, `when: now\|next` | `{current_id, next_id}` |
 
+- `world_law_cursed_world` is premium-only and permanent: `aigod_law_set` turns it on only with premium (`GAME_REJECTED` otherwise) and never turns it off (`GAME_REJECTED "... can never be turned off"`, where the game's window silently does nothing). `when` is required.
+
 ### 2.5 Diplomacy (g06)
 | Command | Args | Result |
 |---|---|---|
 | `aigod_wars_list` | `limit`, `offset` | `{wars:[{id, name, type_id, attackers:[int], defenders:[int], started_year}], has_more}` |
-| `aigod_war_start` | `attacker_kingdom_id`, `defender_kingdom_id`, `type_id="normal"` | `{war_id}` |
+| `aigod_war_start` | `attacker_kingdom_id`, `defender_kingdom_id`, `type_id="normal"` (`normal\|inspire\|rebellion\|whisper_of_war`) | `{war_id}` |
 | `aigod_war_end` | `war_id`, `winner: attackers\|defenders\|nobody` | `{ended:true}` |
 | `aigod_alliances_list` | – | `{alliances:[{id, name, kingdom_ids:[int]}]}` |
 | `aigod_alliance_create` | `kingdom_ids:[int,int]` | `{alliance_id}` |
 | `aigod_alliance_join` | `alliance_id`, `kingdom_id` | `{kingdom_ids}` |
 | `aigod_alliance_dissolve` | `alliance_id` | `{dissolved:true}` |
-| `aigod_city_rebel` | `city_id` | `{new_kingdom_id?}` |
+| `aigod_city_rebel` | `city_id` | `{plot_id:int, new_kingdom_id?}` |
+
+- Total-war types (`spite` in 0.51.2) take no defender, so `aigod_war_start` rejects them: `GAME_REJECTED` "war type '<id>' is a total war and takes no defender". Any other unknown id is `UNKNOWN_ASSET`.
+- `aigod_alliance_join` respects the game's opinion check (no force). A refusal is `GAME_REJECTED` with the reason, for example "kingdom N does not like the alliance's members". Joining makes the kingdom leave its wars with members, as in the game.
+- `aigod_city_rebel` starts the game's rebellion plot. It is `GAME_REJECTED` with a specific message when the plot cannot be forced (the leader is the king, the city is the capital, the kingdom has one city), when a world law forbids rebellions, or when the leader already has a plot. `plot_id` is the started plot (follow it with §2.6 and the chronicle). The new kingdom appears later, so `new_kingdom_id` is normally null.
 
 ### 2.6 Plots (g07)
 | Command | Args | Result |
 |---|---|---|
 | `aigod_plot_types_list` *(no world)* | – | `{plot_types:[{id, group}]}` |
-| `aigod_plots_list` | `limit`, `offset` | `{plots:[{id, type_id, author_actor_id, state, progress}], has_more}` |
+| `aigod_plots_list` | `limit`, `offset` | `{plots:[{id, type_id, author_actor_id?, state, progress}], has_more}` |
 | `aigod_plot_start` | `author_actor_id`, `type_id` | `{plot_id}` |
 | `aigod_plot_cancel` | `plot_id` | `{cancelled:true}` |
+
+- `aigod_plots_list` lists what the game's plot manager holds (in practice the active plots; a finished plot can appear for a moment). `state` is `active|finished|cancelled|unknown`. `progress` is a 0..1 share (`getProgress()/getProgressMax()`). `author_actor_id` is the founder id the game keeps (also after the author dies), null when unknown.
+- `aigod_plot_start` starts a plot only where the game's plots editor would: `GAME_REJECTED` when the author is dead, already has a plot ("actor N already has a plot"; it is not cancelled), the plot type is not for the author's role, the type's force check refuses, a world law forbids it, or the game finds no target (a per-type reason such as "no kingdom to declare war on"). An unknown or template type is `UNKNOWN_ASSET` with `did_you_mean`. `aigod_plot_cancel` on a plot that is not active is `GAME_REJECTED`.
 
 ### 2.7 Meta objects and families (g08)
 `MetaType = religion | culture | language | clan | family | subspecies | alliance | army | kingdom | city`.
@@ -102,6 +120,8 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 
 Book **text** is not stored in the game. The hub stores it (l01).
 
+- The game picks the book type and title on create; `aigod_book_create` returns them. `aigod_book_create` is `GAME_REJECTED` with a reason when the author is not civilized ("actor N is not civilized"), has no language or culture, the city has no free book slot ("city N has no free book slot"), or no book type is available for the author (most types need the kingdom's king to have a clan). A new book appears on the author's language and culture shelves at once; the city shelf refreshes later (game behavior). `aigod_book_set` names follow the §2.3 rule (1..40 characters after trimming, no control characters).
+
 ### 2.9 Camera (g10)
 | Command | Args | Result |
 |---|---|---|
@@ -114,13 +134,19 @@ Book **text** is not stored in the game. The hub stores it (l01).
 
 A new `move` cancels a running move or follow.
 
+- Coordinates are tile coordinates (integer = tile center; `aigod_camera_get` returns the same space, so its result can be passed back). A point outside the map (`x` or `y` outside -0.5 .. size-0.5) is `OUT_OF_BOUNDS`.
+
 ### 2.10 UI (g11)
 | Command | Args | Result |
 |---|---|---|
 | `aigod_ui_get` | – | `{main_hidden, layers:{<layer_id>: bool}}` |
 | `aigod_ui_set` | `main_hidden?:bool`, `layers?:{<layer_id>: bool}` | same as get |
 
-`layer_id` values are found by g11 research. g11 reports them; the parent then adds them here and to GAME_API.md §11.
+`layer_id` values (from the g11 research on 0.51.2): `kingdoms`, `cities`, `clans`, `religions`, `cultures`, `subspecies`, `families`, `languages`, `alliances`, `armies`. The game allows at most one map layer at a time (turning one on turns the others off, as the in-game buttons do). `aigod_ui_set` with two or more layers set to `true` is rejected with `BAD_ARGS` before anything changes; `false` values are applied in any combination. Turning a layer on keeps that layer's display mode preference (borders, units, ...); `aigod_ui_get` reports every layer id. g11 records the game setting behind each id in GAME_API.md §11.
+
+- `main_hidden = true` is the clean plate for video: the bottom power bar (`Config.ui_main_hidden`), the game's unhide button and the layer toast are hidden while it is set. Tooltips, nameplates, map names and open windows are not covered.
+- Esc, the game's unhide button and camera follow (`MoveCamera.focusOnAndFollow`) clear the game flag. Commands that start a follow (g10, p12) re-apply `main_hidden` afterwards when it was set; `aigod_ui_get` reports the current game state.
+- Layer state is a player preference: the game saves it in the player config, so it survives a game restart. Callers restore what they changed.
 
 ### 2.11 Markers (g12)
 | Command | Args | Result |
@@ -136,6 +162,10 @@ Rules: `label` and `bubble` need `text`. A marker needs either `actor_id` (follo
 | `aigod_map_grid` | `cell:int=8 (2..32)`, `layer: terrain\|kingdom\|biome` | `{width, height, cell, rows:[str], legend:{<char>: <id>}}` |
 
 Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom ids for `kingdom` (`{"a": "12"}`). One character per cell. Majority value wins inside a cell. At most 62 legend entries (`0-9a-zA-Z`); rarer values map to `?`.
+- `width` and `height` are the map size in tiles. `rows` has `ceil(height/cell)` strings of `ceil(width/cell)` characters. Row 0 is the highest y band (row r starts at y = (R-1-r)·cell); column c covers x = c·cell … c·cell+cell-1. Edge cells may be smaller.
+- `~` is water (ocean tiles) on every layer; `.` is "no value": unclaimed land on `kingdom`, no biome on `biome`. Neither appears in `legend`.
+- On `kingdom`, only living civilized kingdoms count; tiles of wild or neutral kingdoms (ids 0 or below) are `.`.
+- Maps up to a fixed tile count (a named constant, first value 512×512, tuned from the g13 live timing) are scanned in full; larger maps sample each cell (corners and center). The choice depends only on the map size, so output is deterministic.
 
 ### 2.13 Kingdom and city edits (g14)
 | Command | Args | Result |
@@ -171,7 +201,11 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
 | `importance` | int 0..100 | From `config/importance.toml`; default 30 |
 
 ### 3.2 Hub event types
-`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed`, `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired`, `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`.
+`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed`, `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired`, `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet).
+
+Attribution category: `params.category` when the tool sets it; otherwise h08 derives it for `cast*` tools from `power_id` with the `[power_categories]` glob table in `config/importance.toml` (power id glob → §3.3 category).
+
+`world_loaded`: the normalizer (h08) turns the bridge's synthetic raw event `aigod_world_loaded` (§2.2) into a hub event with `type = "world_loaded"` (source game). No hub event has type `aigod_world_loaded`. Like the raw event, it can precede a playable world: consumers that read the world afterwards retry until `list_kingdoms` (or `aigod_ping.world_loaded`) shows it.
 
 ### 3.3 Attribution table (default; in `config/importance.toml` under `[attribution]`)
 | Power category (CONTRACTS §9.3 tiers) | Event types it can cause |
@@ -276,8 +310,11 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | `BridgePort` | `call(name, args) -> dict`, `health() -> dict` | `aigod.bridge.client` | `fake_bridge` |
 | `Clock` | `now_wall()`, `rec_time() -> float|None` (sync) | `aigod.studio.cues.clock` | `FixedClock` |
 | `EventBus` | `publish(Event)`, `subscribe(filter) -> AsyncIterator[Event]` | `aigod.events.bus` | in-memory |
-| `ManaLedger` | `price(god, tool, args) -> int` (sync; patron checks use a cached ownership grid), `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id) -> None`, `refund(reservation_id) -> None`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None) -> None` | `aigod.mana` | – |
+| `ManaLedger` | `price(god, tool, args, *, price_key: str\|None = None, units: int = 1) -> int` (sync; patron checks use a cached ownership grid; the pipeline passes the tool's `price_key` and `units = spec.cost_units(validated_params)` or 1; the ledger multiplies by `units`). The human (`god = "human"`) is handled before any registry lookup: price 0 and a no-op reservation unless `human_uses_mana`. `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id) -> None`, `refund(reservation_id) -> None`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None) -> None` | `aigod.mana` | – |
 | `ServiceContainer` | `get(port_name)`, `set(port_name, impl)` (sync) | `aigod.core.container` | plain dict |
+| `TurnGate` | `check(identity, spec) -> None` (raises `NOT_YOUR_TURN`); optional sync `settled(identity, spec, ok: bool) -> None`, called once after the call settles, only for calls that passed `check` (`ok` is true when the action was committed) | `aigod.time` (h07) | – |
+| `DecisionLog` | `next_seq() -> int` (sync), `record(ActionRecord) -> None` | `aigod.decisions` (h10) | – |
+| `PromptPacks` | `list_for(identity) -> list[{id, title, description}]` (sync), `render(pack_id, identity, balance: int\|None) -> str` (sync; the caller fetches the balance first) | `aigod.prompts` (h15) | – |
 | `TtsEngine` | `synthesize(text, voice) -> Path` (wav), `voices() -> list`. `voice` is the `voice_id` string; implementations may add keyword-only `speed: float = 1.0, pitch: float = 0.0` (from `CharacterSheet.voice`). Callers get the duration from the WAV with `aigod.studio.tts.wav_duration(path)`. Engines also have `async warmup()` (import, resolve the device, load the model); the hub calls it at startup and `aigod serve` exits with a clear message if it fails. The returned path may be a cache file: the caller copies it into the episode `audio/` folder at once. Synthesis runs in a worker thread, never on the event loop | `aigod.studio.tts.*` | `NullTts` (writes silence) |
 | `ImageBackend` | `generate(prompt, width: int, height: int, seed: int\|None = None) -> bytes` (png) | `aigod.studio.images.*` | `SolidColorImages` |
 | `LlmClient` | `chat(messages, tools, model, max_tokens) -> LlmResponse`. `LlmResponse = {content: str\|null, tool_calls: [{id, name, args: dict}], model, tokens_in: int, tokens_out: int, usd: float\|null}` (`usd` from the price table; null when the model has no price) | `aigod.runner.llm` | `ScriptedLlm` |
@@ -298,14 +335,14 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | mana (h06) | `mana_status` | all |
 | events (h09) | `subscribe`, `unsubscribe`, `wait_events` (long poll ≤ 60 s), `recent_events` | all |
 | history (h12, h13) | `stats_series`, `history_summary`, `highlights` | all |
-| speech (c04) | `speak` | god, narrator, director, human |
+| speech (c04, c01) | `speak`; `create_character` (c01: god, narrator, director; explicit roles; refused with `GAME_REJECTED` once the caller has a sheet; listed for every allowed role, per-identity hiding is a later registry feature) | god, narrator, director, human |
 | memory (c05, c06) | `journal_write`, `journal_read`, `bible_read`, `bible_propose` | all |
-| rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god (list tools: all) |
+| rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god, human (list tools: all) |
 | camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean` | director, human |
 | snapshots (h11) | `snapshots`, `branch_from` | director, human |
-| lore (l01) | `write_book` | god, narrator |
+| lore (l01) | `write_book` | god, narrator, human |
 
-Every acting tool accepts an optional `intent` string (§4.1).
+Every acting tool accepts an optional `intent` string (§4.1). The `human` role (§8.1) appears in every row: it may use every tool group.
 
 ### 8.3 Hub error codes (`HubError.code`)
 `UNAUTHORIZED`, `FORBIDDEN_ROLE`, `NOT_YOUR_TURN`, `INSUFFICIENT_MANA`, `COOLDOWN`, `BAD_ARGS`, `NOT_FOUND`, `BRIDGE_UNAVAILABLE`, `GAME_REJECTED`, `BUDGET_EXCEEDED`, `RATE_LIMITED`, `INTERNAL`. Bridge error codes pass through in `detail.bridge_code`.
@@ -322,6 +359,7 @@ Every acting tool accepts an optional `intent` string (§4.1).
 [obs]      enabled = false   url = "ws://127.0.0.1:4455"   password_env = "OBS_PASSWORD"
 [tts]      engine = "kokoro"   device = "auto"   live_playback = false     # device: auto | cpu | cuda
 [images]   backend = "local_file"
+[timectl]  turns = false   turn_timeout_s = 60   auto_apply_every_s = 30   # h07; D-11
 ```
 The hub runs on Windows and Linux (DECISIONS D-17). `"auto"` paths resolve per OS; an explicit path always wins, and `~` and `${ENV}` expand:
 - `game.dir = "auto"`: the first folder that contains `worldbox_Data` among the Steam libraries listed in `libraryfolders.vdf` (Steam root on Windows from `HKCU\Software\Valve\Steam\SteamPath`, default `C:/Program Files (x86)/Steam`; on Linux `~/.local/share/Steam`, then `~/.steam/steam`), each plus `steamapps/common/worldbox`. Not found: the hub still starts; commands that need the game folder fail with a clear message.
@@ -376,16 +414,17 @@ powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
 ```
 
 ### 9.4 Environment variables
-`WORLDBOX_MCP_TOKEN` (optional override), `AIGOD_TOKEN_<GODID>` (per god bearer), `OBS_PASSWORD`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TWITCH_TOKEN`, `YOUTUBE_API_KEY`. Code reads them; it never logs them.
+`WORLDBOX_MCP_TOKEN` (optional override), `AIGOD_TOKEN_<GODID>` (per god bearer), `AIGOD_DASHBOARD_TOKEN` (the human, dashboard and overlay pages), `AIGOD_OVERLAY_TOKEN` (overlay pages only, optional), `OBS_PASSWORD`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TWITCH_TOKEN`, `YOUTUBE_API_KEY`. Code reads them; it never logs them.
 
 ## 10. Episode folder
 ```
 episodes/<episode_id>/
-  episode.json        {episode_id, scenario_id?, started_wall, ended_wall?, gods:[...], world:{...}, recording:{file?, started_wall?}}
+  episode.json        {episode_id, scenario_id?, started_wall, ended_wall?, gods:[...], world:{...}, recording:{file?, started_wall?}, state:{chronicle_cursor?, ...}}   (state: hub bookkeeping, open keys, default {})
   events.jsonl        Event per line
   decisions.jsonl     ActionRecord per line
   mana.jsonl          ManaEntry per line
   cues.jsonl          Cue per line
+  audio/<cue_id>.wav  speech audio (c04); a speech cue's audio is found by this path, Cue.audio_path may be null
   snapshots.json      [Snapshot]
   rules.json          triggers, prophecies, bets, prayers (current state)
   audio/<cue_id>.wav

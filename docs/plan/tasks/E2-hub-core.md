@@ -5,7 +5,8 @@
 The hub is one Python process (`uv run aigod serve`). Read ARCHITECTURE.md §3–§5 for its packages, the tool call pipeline and the event flow.
 
 **Drop-in wiring (defined by h01 and h03, used by everyone):**
-- **Services.** A package that provides a service has a module `aigod/<pkg>/service.py` with `PRIORITY: int` (lower runs first) and `def provide(container: ServiceContainer, config: HubConfig) -> None`. The composition root (`aigod/core/app.py`, h01) imports every `aigod.*.service` module and calls `provide` in priority order. Port names are the Protocol names from CONTRACTS.md §7 in snake case (`bridge_port`, `event_bus`, `mana_ledger`, …). Background tasks: `provide` may call `container.add_task(coro_factory)`; the app starts them on serve.
+- **Services.** A package that provides a service has a module `aigod/<pkg>/service.py` with `PRIORITY: int` (lower runs first) and `def provide(container: ServiceContainer, config: HubConfig) -> None`. The composition root (`aigod/core/app.py`, h01) imports every `aigod.*.service` module and calls `provide` in priority order. Port names are the Protocol names from CONTRACTS.md §7 in snake case (`bridge_port`, `event_bus`, `mana_ledger`, …). Background tasks: `provide` may call `container.add_task(coro_factory)`; the app starts them on serve. `container.config_dir: Path | None` is the config directory the CLI resolved (`--config-dir`, `AIGOD_CONFIG_DIR`, ...); services read other config files (`gods.toml`, `balance.toml`, ...) from it. `None` only in tests that build the app without the CLI. Cleanup: `container.add_shutdown_hook(fn)` registers a zero-argument callable, sync or async; on shutdown the app cancels background tasks, then calls the hooks in reverse order (awaiting async results; one failure is logged and does not stop the rest).
+- **Tests.** Test folders under `hub/tests/` have no `__init__.py` (helpers are imported by bare name, e.g. `from cues_support import ...`), so every test module and helper basename must be unique across `hub/tests/`: prefix it with the package (`test_gods_service.py`, `events_support.py`), never a bare `test_service.py` or `support.py`. `conftest.py` files are exempt (pytest loads them per folder). Tests never assert the exact set of tools a role sees (tool packages add tools); assert what must and must not be listed.
 - **Tools.** A tool group is a module `aigod/tools/<group>.py` with `def register(registry: ToolRegistry) -> None` (h03 defines `ToolRegistry` and `ToolSpec`).
 - **CLI.** A subcommand is a module `aigod/core/commands/<name>.py` with `def register(subparsers)` (f01).
 
@@ -17,7 +18,7 @@ class ToolSpec:
     group: str                      # observe, act, time, mana, events, history, speech, memory, rules, camera, snapshots, lore
     description: str                # shown to models; 1–3 sentences; say what it costs
     params: type[BaseModel]         # pydantic args model; acting tools include `intent: str | None`
-    roles: frozenset[Role]
+    roles: frozenset[Role] | None   # None: use the CONTRACTS §8.2 group table (h02 can_use); a set overrides it; an empty set is rejected at registration
     acting: bool                    # True: goes through mana, snapshot hook, decision log
     price_key: str | None           # balance.toml key, or "power" to price by power_id
     handler: Callable[[ToolContext, BaseModel], Awaitable[ToolResult]]
@@ -84,7 +85,7 @@ class ToolResult:
 **Spec**
 1. `GodIdentity` (frozen): `god_id`, `role`, `patron_kingdom_id: int | None`, `config: GodConfig`.
 2. `GodRegistry`: loads `GodsFile`; token per god from `token_env`; a god whose env var is missing is **disabled** (warning; it cannot authenticate). Lookup `by_token(token)` uses `hmac.compare_digest` against every token. Dashboard token from `AIGOD_DASHBOARD_TOKEN` maps to a synthetic `human` identity `god_id="human"`.
-3. `resolve_patrons(bridge)`: for `patron_kingdom = "auto"`, assign the largest kingdom (by population from `list_kingdoms`) not already claimed, in gods.toml order. Store on identities. Publishes nothing (h08 not required).
+3. `resolve_patrons(bridge)`: for `patron_kingdom = "auto"`, assign the largest kingdom (by population from `list_kingdoms`) not already claimed, in gods.toml order. Store on identities. Publishes nothing (h08 not required). h02's service runs it in a background task once the bridge answers, and again after every `aigod_world_loaded` event when an `event_bus` exists. A missing or invalid `gods.toml` stops `serve` with a clear `HubError`; there is no gods-less mode.
 4. `permissions.py`: `ROLE_GROUPS: dict[Role, frozenset[str]]` from CONTRACTS.md §8.2 (as data), plus `can_use(role, spec: ToolSpec) -> bool` (a tool's own `roles` wins over the group table when set).
 5. Kill switch: `disable(god_id)` / `enable(god_id)` at runtime (dashboard uses it).
 6. `service.py` provides `god_registry`.
@@ -109,7 +110,7 @@ class ToolResult:
 
 **Spec**
 1. `tools/_registry.py`: `ToolSpec`, `ToolResult`, `ToolContext`, `ToolRegistry` (add, get, list_for(identity)); `load_all()` imports every module in `aigod/tools/` except `_*.py` and calls `register`.
-2. `mcp_server/pipeline.py`: `async def call(identity, tool_name, raw_args, via) -> ToolResult` implementing steps 1–10. Steps use container ports if present and skip cleanly if absent: `turn_gate` (h07), `mana_ledger` (h06), `pre_action_hooks` (a list; h11 adds one), `decision_log` (h10), `event_bus` (h08). Errors are `HubError`; the pipeline refunds reserved mana on any failure after step 5.
+2. `mcp_server/pipeline.py`: `async def call(identity, tool_name, raw_args, via, *, usage: CallUsage | None = None) -> ToolResult` implementing steps 1–10. `CallUsage` (defined in `mcp_server/pipeline.py`) carries `model, tokens_in, tokens_out, usd` from the runner (h14) into the `ActionRecord`. h03's `provide` creates `pre_action_hooks` as an empty list; other services append `async hook(ctx, spec, params)` to it and never replace it. Once `ledger.commit` succeeds the action counts: nothing after it refunds (balance, record and publish are best-effort and logged). Steps use container ports if present and skip cleanly if absent: `turn_gate` (h07), `mana_ledger` (h06), `pre_action_hooks` (a list; h11 adds one), `decision_log` (h10), `event_bus` (h08). Errors are `HubError`; the pipeline refunds reserved mana on any failure after step 5.
 3. `mcp_server/server.py`: MCP server using the `mcp` 2.x SDK (read its docs/source in the installed package for the current low-level server API and Streamable HTTP transport). Auth: Starlette middleware reads `Authorization: Bearer`, resolves `GodIdentity`, stores it in a contextvar; unauthenticated → HTTP 401. `list_tools` returns only tools the caller may use, with JSON schemas from the params models (`intent` described). `call_tool` → pipeline; `ToolResult.images` become image content; `HubError` → tool error content `{"error": {"code", "message", "detail"}}` with `isError: true`.
 4. MCP prompts: expose `aigod/prompts` packs if the `prompt_packs` port exists (h15 provides it); otherwise none.
 5. `tools/meta.py`: `whoami` (identity, role, patron, mana if available), `help` (short how-to-play text built from the caller's tool list).
@@ -200,6 +201,10 @@ class ToolResult:
 
 ---
 
+**From h03 (2026-12-04)**: `price` takes `price_key` and `units` from the pipeline (CONTRACTS §7). Handle `god = "human"` before any registry lookup (`registry.get("human")` raises `NOT_FOUND`).
+
+**From h03 review (2026-12-04)**: `commit` is all-or-nothing; `refund` of an already-committed reservation raises instead of crediting twice. `balance(god)` answers for every role, including observers and `"human"` (whoami and prompts call it).
+
 ## h07-time-control — Time arbitration
 
 | Field | Value |
@@ -219,6 +224,10 @@ class ToolResult:
 **Acceptance**: rate limit test with `FixedClock`; turn rotation test; director-only enforcement.
 
 ---
+
+**From h03 (2026-12-04)**: the turn gate implements CONTRACTS §7 `TurnGate`; the turn passes in `settled(identity, spec, ok)`, which the pipeline calls once per call.
+
+**From h03 review (2026-12-04)**: the pipeline calls `settled` only for calls that passed `check`; a rejected out-of-turn call never reaches `settled`.
 
 ## h08-event-bus — Events: poll, normalize, attribute, publish
 
@@ -280,11 +289,15 @@ class ToolResult:
 
 **Write scope**: `hub/src/aigod/decisions/**`, `hub/tests/decisions/**`.
 
-**Spec**: provides the `decision_log` port the pipeline calls (`record(ActionRecord)`), an in-memory index (by god, by tool), `query(god_id?, after_seq?, limit)`, `costs()` summary (mana per god, USD/tokens per god when the runner fills them). Publishes `god_action` events through `event_bus` if present (this is what attribution uses).
+**Spec**: provides the `decision_log` port the pipeline calls (`record(ActionRecord)`), an in-memory index (by god, by tool), `query(god_id?, after_seq?, limit)`, `costs()` summary (mana per god, USD/tokens per god when the runner fills them). Does NOT publish `god_action`: the pipeline (h03, x04) already publishes it with `year`, `game_time`, `x`, `y` (CONTRACTS 3.2). Implements CONTRACTS §7 `DecisionLog` (`next_seq()` sync, `record` async).
 
-**Acceptance**: records written with all fields; query filters; `god_action` published with `params.tool/args/cost`.
+**Acceptance**: records written with all fields; query filters; `next_seq` continues after a restart and skips a torn last line; nothing published.
 
 ---
+
+**From h03 (2026-12-04)**: implement CONTRACTS §7 `DecisionLog` including sync `next_seq()`; the pipeline uses it instead of reading `decisions.jsonl`. Resume after a torn last line.
+
+**From h03 review (2026-12-04)**: `seq` is allocated before the call; cancelled calls leave a gap and no record. Readers tolerate gaps.
 
 ## h11-snapshots — Periodic and safety saves
 
@@ -382,6 +395,8 @@ class ToolResult:
 
 ---
 
+**From c01 (2026-12-04)**: `character_needed` is published once at hub start and the bus has no replay: when building a god's prompt, check `CharacterStore.exists(god_id)` and ask the god to call `create_character` first if it has no sheet; do not rely on the event alone.
+
 ## h15-persona-prompts — Persona prompt packs
 
 | Field | Value |
@@ -399,7 +414,7 @@ class ToolResult:
 **Spec**
 1. Packs (Markdown with a TOML header: id, title, roles): `benevolent_gardener`, `chaotic_trickster`, `historian_narrator` (narrator role), `balance_tester`, `disaster_director` (director role), `rival_patron` (protects its patron kingdom, competes with other gods).
 2. Every pack has the same sections: Identity; Goals; How the world works (mana, tiers, cooldowns, patron discount — generated from the live balance config with placeholders like `{mana.max}`); How to act well (observe → decide → act → pass `intent`); Speaking rules (≤ 2 sentences, in character, PG-13, no slurs, no real people); Tool tips (which tools to prefer, `wait_events` instead of polling).
-3. `render(pack_id, identity, balance) -> str`; `prompt_packs` port listing packs for MCP prompts.
+3. `render(pack_id, identity, balance) -> str`; `prompt_packs` port listing packs for MCP prompts. The port follows the `PromptPacks` Protocol in CONTRACTS §7 (sync; h03 fetches the balance before calling `render`).
 
 **Acceptance**: every pack renders with the example configs; no unreplaced `{...}`; length ≤ 6,000 characters each.
 
