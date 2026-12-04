@@ -30,7 +30,7 @@ Last update: 2026-12-04. Pipelined waves: Phase 0 done except f03 (in re-review)
 | g05-laws-ages | 2 | review | Cursor DeepSeek Flash (high) | f04-bridge-core, f03-fake-bridge | wp/g05-laws-ages (a9ae79b) | – | Kiro PASS. Sonnet: changes (fake when default must go; wheel slot tracking; wheel opts into saved_ext_keys; premium cursed law in the fake; live check close-and-reopen prompts, when=next step, error probes, restore). C# side approved. Fix round queued until f03-r2 is accepted (needs saved_ext_keys). At merge: add Sonnet's law and age APIs to GAME_API 6. C#: needs live check |
 | g06-diplomacy | 3 | review | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | wp/g06-diplomacy (baec3ef) | – | Built (85 C#, 331 py). Rebellion via tryStartPlot; new_kingdom_id null in the same frame. Kiro PASS. Sonnet running. C#: needs live check |
 | g13-map-grid | 3 | review | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | wp/g13-map-grid (a7b2597) | – | Built (89 C#; full 512x512 scan 10 ms; biome exists). Kiro running. Open: width/height in tiles vs chars; neutral-kingdom tiles. C#: needs live check |
-| h02-god-registry | 3 | review | Cursor Grok 4.7 (high) | h01-hub-skeleton | wp/h02-god-registry (be5dfff) | – | Built (87 god tests). Kiro running |
+| h02-god-registry | 3 | review | Cursor Grok 4.7 (high) | h01-hub-skeleton | wp/h02-god-registry (be5dfff) | – | Built (87 god tests). Kiro PASS. Contract fixed at 33dc419 (human in every 8.2 row: rules and lore too); ROLE_GROUPS must follow. Sonnet running |
 | h03-mcp-server | 4 | running | Codex sol (high) | h02-god-registry | wp/h03-mcp-server | – | Pipelined from 10e09f9 + h01 + h02 + f03-r2. Critical path for every tool WP |
 | h04-tools-observe | 3 | todo | Cursor DeepSeek Flash (max) | h03-mcp-server, f03-fake-bridge | – | – |  |
 | h05-tools-act | 3 | todo | Cursor Grok 4.7 (high) | h03-mcp-server, f03-fake-bridge | – | – |  |
@@ -48,14 +48,14 @@ Last update: 2026-12-04. Pipelined waves: Phase 0 done except f03 (in re-review)
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
 | g10-camera-director | 4 | todo | Codex sol (high) | f04-bridge-core | – | – | C#: needs live check. Needs f04's live "root alive" check first |
-| g11-ui-layers | 3 | running | Codex astra (high) | f04-bridge-core | wp/g11-ui-layers | – | Pipelined from 10e09f9 + f03-r2. C#: needs live check |
+| g11-ui-layers | 3 | running | Codex astra (high) | f04-bridge-core | wp/g11-ui-layers | – | Asked about multiple true layers; answered with atomic BAD_ARGS rejection, now in CONTRACTS 2.10 (93a4dfc) with the ten layer ids. C#: needs live check |
 | g12-markers | 4 | todo | Codex sol (high) | f04-bridge-core | – | – | C#: needs live check. Needs f04's live "root alive" check first |
 | h13-highlights | 3 | todo | Cursor Grok 4.7 (high) | h08-event-bus, h12-stats-reader | – | – |  |
 | c01-character-sheets | 3 | todo | Antigravity Hydrogen (high) | h02-god-registry | – | – | Deferred until h03 is built: its create_character tool needs the registry, and the character_needed hub event must be added to CONTRACTS 3.2 first |
 | c02-image-engine | 3 | todo | Antigravity Hydrogen (high) | c01-character-sheets | – | – |  |
 | c03-tts-engine | 3 | review | Antigravity Hydrogen (high) | f02-contracts | wp/c03-tts-engine | – | Launched from 1c7478d; steered for D-17 device auto/cpu/cuda. Builder done at b34b36d (267 passed, 4 skipped without the tts extra). Gate 1 (Kiro) PASS. Gate 2 (Sonnet): changes (blocker: cache/engine thread safety). Decisions in CONTRACTS 5.1/7 and c04 spec. Fix round 1 done at c23d436 (284 passed, 4 skipped); mechanical check by the parent PASS. Gate 2 re-review (Sonnet, medium) running |
 | c04-speech-queue | 3 | todo | Antigravity Hydrogen (high) | c03-tts-engine, p01-cue-clock, o01-overlay-server | – | – |  |
-| p01-cue-clock | 3 | running | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | wp/p01-cue-clock | – | Mistral API error (HTTP 520) mid-build at 37/38 tests; resumed in place to fix the bus test deterministically |
+| p01-cue-clock | 3 | review | Mistral Vibe GLM 5.3 (max) | h01-hub-skeleton | wp/p01-cue-clock (a7a5197) | – | Built after a resumed Mistral API error (38 cue tests, 387 py; bus test made deterministic). Kiro running. Note for p02: call CueLog.finish() before stop_recording() or pass the final rec time |
 | p02-obs | 3 | todo | Cursor Grok 4.7 (high) | p01-cue-clock | – | – |  |
 | p12-director | 3 | todo | Cursor Grok 4.7 (high) | g10-camera-director, g11-ui-layers, h08-event-bus, p01-cue-clock | – | – |  |
 | o01-overlay-server | 3 | running | Cursor Grok 4.7 (high) | h01-hub-skeleton | wp/o01-overlay-server | – | Pipelined from 10e09f9 + h01 |
