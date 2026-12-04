@@ -71,6 +71,8 @@ Every command name starts with `aigod_`. Every command needs a loaded world unle
 | `aigod_age_get` | – | `{current_id, next_id, seconds_to_next, paused}` |
 | `aigod_age_set` | `age_id`, `when: now\|next` | `{current_id, next_id}` |
 
+- `world_law_cursed_world` is premium-only and permanent: `aigod_law_set` turns it on only with premium (`GAME_REJECTED` otherwise) and never turns it off (`GAME_REJECTED "... can never be turned off"`, where the game's window silently does nothing). `when` is required.
+
 ### 2.5 Diplomacy (g06)
 | Command | Args | Result |
 |---|---|---|
