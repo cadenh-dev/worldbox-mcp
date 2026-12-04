@@ -360,7 +360,7 @@ Every acting tool accepts an optional `intent` string (§4.1). The `human` role 
 [snapshots] every_years = 25   keep = 12   pre_destructive = true
 [obs]      enabled = false   url = "ws://127.0.0.1:4455"   password_env = "OBS_PASSWORD"
 [tts]      engine = "kokoro"   device = "auto"   live_playback = false     # device: auto | cpu | cuda
-[images]   backend = "local_file"
+[images]   backend = "local_file"   model = ""      # model: openai_images only; empty = the backend default
 [timectl]  turns = false   turn_timeout_s = 60   auto_apply_every_s = 30   # h07; D-11
 ```
 The hub runs on Windows and Linux (DECISIONS D-17). `"auto"` paths resolve per OS; an explicit path always wins, and `~` and `${ENV}` expand:
