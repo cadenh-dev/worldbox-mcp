@@ -369,7 +369,18 @@ async def test_follow_without_g02_skips_before_spawn(
 ) -> None:
     check = _load_livecheck()
     population = fake_world.population_lifetime
-    steps = await check._follow_steps(bridge, lambda _: True, (10, 12), None)
+
+    class WithoutActorGet:
+        """The bridge as it is before g02: aigod_actor_get is an unknown command."""
+
+        async def call(self, name: str, args: dict[str, Any] | None = None) -> Any:
+            if name == "aigod_actor_get":
+                raise HubError(
+                    HubErrorCode.INTERNAL, "unknown command", {"bridge_code": "UNKNOWN_COMMAND"}
+                )
+            return await bridge.call(name, args)
+
+    steps = await check._follow_steps(WithoutActorGet(), lambda _: True, (10, 12), None)
     assert steps == [("actor follow", True, "skipped: aigod_actor_get unavailable")]
     assert fake_world.population_lifetime == population
 
