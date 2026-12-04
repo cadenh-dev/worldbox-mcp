@@ -103,18 +103,36 @@ def _build_context(
         mana_regen = str(pool.regen_per_year)
         mana_current = str(balance) if balance is not None else "unknown"
 
-    patron = (
-        f"kingdom #{identity.patron_kingdom_id}"
-        if identity.patron_kingdom_id is not None
-        else "unassigned"
-    )
     mods = balance_config.modifiers
     tiers = balance_config.tiers
     discount_pct = round((1.0 - mods.patron_discount) * 100)
+    if identity.patron_kingdom_id is not None:
+        patron = f"kingdom #{identity.patron_kingdom_id}"
+        patron_sentence = f"Your patron realm is `{patron}`."
+        patron_target = f"`{patron}`"
+        patron_territories_line = (
+            f"\n- **Patron territories**: acting inside your patron kingdom gives a "
+            f"`{discount_pct}%` discount (`{mods.patron_discount:g}x` cost); acting inside "
+            f"another god's patron kingdom costs `{mods.rival_patron_multiplier:g}x` mana."
+        )
+        rival_patron_territories_line = (
+            f"\n- **Patron territories**: acting inside `{patron}` gives you a "
+            f"`{discount_pct}%` discount (`{mods.patron_discount:g}x` cost); acting inside "
+            f"a rival god's patron kingdom costs `{mods.rival_patron_multiplier:g}x` mana."
+        )
+    else:
+        patron = "none yet"
+        patron_sentence = "You have no patron kingdom yet; use `list_kingdoms` to find one."
+        patron_target = "your chosen kingdom"
+        patron_territories_line = ""
+        rival_patron_territories_line = ""
+
     return {
         "god.id": identity.god_id,
         "god.role": identity.role.value,
         "god.patron_kingdom": patron,
+        "god.patron_sentence": patron_sentence,
+        "god.patron_target": patron_target,
         "god.persona": identity.config.persona,
         "mana.current": mana_current,
         "mana.start": mana_start,
@@ -137,6 +155,8 @@ def _build_context(
         "balance.modifiers.patron_discount": f"{mods.patron_discount:g}x",
         "balance.modifiers.patron_discount_pct": f"{discount_pct}%",
         "balance.modifiers.rival_patron_multiplier": f"{mods.rival_patron_multiplier:g}x",
+        "balance.patron_territories_line": patron_territories_line,
+        "balance.rival_patron_territories_line": rival_patron_territories_line,
     }
 
 

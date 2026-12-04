@@ -227,3 +227,134 @@ def test_build_app_wires_prompt_packs_service(
     assert isinstance(packs, PromptPacks)
     identity = _identity_for_role(Role.god, god_id="ignis")
     assert len(packs.list_for(identity)) == 4
+
+
+GOD_PACK_IDS = (
+    "balance_tester",
+    "benevolent_gardener",
+    "chaotic_trickster",
+    "rival_patron",
+)
+
+EXPECTED_SPEAKING_LINES: dict[str, list[str]] = {
+    "balance_tester": [
+        "- Speak at most 2 sentences per `speak` call.",
+        "- Stay in character: calm, curious, and dryly analytical.",
+        "- Keep language PG-13: no slurs, no personal insults, no references to real people.",
+    ],
+    "benevolent_gardener": [
+        "- Speak at most 2 sentences per `speak` call.",
+        "- Stay in character as a warm, calm caretaker of life.",
+        "- Keep language PG-13: no slurs, no hate speech, no references to real people.",
+    ],
+    "chaotic_trickster": [
+        "- Speak at most 2 sentences per `speak` call.",
+        "- Stay in character: witty, playful, and theatrical, never cruel or mean-spirited.",
+        "- Keep language PG-13: no slurs, no profanity-heavy rants, no references to real people.",
+    ],
+    "disaster_director": [
+        "- Speak at most 2 sentences per `speak` call.",
+        "- Stay in character as a crisp, dramatic showrunner calling the shots.",
+        "- Keep language PG-13: no slurs, no gratuitous cruelty, no references to real people.",
+    ],
+    "historian_narrator": [
+        "- Speak at most 2 sentences per `speak` call.",
+        "- Stay in character as an engaging, authoritative documentary storyteller.",
+        "- Keep language PG-13: no slurs, no gratuitous gore, no references to real people.",
+    ],
+    "rival_patron": [
+        "- Speak at most 2 sentences per `speak` call.",
+        "- Stay in character: proud, competitive, and fiercely loyal to your realm.",
+        (
+            "- Keep language PG-13: no slurs, no real-world hate or insults, "
+            "no references to real people."
+        ),
+    ],
+}
+
+
+def _render_by_pack_id(pack_id: str, *, patron: int | None = 7) -> str:
+    store = PromptPackStore(balance_config=load_balance(EXAMPLE_BALANCE_PATH))
+    role = next(iter(EXPECTED_ROLES[pack_id]))
+    return store.render(pack_id, _identity_for_role(role, patron=patron), 100)
+
+
+@pytest.mark.parametrize("pack_id", GOD_PACK_IDS)
+def test_god_packs_without_patron_kingdom(pack_id: str) -> None:
+    identity = GodIdentity(
+        god_id="ignis",
+        role=Role.god,
+        patron_kingdom_id=None,
+        config=GodConfig(
+            id="ignis",
+            role=Role.god,
+            token_env="AIGOD_TOKEN_IGNIS",
+            persona=pack_id,
+            patron_kingdom="auto",
+            mana=ManaPool(start=100, max=300, regen_per_year=10),
+        ),
+    )
+    rendered = PromptPackStore(balance_config=load_balance(EXAMPLE_BALANCE_PATH)).render(
+        pack_id, identity, 100
+    )
+    assert re.search(r"\{[^}]+\}", rendered) is None
+    assert "unassigned" not in rendered.lower()
+    assert "You have no patron kingdom yet; use `list_kingdoms` to find one." in rendered
+    assert "Patron territories" not in rendered
+    assert "discount" not in rendered
+
+
+@pytest.mark.parametrize("pack_id", sorted(EXPECTED_ROLES))
+def test_speaking_rules_exact_lines_for_all_packs(pack_id: str) -> None:
+    rendered = _render_by_pack_id(pack_id)
+    match = re.search(
+        r"## Speaking rules\n(.*?)\n## Tool tips",
+        rendered,
+        re.DOTALL,
+    )
+    assert match is not None
+    lines = [line for line in match.group(1).splitlines() if line.strip()]
+    assert lines == EXPECTED_SPEAKING_LINES[pack_id]
+    joined = "\n".join(lines)
+    assert "2 sentences" in joined
+    assert "PG-13" in joined
+    assert "no slurs" in joined
+    assert "no references to real people" in joined
+
+
+@pytest.mark.parametrize("pack_id", ("historian_narrator", "disaster_director"))
+def test_non_god_packs_have_no_mana_line(pack_id: str) -> None:
+    rendered = _render_by_pack_id(pack_id, patron=None)
+    assert "You have no mana." in rendered
+    assert "N/A" not in rendered
+
+
+def test_disaster_director_mentions_time_changed_events() -> None:
+    rendered = _render_by_pack_id("disaster_director", patron=None)
+    assert "time_changed" in rendered
+    assert "recent_events" in rendered
+    assert "wait_events" in rendered
+
+
+def test_chaotic_trickster_uses_tease_not_taunt() -> None:
+    rendered = _render_by_pack_id("chaotic_trickster")
+    assert "tease" in rendered
+    assert "taunt" not in rendered.lower()
+
+
+@pytest.mark.parametrize("pack_id", sorted(EXPECTED_ROLES))
+def test_all_packs_state_cooldowns_in_real_seconds(pack_id: str) -> None:
+    rendered = _render_by_pack_id(pack_id)
+    assert "in real seconds" in rendered
+
+
+@pytest.mark.parametrize("role", list(Role))
+def test_list_for_item_shape(role: Role) -> None:
+    store = PromptPackStore()
+    items = store.list_for(_identity_for_role(role, patron=None))
+    for item in items:
+        assert set(item.keys()) == {"id", "title", "description"}
+        for key in ("id", "title", "description"):
+            value = item[key]
+            assert isinstance(value, str)
+            assert value.strip() != ""
