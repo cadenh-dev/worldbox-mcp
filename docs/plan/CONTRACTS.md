@@ -261,6 +261,9 @@ Attribution category: `params.category` when the tool sets it; otherwise h08 der
 ### 5.5 Highlight (`exports/highlights.json`)
 `{highlight_id, score: float, title, start_year, end_year, start_rec?, end_rec?, x?, y?, event_seqs:[int], gods:[god_id]}`.
 
+### 5.6 JournalEntry (`data/gods/<god_id>/journal.jsonl`, one per line)
+`{wall_time, episode_id, year: int, text: str (1..500), tags: [str]}`. `tags`: at most 5, each `^[a-z0-9_-]{1,24}$`. `year` 0 = unknown (§3.2). Private to its god: only that god (and c05's summaries) read it. The model lives in `aigod.memory.journal` (c05), not in `aigod.contracts`. `summary.md` next to it is Markdown: `## Episode <episode_id> (<date>)` sections, newest last, at most 5, plus an optional `## Long ago` section first.
+
 ## 6. Rules shapes
 
 ### 6.1 Predicate (used by triggers, prophecies, objectives)
