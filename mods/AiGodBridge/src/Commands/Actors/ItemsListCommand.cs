@@ -17,7 +17,7 @@ internal sealed class ItemsListCommand : AiGodCommandBase
     public override string Name => "aigod_items_list";
 
     public override string Description =>
-        "Lists every equipment asset (weapons, helmets, armour, boots, rings, amulets) as id, "
+        "Lists editor-visible equipment (weapons, helmets, armour, boots, rings, amulets) as id, "
         + "slot and display name. No world needed. Slot names match aigod_actor_get.equipment.";
 
     // Reads a catalog; nothing about the world changes.

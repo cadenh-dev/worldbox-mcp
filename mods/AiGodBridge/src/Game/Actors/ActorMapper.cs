@@ -20,7 +20,7 @@ internal static class ActorMapper
         var detail = new ActorDetail
         {
             Id = actor.getID(),
-            Name = actor.getName() ?? "",
+            Name = string.IsNullOrEmpty(data.name) ? actor.getName() ?? "" : data.name,
             SpeciesId = actor.asset?.id ?? data.asset_id ?? "",
             Alive = actor.isAlive(),
             X = actor.current_tile?.x ?? data.x,
@@ -30,7 +30,7 @@ internal static class ActorMapper
             Health = actor.getHealth(),
             MaxHealth = actor.getMaxHealth(),
             Kills = data.kills,
-            KingdomId = IdOf(actor.kingdom),
+            KingdomId = actor.kingdom?.wild == true ? null : IdOf(actor.kingdom),
             CityId = IdOf(actor.city),
             ClanId = IdOf(actor.clan),
             FamilyId = IdOf(actor.family),

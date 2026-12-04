@@ -58,7 +58,7 @@ internal static class ActorCatalog
         for (var i = 0; i < items.Count; i++)
         {
             var item = items[i];
-            if (item == null || string.IsNullOrEmpty(item.id))
+            if (item == null || !item.show_in_meta_editor || string.IsNullOrEmpty(item.id))
                 continue;
             rows.Add(new ItemInfo(
                 item.id!,
