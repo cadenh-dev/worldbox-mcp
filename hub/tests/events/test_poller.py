@@ -231,7 +231,9 @@ async def test_unwrapped_ring_above_1000_and_a_blip_does_not_duplicate(
         assert all("types" not in args for _name, args in stack.gate.calls)
 
 
-async def test_a_mid_run_restart_is_adopted_after_an_outage(tmp_path, fake_world: FakeWorld) -> None:
+async def test_a_mid_run_restart_is_adopted_after_an_outage(
+    tmp_path, fake_world: FakeWorld
+) -> None:
     """The game can restart while the hub keeps running. CONTRACTS.md section 2.2."""
     _ring(fake_world, 1, 500)
     async with _stack(tmp_path, fake_world, cursor=500) as stack:
