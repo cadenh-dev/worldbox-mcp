@@ -16,14 +16,22 @@ from aigod.studio.thumbnails import capture
 
 
 class _RecordingBridge:
-    def __init__(self, inner: FakeBridgeClient, *, fail_on: str | None = None) -> None:
+    def __init__(
+        self,
+        inner: FakeBridgeClient,
+        *,
+        fail_on: str | set[str] | None = None,
+        fail_on_call: set[int] | None = None,
+    ) -> None:
         self._inner = inner
-        self._fail_on = fail_on
+        self._fail_on = {fail_on} if isinstance(fail_on, str) else set(fail_on or ())
+        self._fail_on_call = set(fail_on_call or ())
         self.calls: list[tuple[str, dict[str, Any]]] = []
 
     async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        call_index = len(self.calls)
         self.calls.append((name, dict(args)))
-        if self._fail_on == name:
+        if name in self._fail_on or call_index in self._fail_on_call:
             raise HubError(HubErrorCode.GAME_REJECTED, f"simulated failure on {name}")
         return await self._inner.call(name, args)
 
@@ -104,8 +112,17 @@ async def test_capture_highlight_call_order_and_restore(monkeypatch: pytest.Monk
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "caller",
+    [
+        capture.capture_atlas,
+        lambda bridge: capture.capture_highlight(bridge, 40, 50),
+    ],
+    ids=["atlas", "highlight"],
+)
 async def test_capture_restores_ui_and_camera_after_screenshot_error(
     monkeypatch: pytest.MonkeyPatch,
+    caller,
 ) -> None:
     monkeypatch.setattr(capture, "SETTLE_S", 0.0)
     world = FakeWorld(width=64, height=64)
@@ -117,11 +134,61 @@ async def test_capture_restores_ui_and_camera_after_screenshot_error(
 
     bridge = _RecordingBridge(inner, fail_on="screenshot")
     with pytest.raises(HubError) as exc_info:
-        await capture.capture_atlas(bridge)
+        await caller(bridge)
 
     assert exc_info.value.code == HubErrorCode.GAME_REJECTED
     assert [name for name, _ in bridge.calls[-2:]] == ["aigod_ui_set", "aigod_camera_move"]
     assert await inner.call("aigod_ui_get", {}) == saved_ui
+    restored_cam = await inner.call("aigod_camera_get", {})
+    assert restored_cam["x"] == pytest.approx(saved_cam["x"])
+    assert restored_cam["y"] == pytest.approx(saved_cam["y"])
+    assert restored_cam["zoom"] == pytest.approx(saved_cam["zoom"])
+
+
+@pytest.mark.asyncio
+async def test_restore_failure_after_screenshot_error_keeps_screenshot_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(capture, "SETTLE_S", 0.0)
+    world = FakeWorld(width=64, height=64)
+    inner = FakeBridgeClient(make_app(world))
+
+    class _DistinctErrorBridge(_RecordingBridge):
+        async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+            call_index = len(self.calls)
+            self.calls.append((name, dict(args)))
+            if name == "screenshot":
+                raise HubError(HubErrorCode.GAME_REJECTED, "screenshot failed")
+            if call_index >= 5:
+                raise HubError(HubErrorCode.INTERNAL, f"restore failed on {name}")
+            return await self._inner.call(name, args)
+
+    bridge = _DistinctErrorBridge(inner)
+    with pytest.raises(HubError) as exc_info:
+        await capture.capture_atlas(bridge)
+
+    assert exc_info.value.code == HubErrorCode.GAME_REJECTED
+    assert "screenshot failed" in str(exc_info.value)
+    assert [name for name, _ in bridge.calls[-2:]] == ["aigod_ui_set", "aigod_camera_move"]
+
+
+@pytest.mark.asyncio
+async def test_ui_restore_failure_still_attempts_camera_restore(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(capture, "SETTLE_S", 0.0)
+    world = FakeWorld(width=64, height=64)
+    inner = FakeBridgeClient(make_app(world))
+    await inner.call("aigod_camera_move", {"x": 9.0, "y": 14.0, "zoom": 18.0, "duration_s": 0})
+    saved_cam = await inner.call("aigod_camera_get", {})
+
+    # Call index 5 is the restore `aigod_ui_set` after `screenshot` succeeds.
+    bridge = _RecordingBridge(inner, fail_on_call={5})
+    with pytest.raises(HubError) as exc_info:
+        await capture.capture_atlas(bridge)
+
+    assert exc_info.value.code == HubErrorCode.GAME_REJECTED
+    assert [name for name, _ in bridge.calls[-2:]] == ["aigod_ui_set", "aigod_camera_move"]
     restored_cam = await inner.call("aigod_camera_get", {})
     assert restored_cam["x"] == pytest.approx(saved_cam["x"])
     assert restored_cam["y"] == pytest.approx(saved_cam["y"])

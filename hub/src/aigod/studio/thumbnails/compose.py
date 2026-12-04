@@ -121,6 +121,27 @@ def _render_god_badge(god: GodArt) -> Image.Image:
     return badge.resize((PORTRAIT_DIAMETER, PORTRAIT_DIAMETER), resample=Image.Resampling.LANCZOS)
 
 
+def _split_long_word(
+    word: str,
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    max_w: int,
+) -> list[str]:
+    if font.getlength(word) <= max_w:
+        return [word]
+    chunks: list[str] = []
+    chunk = ""
+    for ch in word:
+        candidate = f"{chunk}{ch}"
+        if font.getlength(candidate) <= max_w or not chunk:
+            chunk = candidate
+        else:
+            chunks.append(chunk)
+            chunk = ch
+    if chunk:
+        chunks.append(chunk)
+    return chunks
+
+
 def _wrap_words(
     words: list[str],
     font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
@@ -130,11 +151,15 @@ def _wrap_words(
     current = ""
     for word in words:
         candidate = word if not current else f"{current} {word}"
-        if font.getlength(candidate) <= max_w or not current:
+        if font.getlength(candidate) <= max_w:
             current = candidate
-        else:
+            continue
+        if current:
             lines.append(current)
-            current = word
+            current = ""
+        parts = _split_long_word(word, font, max_w)
+        lines.extend(parts[:-1])
+        current = parts[-1]
     if current:
         lines.append(current)
     return lines

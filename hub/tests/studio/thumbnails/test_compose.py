@@ -10,9 +10,13 @@ from PIL import Image
 
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.studio.thumbnails.compose import (
+    PORTRAIT_DIAMETER,
+    PORTRAIT_MARGIN_X,
+    PORTRAIT_MARGIN_Y,
     THUMBNAIL_HEIGHT,
     THUMBNAIL_WIDTH,
     GodArt,
+    _fit_title_text,
     compose_thumbnail,
     truncate_title,
 )
@@ -99,6 +103,20 @@ def test_compose_portrait_and_color_disc_fallback_differ(tmp_path: Path) -> None
     assert without_portrait == missing_file
 
 
+def test_compose_color_disc_fallback_uses_color_hex() -> None:
+    shot = _make_image_bytes(1280, 720, fmt="JPEG", color=(20, 20, 30))
+    out = compose_thumbnail(
+        shot,
+        [GodArt(god_id="ignis", name="Ignis", color_hex="#E8572A", portrait_path=None)],
+        "Short Title",
+    )
+    center_x = PORTRAIT_MARGIN_X + PORTRAIT_DIAMETER // 2
+    center_y = THUMBNAIL_HEIGHT - PORTRAIT_MARGIN_Y - PORTRAIT_DIAMETER // 2
+    with Image.open(io.BytesIO(out)) as opened:
+        pixel = opened.convert("RGB").getpixel((center_x, center_y))
+    assert pixel == (232, 87, 42)
+
+
 def test_compose_long_title_wraps_to_two_lines_and_is_cut() -> None:
     long_title = (
         "The Great Northern Rebellion Shatters Three Ancient Kingdoms "
@@ -108,17 +126,30 @@ def test_compose_long_title_wraps_to_two_lines_and_is_cut() -> None:
     assert len(cut) <= 60
     assert cut == "The Great Northern Rebellion Shatters Three Ancient Kingdoms"
 
+    text_max_width = THUMBNAIL_WIDTH - 2 * (PORTRAIT_MARGIN_X + PORTRAIT_DIAMETER) - 48
+    wrapped, _font = _fit_title_text(cut, text_max_width)
+    assert 1 <= len(wrapped.splitlines()) <= 2
+
     shot = _make_image_bytes(1280, 720, fmt="JPEG")
-    out = compose_thumbnail(
-        shot,
-        [
-            GodArt(god_id="ignis", name="Ignis", color_hex="#E8572A"),
-            GodArt(god_id="aqua", name="Aqua", color_hex="#3399FF"),
-        ],
-        long_title,
-    )
+    gods = [
+        GodArt(god_id="ignis", name="Ignis", color_hex="#E8572A"),
+        GodArt(god_id="aqua", name="Aqua", color_hex="#3399FF"),
+    ]
+    out = compose_thumbnail(shot, gods, long_title)
+    other = compose_thumbnail(shot, gods, "Completely Different Title")
+    assert out != other
     with Image.open(io.BytesIO(out)) as opened:
         assert opened.size == (THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
+
+
+def test_fit_title_text_hard_wraps_single_overlong_word() -> None:
+    max_width = 220
+    word = "Supercalifragilisticexpialidocious"
+    wrapped, font = _fit_title_text(word, max_width)
+    lines = wrapped.splitlines()
+    assert len(lines) == 2
+    assert all(font.getlength(line) <= max_width for line in lines)
+    assert "".join(lines) != "" and word.startswith("".join(lines))
 
 
 @pytest.mark.parametrize("bad_bytes", [b"", b"not-an-image"])

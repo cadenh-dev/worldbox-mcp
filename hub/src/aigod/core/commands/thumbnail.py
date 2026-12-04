@@ -30,11 +30,14 @@ def _find_episode(episodes_dir: str, name: str) -> Episode:
 def _write_atomic(target: Path, data: bytes) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.parent / f".{target.name}.tmp"
-    temporary.write_bytes(data)
     try:
-        os.replace(temporary, target)
-    except PermissionError as exc:
-        raise HubError(HubErrorCode.INTERNAL, f"cannot replace {target}: {exc}") from exc
+        temporary.write_bytes(data)
+        try:
+            os.replace(temporary, target)
+        except PermissionError as exc:
+            raise HubError(HubErrorCode.INTERNAL, f"cannot replace {target}: {exc}") from exc
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 async def _capture_and_compose(
@@ -51,7 +54,7 @@ async def _capture_and_compose(
 
     try:
         shot_bytes = await capture_highlight(client, x, y)
-        thumbnail_bytes = compose_thumbnail(shot_bytes, gods, title)
+        thumbnail_bytes = await asyncio.to_thread(compose_thumbnail, shot_bytes, gods, title)
         atlas_bytes = await capture_atlas(client) if include_atlas else None
     finally:
         await client.aclose()
@@ -74,7 +77,8 @@ def _thumbnail(args: argparse.Namespace) -> int:
             {entry.id for entry in load_gods(gods_toml).god} if gods_toml.is_file() else set()
         )
         highlight = choose_best_highlight(episode.path)
-        assert highlight.x is not None and highlight.y is not None
+        if highlight.x is None or highlight.y is None:
+            raise HubError(HubErrorCode.INTERNAL, "selected highlight is missing coordinates")
         title = choose_title(highlight, args.title)
         gods = choose_top_gods(episode.path, config.hub.data_dir, roster_ids=roster_ids)
 

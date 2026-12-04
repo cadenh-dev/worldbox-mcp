@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import io
+import os
+import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,9 +15,11 @@ from fakes.fake_world import FakeWorld
 from PIL import Image
 
 from aigod.contracts.common import Emotion, Role
+from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.logs import ActionRecord, Via
 from aigod.contracts.studio import CharacterSheet, CreatedWith, Highlight, Voice
 from aigod.core import cli
+from aigod.core.commands import thumbnail as thumbnail_cmd
 from aigod.core.episode import Episode
 from aigod.core.testing import write_test_importance
 from aigod.highlights.store import write_highlights
@@ -234,3 +238,89 @@ def test_cli_thumbnail_no_atlas_and_error_exit(
     err_code = cli.main(["thumbnail", "does-not-exist", "--config-dir", str(config_dir)])
     assert err_code == 1
     assert "NOT_FOUND" in capsys.readouterr().err
+
+
+@pytest.mark.asyncio
+async def test_capture_and_compose_runs_compose_off_event_loop_thread(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = FakeWorld(width=64, height=64)
+    fake_client = FakeBridgeClient(make_app(world))
+    monkeypatch.setattr(capture, "SETTLE_S", 0.0)
+
+    loop_thread = threading.get_ident()
+    compose_threads: list[int] = []
+
+    def _fake_compose(shot: bytes, gods, title: str) -> bytes:
+        compose_threads.append(threading.get_ident())
+        return b"\x89PNG\r\n\x1a\nfake"
+
+    monkeypatch.setattr("aigod.studio.thumbnails.compose.compose_thumbnail", _fake_compose)
+
+    thumb_bytes, atlas_bytes = await thumbnail_cmd._capture_and_compose(
+        fake_client,
+        x=10.0,
+        y=20.0,
+        gods=[],
+        title="Test",
+        include_atlas=False,
+    )
+    assert thumb_bytes == b"\x89PNG\r\n\x1a\nfake"
+    assert atlas_bytes is None
+    assert len(compose_threads) == 1
+    assert compose_threads[0] != loop_thread
+
+
+def test_write_atomic_unlinks_tmp_on_replace_and_write_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    target = tmp_path / "images" / "thumbnail.png"
+    tmp_file = target.parent / f".{target.name}.tmp"
+
+    def _fail_replace(src: Path, dst: Path) -> None:
+        raise PermissionError("locked")
+
+    monkeypatch.setattr(os, "replace", _fail_replace)
+    with pytest.raises(HubError) as exc_info:
+        thumbnail_cmd._write_atomic(target, b"png-bytes")
+    assert exc_info.value.code == HubErrorCode.INTERNAL
+    assert not tmp_file.exists()
+
+    def _fail_write(self: Path, data: bytes) -> int:
+        self.touch()
+        raise OSError("disk full")
+
+    monkeypatch.setattr(Path, "write_bytes", _fail_write)
+    with pytest.raises(OSError, match="disk full"):
+        thumbnail_cmd._write_atomic(target, b"png-bytes")
+    assert not tmp_file.exists()
+
+
+def test_cli_thumbnail_rejects_highlight_missing_coordinates(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    repo = tmp_path / "repo"
+    config_dir = _write_test_configs(repo)
+    episode = Episode.create(repo / "episodes", "ep-missing-coords")
+
+    monkeypatch.setattr(
+        "aigod.studio.thumbnails.content.choose_best_highlight",
+        lambda _path: Highlight(
+            highlight_id="hl-bad",
+            score=10.0,
+            title="No Place",
+            start_year=1,
+            end_year=1,
+            x=None,
+            y=None,
+            event_seqs=[1],
+            gods=[],
+        ),
+    )
+
+    code = cli.main(["thumbnail", episode.record.episode_id, "--config-dir", str(config_dir)])
+    assert code == 1
+    assert "INTERNAL" in capsys.readouterr().err
