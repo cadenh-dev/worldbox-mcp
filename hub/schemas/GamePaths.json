@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "`[game]` in `config/hub.toml`.",
+  "description": "`[game]` in `config/hub.toml`.\n\n`dir` and `stats_db` accept `\"auto\"` or a path. Resolution lives in\n`aigod.core.config` (h01).",
   "properties": {
     "dir": {
       "minLength": 1,

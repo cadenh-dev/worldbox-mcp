@@ -262,17 +262,17 @@ def test_hub_toml_matches_contracts(config_dir: Path) -> None:
                 "data_dir": "data",
             },
             "bridge": {"url": "http://127.0.0.1:8723", "token_env": "WORLDBOX_MCP_TOKEN"},
-            "game": {
-                "dir": "C:/Program Files (x86)/Steam/steamapps/common/worldbox",
-                "stats_db": "~/AppData/LocalLow/mkarpenko/WorldBox/stats.s3db",
-            },
             "events": {"poll_interval_s": 1.0},
             "snapshots": {"every_years": 25, "keep": 12, "pre_destructive": True},
             "obs": {"enabled": False, "url": "ws://127.0.0.1:4455", "password_env": "OBS_PASSWORD"},
-            "tts": {"engine": "kokoro", "live_playback": False},
+            "tts": {"engine": "kokoro", "device": "auto", "live_playback": False},
             "images": {"backend": "local_file"},
         },
     )
+    for key in ("dir", "stats_db"):
+        value = hub["game"][key]
+        assert isinstance(value, str)
+        assert value == "auto" or bool(value)
 
 
 def test_gods_example_has_two_gods_and_a_director(config_dir: Path) -> None:
@@ -360,11 +360,14 @@ def test_importance_covers_every_event_type(config_dir: Path) -> None:
 
 
 def test_importance_values_match_contracts(config_dir: Path) -> None:
+    """Pin only the scores CONTRACTS.md section 3.4 states. Other scores may change."""
     scores = load(config_dir, "importance.toml")["importance"]
-    for name in WORLDLOG_IDS + HUB_TYPES:
-        default = 60 if name.startswith("worldlog_disaster_") else 30
-        assert scores[name] == LISTED_IMPORTANCE.get(name, default), name
-    assert all(isinstance(v, int) and 0 <= v <= 100 for v in scores.values())
+    for name, score in LISTED_IMPORTANCE.items():
+        assert scores[name] == score, name
+    for name, score in scores.items():
+        if name.startswith("worldlog_disaster_"):
+            assert score == 60, name
+    assert all(isinstance(score, int) and 0 <= score <= 100 for score in scores.values())
 
 
 def test_attribution_table_matches_contracts(config_dir: Path) -> None:
