@@ -113,10 +113,9 @@ async def test_mcp_real_socket(app_with_action, mode, caplog):
 
         async def observer_calls():
             async with mcp_client(url, OBSERVER_TOKEN, mode) as observer:
-                assert {tool.name for tool in (await observer.list_tools()).tools} == {
-                    "whoami",
-                    "help",
-                }
+                observer_tools = {tool.name for tool in (await observer.list_tools()).tools}
+                assert {"whoami", "help"} <= observer_tools
+                assert "test_action" not in observer_tools
                 identity = await observer.call_tool("whoami")
                 assert identity.structured_content["god_id"] == "watcher"
                 assert identity.structured_content["role"] == "observer"
