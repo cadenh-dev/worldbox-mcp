@@ -4,7 +4,7 @@ Owned by the orchestrating agent. Delegated agents never edit this file. Update 
 
 States: `todo` (dependencies not accepted) · `ready` (can launch) · `needs-refine` (run a design unit first, HANDOFF.md §6) · `running` · `review` · `accepted-build` (C#: built and tested without the game) · `accepted-live` (C#: live checks passed) · `accepted` (Python/web) · `blocked`.
 
-Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and merged (f04 build-verified). Wave 3 (f03, h01) and x01 running. Targets follow the fleet routing matrix in HANDOFF.md §2 (re-read on DESKTOP-BQN5VN2: Claude roles on Claude Zach, Kiro on Haiku 5.5, tier E and the DeepSeek low-context slot on Mistral Vibe). The plan is committed on branch `ai-god-plan`, not on `main`. `origin` has it up to c5c33ed; later commits are local until the user asks for a push.
+Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and merged (f04 build-verified). x01 merged and deployed to the game (2247bf7). Pipelined: Wave 3, x02, c03 fix, g01, g02, g05 building. Targets follow the fleet routing matrix in HANDOFF.md §2 (re-read on DESKTOP-BQN5VN2: Claude roles on Claude Zach, Kiro on Haiku 5.5, tier E and the DeepSeek low-context slot on Mistral Vibe). The plan is committed on branch `ai-god-plan`, not on `main`. `origin` has it up to c5c33ed; later commits are local until the user asks for a push.
 
 ## Phase 0
 
@@ -12,10 +12,11 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and m
 |---|---|---|---|---|---|---|---|
 | f01-scaffold | 2 | accepted-build | Cursor DeepSeek Flash (high) | – | wp/f01-scaffold-r2 (cd1106f) | – | Merged into ai-god-plan. Gates: Kiro PASS x2, Sonnet approve after 1 fix round. Contract fix b05f782. Open nits for a Kiro test-hardening unit: pin the CHOOSE_MODEL placeholder in a test; Iterator[str] on probe_package |
 | f02-contracts | 3 | accepted | Cursor Grok 4.7 (high) | f01-scaffold | wp/f02-contracts-r2 (7dd6e96) | – | Merged. Kiro K3 override (EventMatch open keys, approved by Sonnet), Sonnet approve after 1 fix round, Opus sign-off (shared interface). Contract decisions fc19c58, fea4372, 6.1 typing. Follow-up x02: EventMatch strict types (no bool/str coercion), finite params values and LlmResponse.usd, schema minimum for patron int, sharper fixture pins |
-| f03-fake-bridge | 3 | running | Cursor DeepSeek Flash (max) | f02-contracts | wp/f03-fake-bridge | – | Wave 3, launched from d1d2fc0 |
+| f03-fake-bridge | 3 | review | Cursor DeepSeek Flash (max) | f02-contracts | wp/f03-fake-bridge | – | Wave 3 from d1d2fc0; builder done (310 tests). Gate 1 (Kiro) running. Known fix for its review round (found by g01): event seqs must continue across save/load, ring kept out of saves, aigod_world_loaded appended on generate/load. Tick advances only on mutation (accepted) |
 | f04-bridge-core | 4 | accepted-build | Codex sol (high) | f01-scaffold | wp/f04-bridge-core-r2 (8c61402) | – | Merged. Kiro PASS x2, Sonnet approve after 1 fix round, Opus sign-off (plugin core). Live check queued (LIVE_TESTS.md f04: registration line, ping at menu, GAME_REJECTED at menu, year, root alive). Follow-up nits: add RootProbe only after CommandLoader.Load succeeds; log each LoaderExceptions entry; read age id once in WorldTimeCommand |
 | f05-live-baseline | 1 | ready | Human | – | – | – | human; LIVE_TESTS.md. WorldBox 0.51.2 + BepInEx + WorldBoxBridge 0.6.0 + UnlockEverything installed, game not started yet |
 | x01-foundation-hardening | 3 | accepted-build | Codex sol (high) | f01-scaffold, f04-bridge-core | wp/x01-foundation-hardening (1d8e3ea) | – | Merged. Kiro PASS, Sonnet approve (17/17), Opus sign-off. Follow-up x01b: canary at AiGodBridge root, Suggest input cap, f04_ping retry BUSY/MAIN_THREAD_TIMEOUT, schema clone, RootProbe disable after log |
+| x01b-hardening-followup | 2 | ready | Codex sol (high) | x01 | – | – | Waits for a free builder slot (cap 6). Canary namespaces at AiGodBridge root (World, Camera, Actor, Kingdom, City, MapBox, Config, Date); Suggest input cap 64; ArgsSchema DeepClone; RootProbe enabled=false after log; f04_ping retries BUSY/MAIN_THREAD_TIMEOUT, semver check, last error in timeout, year re-read, tests in the f04 section of test_smoke.py |
 | x02-platform-and-contracts | 3 | running | Cursor Grok 4.7 (high) | x01-foundation-hardening (built), f02-contracts | wp/x02-platform-and-contracts | – | D-17 Windows+Linux and GPU: per-OS csproj default, Makefile .NET detection, hub.toml auto paths and tts device; f02 strictness nits N1-N5. Launched from d1cb7cb + wp/x01 (pipelined) |
 | x03-gpu-packaging | 2 | todo | (route at launch) | c03-tts-engine | – | – | From the c03 review: PyPI Windows torch wheels are CPU-only and piper pulls CPU onnxruntime. Add a tts-cuda extra (CUDA torch via a uv index, onnxruntime-gpu) and document GPU install on Windows and Linux. Edits hub/pyproject.toml and uv.lock |
 | h01-hub-skeleton | 3 | running | Cursor Grok 4.7 (high) | f02-contracts | wp/h01-hub-skeleton | – | Wave 3, launched from d1d2fc0 |
@@ -24,9 +25,9 @@ Last update: 2026-12-03. Wave 1 (f01) accepted and merged. Wave 2 accepted and m
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| g01-chronicle | 3 | todo | Codex astra (high) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
-| g02-actor-editor | 3 | todo | Cursor DeepSeek Flash (max) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
-| g05-laws-ages | 2 | todo | Cursor DeepSeek Flash (high) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
+| g01-chronicle | 3 | running | Codex astra (high) | f04-bridge-core, f03-fake-bridge | wp/g01-chronicle | – | Pipelined from 19394f2 + x01 + f03. finishMakingWorld postfix. C#: needs live check |
+| g02-actor-editor | 3 | running | Cursor DeepSeek Flash (max) | f04-bridge-core, f03-fake-bridge | wp/g02-actor-editor | – | Pipelined from 19394f2 + x01 + f03. C#: needs live check |
+| g05-laws-ages | 2 | running | Cursor DeepSeek Flash (high) | f04-bridge-core, f03-fake-bridge | wp/g05-laws-ages | – | Area Laws. Pipelined from 19394f2 + x01 + f03. C#: needs live check |
 | g06-diplomacy | 3 | todo | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
 | g13-map-grid | 3 | todo | Cursor Grok 4.7 (high) | f04-bridge-core, f03-fake-bridge | – | – | C#: needs live check |
 | h02-god-registry | 3 | todo | Cursor Grok 4.7 (high) | h01-hub-skeleton | – | – |  |
