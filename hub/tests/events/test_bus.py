@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime
 
-from events.support import MemoryWriter
+from events_support import MemoryWriter
 
 from aigod.contracts.config import ImportanceConfig
 from aigod.contracts.events import Event, EventSource

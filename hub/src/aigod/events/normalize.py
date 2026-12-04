@@ -1,4 +1,13 @@
-"""Pure RawEvent -> Event conversion. Attribution is a later step."""
+"""Pure RawEvent -> Event conversion. Attribution is a later step.
+
+`wall_time` and `rec_time` come from the clock at this call. The poller calls
+this when it polls, so those stamps are poll time, not the moment the game
+wrote the chronicle line.
+
+The bridge asset `aigod_world_loaded` becomes hub type `world_loaded` (source
+still game). The template key and the importance score use that hub type.
+`params["raw_asset_id"]` keeps the bridge asset id.
+"""
 
 from __future__ import annotations
 
@@ -9,6 +18,9 @@ from aigod.contracts.config import DEFAULT_IMPORTANCE, ImportanceConfig
 from aigod.contracts.events import Attribution, Event, EventSource
 from aigod.contracts.ports import Clock
 from aigod.events.templates import render_text
+
+_WORLD_LOADED_RAW = "aigod_world_loaded"
+_WORLD_LOADED = "world_loaded"
 
 
 def importance_score(event_type: str, config: ImportanceConfig) -> int:
@@ -27,9 +39,10 @@ def normalize(raw: RawEvent, clock: Clock, importance: ImportanceConfig) -> Even
 
     `rec_time` comes from `clock` at this call. Pass the clock you just looked up.
     """
+    event_type = _hub_type(raw.asset_id)
     return Event(
         seq=1,
-        type=raw.asset_id,
+        type=event_type,
         source=EventSource.game,
         year=raw.year,
         game_time=raw.game_time,
@@ -39,12 +52,18 @@ def normalize(raw: RawEvent, clock: Clock, importance: ImportanceConfig) -> Even
         y=raw.y,
         kingdom_ids=[raw.kingdom_id] if raw.kingdom_id is not None else [],
         actor_ids=[raw.unit_id] if raw.unit_id is not None else [],
-        text=render_text(raw.asset_id, raw.special1, raw.special2, raw.special3),
+        text=render_text(event_type, raw.special1, raw.special2, raw.special3),
         params=_params(raw),
         caused_by=None,
         attribution=Attribution.none,
-        importance=importance_score(raw.asset_id, importance),
+        importance=importance_score(event_type, importance),
     )
+
+
+def _hub_type(asset_id: str) -> str:
+    if asset_id == _WORLD_LOADED_RAW:
+        return _WORLD_LOADED
+    return asset_id
 
 
 def _params(raw: RawEvent) -> dict[str, str]:
@@ -55,6 +74,8 @@ def _params(raw: RawEvent) -> dict[str, str]:
         params["special2"] = raw.special2
     if raw.special3 is not None:
         params["special3"] = raw.special3
+    if raw.asset_id == _WORLD_LOADED_RAW:
+        params["raw_asset_id"] = raw.asset_id
     return params
 
 

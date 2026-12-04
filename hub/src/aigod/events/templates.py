@@ -92,7 +92,7 @@ _TEMPLATES: dict[str, str] = {
         "An underground necromancer appeared near {special1}"
     ),
     "worldlog_disaster_mad_thoughts": "Mad thoughts spread near {special1}",
-    "aigod_world_loaded": "A world was loaded",
+    "world_loaded": "A world was loaded",
 }
 
 

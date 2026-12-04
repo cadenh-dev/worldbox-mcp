@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from events.support import WALL, hub_config
+from events_support import WALL, hub_config
 from fakes.client import FakeBridgeClient
 from fakes.fake_bridge import make_app
 

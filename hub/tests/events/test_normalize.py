@@ -1,4 +1,4 @@
-"""Normalization: text, importance globs, and the clock's rec_time."""
+"""Normalization: text, importance globs, the hub type, and the clock's rec_time."""
 
 from __future__ import annotations
 
@@ -101,10 +101,25 @@ def test_every_world_log_id_has_a_template() -> None:
         text = render_text(asset_id, "A", "B", "C")
         assert text
         assert "None" not in text
-    assert render_text("aigod_world_loaded", None, None, None) == "A world was loaded"
+    assert render_text("world_loaded", None, None, None) == "A world was loaded"
     assert render_text("king_killed", "Aletalda", "Bob", None) == (
         "King Bob of Aletalda was killed by"
     )
+
+
+def test_world_loaded_uses_the_hub_type() -> None:
+    """The bridge's synthetic event becomes `world_loaded`, scored by that key."""
+    importance = ImportanceConfig(
+        importance={"world_loaded": 44, "aigod_world_loaded": 99},
+        attribution={},
+    )
+    event = normalize(_raw("aigod_world_loaded"), FixedClock(WALL, rec=1.5), importance)
+    assert event.type == "world_loaded"
+    assert event.source == EventSource.game
+    assert event.text == "A world was loaded"
+    assert event.importance == 44
+    assert event.params["raw_asset_id"] == "aigod_world_loaded"
+    assert event.rec_time == 1.5
 
 
 def test_unknown_id_uses_the_generic_sentence_and_default_score() -> None:

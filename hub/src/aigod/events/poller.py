@@ -1,19 +1,34 @@
 """Background poll of `aigod_events_since`.
 
-After `BRIDGE_UNAVAILABLE`, the next successful poll probes
-`aigod_events_since(cursor=0, limit=1000)`. If every seq in that page is
-below the saved cursor, the game process restarted and its seq counter
-went back to 1. The new stream is adopted once. A blip that leaves the
-same seqs in place publishes nothing a second time.
+`wall_time` and `rec_time` are stamped when a line is normalized, which is
+poll time, not the moment the game wrote the chronicle line. See `normalize`.
+
+The first poll after hub start, when the saved cursor is above 0, probes
+`aigod_events_since(cursor=max(saved - 1, 0), limit=1)`. A non-empty page
+whose first seq is at least the saved cursor is the same stream. An empty
+page means the game process restarted: the hub adopts that stream from 0.
+The probe runs once. A later bridge outage does not repeat it. Probing with
+`cursor=0` and a full page treats an unwrapped ring whose cursor is above
+1000 as a restart and publishes those lines again.
+
+The cursor advances per published `raw.seq` and is saved in a `finally`, so
+a failing publish keeps the last good position and a restart does not
+publish the same lines a second time.
 
 `types` is omitted. An empty list would match nothing.
+
+`run` keeps going after `Exception` (a bad payload or a down bridge). It does
+not catch `CancelledError`. While the bridge is down the sleep starts at
+`interval_s` and doubles, capped at 30 seconds. The down warning and the
+recovery warning are each logged once per outage. A successful poll resets
+the delay. Pass `sleep` to observe the delays in tests.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from aigod.contracts.bridge import EventsPage
 from aigod.contracts.config import ImportanceConfig
@@ -26,8 +41,10 @@ from aigod.events.normalize import normalize
 
 logger = logging.getLogger(__name__)
 
-# The command allows at most 1000. The restart probe uses this same page size.
+# The command allows at most 1000. The restart probe asks for one line.
 PAGE_LIMIT = 1000
+PROBE_LIMIT = 1
+_MAX_BACKOFF_S = 30.0
 _COMMAND = "aigod_events_since"
 
 
@@ -43,6 +60,7 @@ class ChroniclePoller:
         importance: ImportanceConfig,
         interval_s: float,
         clock_of: Callable[[], Clock],
+        sleep: Callable[[float], Awaitable[None]] | None = None,
     ) -> None:
         self._bridge = bridge
         self._bus = bus
@@ -50,44 +68,67 @@ class ChroniclePoller:
         self._importance = importance
         self._interval_s = interval_s
         self._clock_of = clock_of
-        self._cursor = read_chronicle_cursor(episode.path)
-        self._bridge_down = False
+        self._sleep = asyncio.sleep if sleep is None else sleep
+        self._cursor = read_chronicle_cursor(episode)
+        self._needs_probe = self._cursor > 0
+        self._logged_down = False
 
     async def run(self) -> None:
-        """Poll until the task is cancelled."""
+        """Poll until cancelled. One bad iteration does not end the loop."""
+        down_delay = self._interval_s
         while True:
-            await self.poll_once()
-            await asyncio.sleep(self._interval_s)
+            try:
+                await self.poll_once()
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                if _is_bridge_down(exc):
+                    if not self._logged_down:
+                        logger.warning("chronicle bridge is down")
+                        self._logged_down = True
+                    pause = down_delay
+                    down_delay = min(down_delay * 2, _MAX_BACKOFF_S)
+                else:
+                    logger.exception("chronicle poll failed")
+                    pause = self._interval_s
+            else:
+                if self._logged_down:
+                    logger.warning("chronicle bridge is back")
+                    self._logged_down = False
+                down_delay = self._interval_s
+                pause = self._interval_s
+            await self._sleep(pause)
 
     async def poll_once(self) -> None:
-        """Fetch one page, or run the restart probe after an outage."""
-        try:
-            if self._bridge_down:
-                await self._recover()
-            else:
-                await self._poll_from(self._cursor)
-        except HubError as exc:
-            if exc.code == HubErrorCode.BRIDGE_UNAVAILABLE:
-                self._bridge_down = True
-                return
-            raise
-
-    async def _recover(self) -> None:
-        page = await self._fetch(0)
-        self._bridge_down = False
-        if _game_restarted(page, self._cursor):
-            await self._consume(page)
-            return
+        """Fetch one page. The first call probes when a cursor was saved."""
+        if self._needs_probe:
+            restarted = await self._game_restarted()
+            self._needs_probe = False
+            if restarted:
+                logger.warning(
+                    "chronicle cursor %s is not on this stream; reading from 0",
+                    self._cursor,
+                )
+                self._cursor = 0
+                self._persist()
         await self._poll_from(self._cursor)
+
+    async def _game_restarted(self) -> bool:
+        """True when the saved cursor is not on the live chronicle stream."""
+        saved = self._cursor
+        page = await self._fetch(max(saved - 1, 0), limit=PROBE_LIMIT)
+        if not page.events:
+            return True
+        return page.events[0].seq < saved
 
     async def _poll_from(self, cursor: int) -> None:
         await self._consume(await self._fetch(cursor))
 
-    async def _fetch(self, cursor: int) -> EventsPage:
+    async def _fetch(self, cursor: int, *, limit: int = PAGE_LIMIT) -> EventsPage:
         # Omit `types`. `types: []` matches nothing.
         result = await self._bridge.call(
             _COMMAND,
-            {"cursor": cursor, "limit": PAGE_LIMIT},
+            {"cursor": cursor, "limit": limit},
         )
         return EventsPage.model_validate(result)
 
@@ -99,19 +140,18 @@ class ChroniclePoller:
                 self._cursor,
             )
         for raw in page.events:
-            event = normalize(raw, self._clock_of(), self._importance)
-            await self._bus.publish(event)
-        if page.next_cursor != self._cursor:
-            self._cursor = page.next_cursor
-            store_chronicle_cursor(self._episode.path, self._cursor)
+            try:
+                event = normalize(raw, self._clock_of(), self._importance)
+                await self._bus.publish(event)
+                self._cursor = raw.seq
+            finally:
+                self._persist()
+
+    def _persist(self) -> None:
+        if read_chronicle_cursor(self._episode) == self._cursor:
+            return
+        store_chronicle_cursor(self._episode, self._cursor)
 
 
-def _game_restarted(page: EventsPage, cursor: int) -> bool:
-    """True when the probe's seqs all sit below the cursor we had saved.
-
-    An empty page is included: the ring was cleared and nothing has been
-    logged yet. A cursor of 0 has no earlier stream to compare.
-    """
-    if cursor <= 0:
-        return False
-    return all(event.seq < cursor for event in page.events)
+def _is_bridge_down(exc: Exception) -> bool:
+    return isinstance(exc, HubError) and exc.code == HubErrorCode.BRIDGE_UNAVAILABLE
