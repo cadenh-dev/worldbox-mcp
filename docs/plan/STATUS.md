@@ -4,7 +4,7 @@ Owned by the orchestrating agent. Delegated agents never edit this file. Update 
 
 States: `todo` (dependencies not accepted) · `ready` (can launch) · `needs-refine` (run a design unit first, HANDOFF.md §6) · `running` · `review` · `accepted-build` (C#: built and tested without the game) · `accepted-live` (C#: live checks passed) · `accepted` (Python/web) · `blocked`.
 
-Last update: 2026-12-04 15:10 (new orchestrator; Claude Zach limited until 15:30, Codex until 15:25; Mistral running: h04 fix, g03 fix, h13, h09 = 4 of 4; Antigravity: h15 = 1 of 2). Merged today: x02, h01, h12 parts 1 and 2, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03, c01, h07, g09, g14, g10, g12, g07, h08, h05, h06 (make check 1876 py, 517 C#; deployed incl. g07, g09, g10, g12, g14); Codex limited until 15:25; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Routing (10:40, user rule): Cursor is out for weeks and Grok is not used; every Cursor-targeted WP builds on Mistral Vibe DeepSeek V4.1 Flash (thinking max), Mistral cap 4 (HANDOFF 2). Claude and Codex limits reset at 10:00/10:03. User rule (11:00): never use Claude Caden for subtasks (HANDOFF 2.2).
+Last update: 2026-12-04 15:22 (new orchestrator; Claude Zach limited until 15:30, Codex until 15:25; Mistral 4 of 4: h04 fix, g03 fix, h13, h09; Antigravity 2 of 2: h15, c05). Merged today: x02, h01, h12 parts 1 and 2, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03, c01, h07, g09, g14, g10, g12, g07, h08, h05, h06 (make check 1876 py, 517 C#; deployed incl. g07, g09, g10, g12, g14); Codex limited until 15:25; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Routing (10:40, user rule): Cursor is out for weeks and Grok is not used; every Cursor-targeted WP builds on Mistral Vibe DeepSeek V4.1 Flash (thinking max), Mistral cap 4 (HANDOFF 2). Claude and Codex limits reset at 10:00/10:03. User rule (11:00): never use Claude Caden for subtasks (HANDOFF 2.2).
 
 ## Phase 0
 
@@ -94,7 +94,7 @@ Last update: 2026-12-04 15:10 (new orchestrator; Claude Zach limited until 15:30
 | r04-bets | 2 | needs-refine | Mistral Vibe GLM 5.3 (high) | r01 | – | – |  |
 | r05-scenarios | 3 | needs-refine | Cursor Grok 4.7 (high) | r01, h11 | – | – |  |
 | r06-champions | 3 | needs-refine | Cursor Grok 4.7 (high) | g02, g04, g12, h05 | – | – |  |
-| c05-memory | 3 | ready | Antigravity Hydrogen (high) | h03-mcp-server | – | – | Expanded by Opus 15:20 (HANDOFF 6): full section in E4; JournalEntry in CONTRACTS 5.6 (model in aigod.memory.journal, not aigod.contracts); template summarizer, journal_summarizer port for h14 |
+| c05-memory | 3 | running | Antigravity Hydrogen (high) | h03-mcp-server | wp/c05-memory | – | Expanded by Opus 15:20 (HANDOFF 6): full section in E4; JournalEntry in CONTRACTS 5.6 (model in aigod.memory.journal). 15:22 launched on antigravity Hydrogen (high) from 1db847b |
 | c06-world-bible | 2 | needs-refine | Mistral Vibe Mistral Large 4 (high) | h03 | – | – |  |
 | l01-books-authoring | 2 | needs-refine | Antigravity Hydrogen (medium) | g09, c06 | – | – |  |
 | l02-naming | 2 | needs-refine | Mistral Vibe GLM 5.3 (high, low-context) | g08, g14 | – | – |  |
