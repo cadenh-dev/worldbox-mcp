@@ -154,6 +154,8 @@ A new `move` cancels a running move or follow.
 | `aigod_marker_show` | `kind: sigil\|label\|bubble`, `x?`, `y?`, `actor_id?`, `text?:str (≤120)`, `color_hex`, `duration_s:float=4 (0.5..60)`, `god_id?` | `{marker_id}` |
 | `aigod_marker_clear` | `marker_id?` (missing = clear all) | `{cleared:int}` |
 
+- `x` and `y` are tile integers (off the map: `OUT_OF_BOUNDS`). Clearing a `marker_id` that expired or never existed returns `{cleared: 0}` (idempotent, not an error). `duration_s` includes the fade in and out. Markers are cleared when a world loads.
+
 Rules: `label` and `bubble` need `text`. A marker needs either `actor_id` (follows the actor) or `x`+`y`. At most 64 markers at once; the oldest is removed first.
 
 ### 2.12 Map grid (g13)
