@@ -244,18 +244,31 @@ def _accept(_event: Event) -> bool:
 
 
 def _last_hub_seq(path: Path) -> int:
+    """Find the highest sequence and restore the final boundary for appends."""
     if not path.is_file():
         return 0
     last = 0
-    for line in path.read_text(encoding="utf-8").splitlines():
-        text = line.strip()
-        if text == "":
-            continue
-        try:
-            payload = json.loads(text)
-        except json.JSONDecodeError as exc:
-            raise HubError(HubErrorCode.INTERNAL, f"invalid events.jsonl: {exc}") from exc
-        seq = payload.get("seq") if isinstance(payload, dict) else None
-        if isinstance(seq, int) and not isinstance(seq, bool) and seq > last:
-            last = seq
+    with path.open("r+b") as handle:
+        valid_end = 0
+        for line in handle:
+            text = line.removesuffix(b"\n").removesuffix(b"\r")
+            if not text.strip():
+                if not line.endswith(b"\n"):
+                    handle.truncate(valid_end)
+                continue
+            try:
+                payload = json.loads(text.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                # Like h10: only non-blank lines after it make it a middle line.
+                if any(rest.strip() for rest in handle):
+                    raise HubError(HubErrorCode.INTERNAL, f"invalid events.jsonl: {exc}") from exc
+                handle.truncate(valid_end)
+                logger.warning("truncated invalid trailing line in %s", path)
+                break
+            seq = payload.get("seq") if isinstance(payload, dict) else None
+            if isinstance(seq, int) and not isinstance(seq, bool) and seq > last:
+                last = seq
+            valid_end = handle.tell()
+            if not line.endswith(b"\n"):
+                handle.write(b"\n")
     return last
