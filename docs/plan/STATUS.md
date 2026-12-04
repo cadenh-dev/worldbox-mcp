@@ -4,7 +4,7 @@ Owned by the orchestrating agent. Delegated agents never edit this file. Update 
 
 States: `todo` (dependencies not accepted) · `ready` (can launch) · `needs-refine` (run a design unit first, HANDOFF.md §6) · `running` · `review` · `accepted-build` (C#: built and tested without the game) · `accepted-live` (C#: live checks passed) · `accepted` (Python/web) · `blocked`.
 
-Last update: 2026-12-04 (afternoon). Merged today: x02, h01, h12 part 1, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Cooling down (06:20): Cursor is out of usage (reset unknown); Claude Zach and Claude Caden are at their 5-hour limits (reset 10:00); Codex until 10:03. Running on Kiro, Mistral Vibe and Antigravity only. Resume plan after 10:00: g10/g12 Sonnet threads; c01 and o01 Gate 2 on Claude Zach; x04 merged. When Cursor returns: resume h08-r2 (17 uncommitted files), g07-r2 (1 commit + uncommitted), h06 (not started); if Cursor stays out, h08 and h06 go to the Sonnet overflow (tier B, pre-approved) and g07 to Mistral GLM (tier C overflow).
+Last update: 2026-12-04 (afternoon). Merged today: x02, h01, h12 part 1, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Routing (10:40, user rule): Cursor is out for weeks and Grok is not used; every Cursor-targeted WP builds on Mistral Vibe DeepSeek V4.1 Flash (thinking max), Mistral cap 4 (HANDOFF 2). Claude and Codex limits reset at 10:00/10:03.
 
 ## Phase 0
 
