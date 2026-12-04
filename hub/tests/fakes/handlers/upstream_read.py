@@ -213,18 +213,20 @@ def _in_rect(x: int, y: int, rect: tuple[int, int, int, int]) -> bool:
 
 
 def _read_rect(value: object) -> tuple[int, int, int, int] | None:
-    """Read the `in_rect` argument as a half-open (x, y, w, h) box."""
+    """Read the `in_rect` argument as a half-open (x, y, w, h) box.
+
+    `QueryActorsCommand` reads each member independently and filters only when
+    all four are present (`rectX.HasValue && rectY.HasValue && ...`), so a
+    partial or empty object simply does not filter. A non-object is still
+    BAD_ARGS, because that is a type error rather than a missing member.
+    """
     if value is None:
         return None
     if not isinstance(value, dict):
         raise FakeBridgeError("BAD_ARGS", "in_rect must be an object with x, y, w, h")
-    if not value:
-        # `args["in_rect"] is JObject rect` matches an empty object too, and
-        # every member then reads null, so the rect filter is skipped.
-        return None
     coords = [opt_int(value, key) for key in ("x", "y", "w", "h")]
     if any(coord is None for coord in coords):
-        raise FakeBridgeError("BAD_ARGS", "in_rect needs integers x, y, w and h")
+        return None
     rect_x, rect_y, rect_w, rect_h = (int(coord) for coord in coords if coord is not None)
     return rect_x, rect_y, rect_w, rect_h
 

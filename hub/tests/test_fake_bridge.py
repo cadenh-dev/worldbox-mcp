@@ -732,8 +732,15 @@ async def test_query_actors_rect_is_half_open(app: Starlette, fake_world: FakeWo
         assert 10 <= item["y"] < 40
 
 
-async def test_query_actors_rect_needs_all_four_keys(app: Starlette) -> None:
-    status, body = await post(app, "query_actors", {"in_rect": {"x": 0, "y": 0}})
+async def test_a_partial_rect_does_not_filter(app: Starlette) -> None:
+    """All four corners must be present; upstream skips the filter otherwise."""
+    _, body = await post(app, "query_actors", {"in_rect": {"x": 0, "y": 0}})
+    assert body["result"]["matched"] == 40
+
+    _, empty = await post(app, "query_actors", {"in_rect": {}})
+    assert empty["result"]["matched"] == 40
+
+    status, body = await post(app, "query_actors", {"in_rect": "not-an-object"})
     assert status == 400
     assert body["error"]["code"] == "BAD_ARGS"
 
