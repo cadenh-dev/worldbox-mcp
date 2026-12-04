@@ -41,7 +41,9 @@ internal static class CameraUpdatePatch
 [HarmonyPatch]
 internal static class CameraInputPatch
 {
-    private const int ExpectedTargetCount = 9;
+    // WorldBox 0.51.2 MoveCamera: focusOn x2, focusOnAndFollow, move, zoomIn, zoomOut,
+    // zoomInWheel and zoomOutWheel.
+    private const int ExpectedTargetCount = 8;
 
     private static readonly HashSet<string> TargetNames = new()
     {
