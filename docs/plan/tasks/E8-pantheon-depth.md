@@ -71,7 +71,7 @@ Naming (orchestrator, 2026-12-05): folders and namespaces are plural (`AiGodBrid
 
 **Objective.** Each god can follow a religion. Once a year, the god gets bonus mana from that religion's followers, cities and temples. The god can switch religion with a tool. Prayers from kingdoms of that religion find the god.
 
-**Write scope**: `hub/src/aigod/religion/**` (new package), `hub/src/aigod/tools/religion.py` (new, `register(registry)`), `hub/src/aigod/mana/ledger.py` (the regen hook only), `hub/src/aigod/contracts/config.py`, `hub/src/aigod/contracts/events.py`, the ManaEntry contract module, `hub/src/aigod/rules/prayers*` (patron resolution only), `config/balance.toml`, `config/gods.example.toml`, `docs/plan/CONTRACTS.md` (§5, §6.4, §8, §9.2, §9.3 and the events list, exactly as below), `hub/tests/religion/**` (new), `hub/tests/fakes/handlers/**` (new modules only).
+**Write scope**: `hub/src/aigod/religion/**` (new package), `hub/src/aigod/tools/religion.py` (new, `register(registry)`), `hub/src/aigod/mana/ledger.py` (the regen hook only), `hub/src/aigod/contracts/config.py`, `hub/src/aigod/contracts/events.py`, the ManaEntry contract module, `hub/src/aigod/rules/prayers*` (patron resolution only), `config/balance.toml`, `config/gods.example.toml`, `docs/plan/CONTRACTS.md` (§5, §6.4, §8, §9.2, §9.3 and the events list, exactly as below), `hub/tests/religion/**` (new), `hub/tests/fakes/handlers/**` (new modules only), `hub/schemas/**` (only the files `make schemas` regenerates).
 
 **Spec**
 1. **Config.** In `gods.toml` (§9.2), `patron_religion = "auto" | "none" | <religion id>`, for role `god` only, default `"auto"`.
@@ -135,7 +135,9 @@ Naming (orchestrator, 2026-12-05): folders and namespaces are plural (`AiGodBrid
 
 **Objective.** Each god card shows its patron kingdom, its last actions and its tier cooldowns. The whole OBS overlay gets a pixel-art look in the spirit of WorldBox.
 
-**Write scope**: `overlay/overlay/**`, `overlay/shared/theme.css` (new), `overlay/shared/fonts/**` (new), `hub/src/aigod/overlay/state.py`, `hub/src/aigod/overlay/bridge.py`, `hub/src/aigod/contracts/overlay.py`, `docs/plan/CONTRACTS.md` (§11 `god_state` row only), `hub/tests/overlay/**`, `hub/tests/fixtures/overlay/**`.
+**Write scope**: `overlay/overlay/**`, `overlay/shared/theme.css` (new), `overlay/shared/fonts/**` (new), `hub/src/aigod/overlay/state.py`, `hub/src/aigod/overlay/bridge.py`, `hub/src/aigod/contracts/overlay.py`, `docs/plan/CONTRACTS.md` (§11 `god_state` row only), `hub/tests/overlay/**`, `hub/tests/fixtures/overlay/**`, `hub/src/aigod/overlay/replay.py` (accept `god_state` lines only), `hub/src/aigod/overlay/fakehub.py` (only so a replayed `god_state` is not overridden), `hub/schemas/**` (only the files `make schemas` regenerates).
+
+Scope note (orchestrator, 2026-12-05, after the builder's question): the replay format gains one line kind, a `{"type":"god_state","gods":[...]}` overlay message, sent as is at its `rec_time` (or 0). Any other overlay message type stays `BAD_ARGS`. The committed JSON schemas follow `contracts/overlay.py` through `make schemas`.
 
 **Spec**
 1. **Contract (§11 `god_state`).** Add optional fields to each god:
@@ -187,7 +189,7 @@ Naming (orchestrator, 2026-12-05): folders and namespaces are plural (`AiGodBrid
 
 **Objective.** A god's card shows the religion it follows: a small badge and a light frame tint. No new images (D-07).
 
-**Write scope**: `overlay/overlay/components/heads.js`, `overlay/overlay/components/heads.css`, `hub/src/aigod/overlay/state.py`, `hub/src/aigod/contracts/overlay.py`, `docs/plan/CONTRACTS.md` (§11 `god_state` row only), `hub/tests/overlay/**`, `hub/tests/fixtures/overlay/**`.
+**Write scope**: `overlay/overlay/components/heads.js`, `overlay/overlay/components/heads.css`, `hub/src/aigod/overlay/state.py`, `hub/src/aigod/contracts/overlay.py`, `docs/plan/CONTRACTS.md` (§11 `god_state` row only), `hub/tests/overlay/**`, `hub/tests/fixtures/overlay/**`, `hub/schemas/**` (only the files `make schemas` regenerates). The replay fixture can carry `god_state` lines (o08).
 
 **Spec**
 1. **Contract.** `god_state` gods get the optional `patron_religion?: {id, name, color_hex?}` from `aigod.religion.service.current`. It is null when the god has no religion.
