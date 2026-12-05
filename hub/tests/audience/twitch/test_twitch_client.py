@@ -518,3 +518,21 @@ async def test_twitchio_queue_drops_oldest_and_warns_every_100(
         "twitch chat queue dropped 100 messages",
         "twitch chat queue dropped 200 messages",
     ]
+
+
+async def test_close_and_watchdog_survive_missing_private_twitchio_names() -> None:
+    """a01 review LOW 1/2: renamed private twitchio attributes never stop the close."""
+    from aigod.audience.twitch import client as twitch_client
+
+    class BareClient:
+        def __init__(self) -> None:
+            self.close_calls: list[dict] = []
+
+        async def close(self, **options) -> None:
+            self.close_calls.append(options)
+
+    bare = BareClient()
+    await twitch_client._close_client(bare)
+    assert bare.close_calls == [{"save_tokens": False}]
+    assert twitch_client._websockets(bare, "42") == ()
+    assert twitch_client._keepalive_time_left(bare, "42") == 0.0

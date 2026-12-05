@@ -290,17 +290,21 @@ class TwitchIoSource:
 
 
 def _websockets(client: Any, bot_id: str) -> tuple[Any, ...]:
-    # TwitchIO 3.3.2 has no public socket or keepalive accessor for Client.
-    return tuple(client._websockets.get(bot_id, {}).values())
+    # TwitchIO 3.3.2 has no public socket or keepalive accessor for Client. The private
+    # names are verified for 3.3.2 only; a missing one reads as "no sockets".
+    sockets = getattr(client, "_websockets", None)
+    if not isinstance(sockets, dict):
+        return ()
+    return tuple(sockets.get(bot_id, {}).values())
 
 
 def _keepalive_time_left(client: Any, bot_id: str) -> float:
     current = datetime.now()
     return max(
         (
-            _SESSION_IDLE_TIMEOUT_S - (current - socket._last_keepalive).total_seconds()
+            _SESSION_IDLE_TIMEOUT_S - (current - last).total_seconds()
             for socket in _websockets(client, bot_id)
-            if socket._last_keepalive is not None
+            if (last := getattr(socket, "_last_keepalive", None)) is not None
         ),
         default=0.0,
     )
@@ -327,12 +331,17 @@ def _safe_token_log(record: logging.LogRecord) -> bool:
 
 async def _close_client(client: Any) -> None:
     # Client.close only closes sockets. An in-flight reconnect could open a new one.
-    reconnects = [
-        task
-        for sockets in client._websockets.values()
-        for socket in sockets.values()
-        for task in socket._connection_tasks
-    ]
+    # The private names are verified for twitchio 3.3.2 only: never let them stop the close.
+    try:
+        reconnects = [
+            task
+            for sockets in client._websockets.values()
+            for socket in sockets.values()
+            for task in socket._connection_tasks
+        ]
+    except Exception:
+        logger.debug("twitch reconnect tasks not found")
+        reconnects = []
     for task in reconnects:
         task.cancel()
     try:
