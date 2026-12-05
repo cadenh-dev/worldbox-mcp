@@ -149,6 +149,61 @@ class HubRunnerConfig(ContractModel):
     models_file: str = "models.toml"
 
 
+class AudienceConfig(ContractModel):
+    """Optional `[audience]` in `config/hub.toml` (a01, a02; CONTRACTS.md section 9.1)."""
+
+    enabled: bool = False
+    platforms: list[Literal["twitch", "youtube"]] = Field(default_factory=list)
+    command_prefix: str = Field(default="!", min_length=1, max_length=4)
+    user_cooldown_s: float = Field(default=5.0, ge=0, allow_inf_nan=False)
+    banned_users: list[str] = Field(default_factory=list)
+    twitch_channel: str | None = None
+    youtube_video_id: str | None = None
+    youtube_mode: Literal["auto", "official", "pytchat"] = "auto"
+    youtube_poll_interval_s: float = Field(default=5.0, ge=5.0, allow_inf_nan=False)
+
+    @model_validator(mode="before")
+    @classmethod
+    def reject_empty_strings(cls, data: Any) -> Any:
+        """Normalize empty or blank channel/video ids to `None` before rejecting empty strings."""
+        if isinstance(data, dict):
+            updated: dict[str, Any] | None = None
+            for key in ("twitch_channel", "youtube_video_id"):
+                value = data.get(key)
+                if isinstance(value, str) and value.strip() == "":
+                    if updated is None:
+                        updated = dict(data)
+                    updated[key] = None
+            if updated is not None:
+                data = updated
+        return super().reject_empty_strings(data)
+
+    @field_validator("twitch_channel", "youtube_video_id", mode="before")
+    @classmethod
+    def blank_id_is_none(cls, value: object) -> object:
+        if not isinstance(value, str):
+            return value
+        if value.strip() == "":
+            return None
+        return value
+
+    @field_validator("platforms")
+    @classmethod
+    def no_duplicate_platforms(
+        cls, value: list[Literal["twitch", "youtube"]]
+    ) -> list[Literal["twitch", "youtube"]]:
+        if len(set(value)) != len(value):
+            raise ValueError("platforms must not contain repeats")
+        return value
+
+    @field_validator("command_prefix")
+    @classmethod
+    def prefix_has_no_whitespace(cls, value: str) -> str:
+        if any(ch.isspace() for ch in value):
+            raise ValueError("command_prefix must not contain whitespace")
+        return value
+
+
 class HubConfig(ContractModel):
     """`config/hub.toml`."""
 
@@ -162,6 +217,7 @@ class HubConfig(ContractModel):
     images: ImagesConfig
     timectl: TimectlConfig = Field(default_factory=TimectlConfig)
     runner: HubRunnerConfig | None = None
+    audience: AudienceConfig = Field(default_factory=AudienceConfig)
 
 
 class ManaPool(ContractModel):

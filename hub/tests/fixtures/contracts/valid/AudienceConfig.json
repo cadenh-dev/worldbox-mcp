@@ -1,0 +1,11 @@
+{
+  "enabled": false,
+  "platforms": [],
+  "command_prefix": "!",
+  "user_cooldown_s": 5.0,
+  "banned_users": [],
+  "twitch_channel": null,
+  "youtube_video_id": null,
+  "youtube_mode": "auto",
+  "youtube_poll_interval_s": 5.0
+}
