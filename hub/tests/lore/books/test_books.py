@@ -19,6 +19,7 @@ from aigod.contracts.studio import CharacterSheet, CreatedWith, Voice
 from aigod.core.app import build_app
 from aigod.core.testing import write_test_importance
 from aigod.gods.permissions import can_use
+from aigod.lore.books import store
 from aigod.lore.books.store import (
     BookKind,
     clean_book_text,
@@ -204,17 +205,29 @@ def test_title_validation_rules() -> None:
         clean_book_title("Line\nBreak")
 
 
-def test_text_validation_and_cleaning_rules() -> None:
+def test_text_cleaning_rules() -> None:
     raw = "First\r\n# Heading\r## Sub\n\x07" + ("x" * 200)
     cleaned = clean_book_text(raw)
     assert cleaned.startswith("First\n\\# Heading\n\\## Sub\n")
     assert "\r" not in cleaned
     assert "\x07" not in cleaned
 
-    with pytest.raises(ValueError):
-        clean_book_text("too short")
-    with pytest.raises(ValueError):
-        clean_book_text("x" * 4001)
+
+@pytest.mark.parametrize("length", [200, 4000])
+def test_text_accepts_inclusive_length_bounds(length: int) -> None:
+    text = "x" * length
+    assert clean_book_text(text) == text
+
+
+@pytest.mark.parametrize("length", [199, 4001])
+def test_text_rejects_lengths_outside_bounds(length: int) -> None:
+    with pytest.raises(ValueError, match="characters after cleaning"):
+        clean_book_text("x" * length)
+
+
+def test_text_checks_length_after_escaping_headings() -> None:
+    with pytest.raises(ValueError, match="characters after cleaning"):
+        clean_book_text("#" + "x" * 3999)
 
 
 def test_args_kind_enum_and_bool_rejection() -> None:
@@ -233,6 +246,58 @@ def test_args_kind_enum_and_bool_rejection() -> None:
         )
     with pytest.raises(ValidationError):
         ReadBookArgs.model_validate({"book_id": True})
+
+
+# --- Atomic storage ------------------------------------------------------------------------
+
+
+def test_atomic_write_retries_permission_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    books_dir = tmp_path / "books"
+    books_dir.mkdir()
+    target = books_dir / "1.md"
+    real_replace = store.os.replace
+    attempts = 0
+
+    def replace_after_three_failures(source: Path, destination: Path) -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 3:
+            raise PermissionError("book file is temporarily locked")
+        real_replace(source, destination)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_REPLACE_BACKOFF_S", (0,) * len(store._REPLACE_BACKOFF_S))
+        patch.setattr(store.os, "replace", replace_after_three_failures)
+        store._atomic_write_text(target, VALID_TEXT)
+
+    assert attempts == 4
+    assert target.read_text(encoding="utf-8") == VALID_TEXT
+
+
+def test_atomic_write_removes_temp_file_when_permission_retries_fail(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    books_dir = tmp_path / "books"
+    books_dir.mkdir()
+    target = books_dir / "1.md"
+    backoff = (0,) * len(store._REPLACE_BACKOFF_S)
+    attempts = 0
+
+    def reject_replace(source: Path, destination: Path) -> None:
+        nonlocal attempts
+        attempts += 1
+        raise PermissionError("book file is locked")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(store, "_REPLACE_BACKOFF_S", backoff)
+        patch.setattr(store.os, "replace", reject_replace)
+        with pytest.raises(PermissionError, match="book file is locked"):
+            store._atomic_write_text(target, VALID_TEXT)
+
+    assert attempts == len(backoff) + 1
+    assert not list(books_dir.glob("*.tmp"))
 
 
 # --- Write & Read through ToolPipeline ------------------------------------------------------
