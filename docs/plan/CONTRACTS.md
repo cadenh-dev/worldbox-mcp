@@ -217,6 +217,8 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
 ### 3.2 Hub event types
 `episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired` (params: rule_id, god_id, tool, ok, fires, max_fires, state, error_code?, event_seq?; source `rules`, caused_by the owner; r01), `prayer` (params: prayer_id, kingdom_id, need, severity, patron_god_id?; source `rules`; r03), `prayer_answered` (params: prayer_id, god_id, tool, rebate, renown; source `rules`; r03), `bet_placed`, `bet_settled`, `objective_progress` (params: objective_id, god_id, points, achieved, year?, final; source `rules`; r05), `audience_message` (params: platform: `twitch|youtube`, user, user_id?, text, command?, args?; source `audience`, caused_by null, attribution `none`; a01, a02; see "Audience events" below), `audience_vote_result` (params: poll_id, question, winner_index, winner_label, tool, args, counts, total_votes, executed, error_code?; source `audience`; a03; see below), `champion_named` (params: god_id, actor_id, name, title, traits; source `rules`; r06), `champion_fell` (params: god_id, actor_id, name, year, event_seq?; source `rules`; r06), `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet)), `runner_stopped` (params: god_id, reason: `god_budget|episode_budget|auth|config|accounting|error`, detail?; source `hub`, caused_by the god; h14 publishes it when a god's runner loop stops for good; transient provider errors do not stop a loop; `error` (x09): 5 unexpected exceptions in a row, `detail` = the exception type name).
 
+- `religion_adopted` (r08): params `god_id, religion_id?, previous_religion_id?, religion_name?, via: auto|tool|config`. Source `hub`, caused_by the god, importance 30. A null religion id means no current religion. Publish on the first resolution after episode start and when the resolved id changes.
+
 Audience events (a01-a03; user decisions 2026-12-05):
 - `audience_message`: `params.text` is the cleaned chat text, in this order: Unicode control, format and surrogate characters (categories Cc, Cf, Cs) removed first (so a zero-width character cannot hide a URL), then URLs (`http://…`, `https://…`, `www.…`) removed, whitespace collapsed, stripped, then cut to 200 characters. A message that is empty after cleaning is dropped. `params.user` is the platform display name (Twitch: the chatter's display name, else the login), cleaned the same way and cut to 40 characters; `user_id` is the platform's stable id when known. `Event.text` is `"[<platform>] <user>: <text>"`. `command` and `args` are present only when the cleaned text starts with `[audience].command_prefix` and the first token after it matches `^[A-Za-z0-9_]{1,32}$`: `command` is that token lowercased, `args` the remaining whitespace-separated tokens (at most 8; more are dropped). Otherwise the message is plain chat (no `command`, no `args`). Known commands: `vote <n>` (a03); `pray <god>` and `favor <god>` have no built-in effect: they are events that gods, overlays and rules may read, and no mana moves (`!favor` grants nothing). Importance 10.
 - `audience_vote_result`: `poll_id` (`poll-<n>`, n from 1 per hub run), `question`, `winner_index` (1-based, null when nobody voted), `winner_label`, `tool` and `args` (the winning option's; all three null without a winner), `counts` (one int per option, in option order), `total_votes`, `executed` (true when the winner ran through the pipeline and was committed), `error_code` (the `HubErrorCode` when the pipeline refused the winner; absent otherwise). No votes: no winner, nothing runs. A tie: the lowest index wins. `caused_by` is `audience` when executed, else null; attribution `direct`. Importance 45.
@@ -243,7 +245,7 @@ Attribution category: `params.category` when the tool sets it; otherwise h08 der
 `intent` is a free-text reason (≤300 chars) the god may pass with any acting tool.
 
 ### 4.2 ManaEntry (`mana.jsonl`)
-`{god_id, kind: reserve|commit|refund|regen|grant|bet_stake|bet_payout|answer_prayer, amount, balance_after, ref_seq?, year?, wall_time}`. `amount` is a magnitude (>= 0); `kind` gives the direction, and `balance_after` is the authority.
+`{god_id, kind: reserve|commit|refund|regen|grant|bet_stake|bet_payout|answer_prayer|religion, amount, balance_after, ref_seq?, year?, wall_time}`. `amount` is a magnitude (>= 0); `kind` gives the direction, and `balance_after` is the authority.
 
 ## 5. Studio shapes
 
@@ -301,6 +303,8 @@ Leaves: `event` (matches a new Event; keys are Event fields or `params.*`; the s
 
 ### 6.4 Prayer
 `{prayer_id, kingdom_id, city_id?, need: famine|plague|war|monsters|disaster, severity: 1..5, text, patron_god_id?, created_year, expires_year, state: open|answered|ignored|expired, answered_by?}`.
+
+The explicit patron god of the kingdom is used first. Otherwise, use the god whose current religion matches the kingdom's religion. If several gods match, use the lowest `god_id` in sort order.
 
 ### 6.5 Bet
 `{bet_id, proposer, acceptor?, claim_text, condition: Predicate, deadline_year, stake, state: proposed|active|won|lost|void}`. `state` is from the proposer's side (`won` = the claim came true by the deadline). Both stakes are escrowed (proposer at proposal, acceptor at acceptance); the winner gets `2*stake` (ManaEntry `bet_payout`); an unaccepted bet voids at its deadline and returns the proposer's stake. An event caused by the proposer never settles its own bet. At most 3 open bets per god. `bet_placed` (on acceptance) params: `bet_id, proposer, acceptor, stake, deadline_year, claim_text`; `bet_settled` params: `bet_id, proposer, acceptor?, winner?, outcome: won|lost|void, payout`.
@@ -367,6 +371,12 @@ The `audience` identity has no token: it never authenticates on `/mcp` or `/api`
 | speech (p11) | `interview_unit` (event_seq?; free, read-only for the world; registered in group `speech` with explicit roles) | director, narrator, human |
 | audience (a03) | `poll_open` (question 1..120 chars, options 2..4 of `{label 1..40 chars, tool, args = {}}`, duration_s 20..120 = 60), `poll_close`, `poll_status`; free, not acting. The winner runs later as the `audience` identity (§8.1) | director, human (`poll_status`: all) |
 | lore (l01, l02) | `write_book` (author_actor_id, title, text, kind; acting, tier minor; god, narrator, human), `read_book` (all, free); `suggest_names` (l02; god, narrator, director, human; free, read-only) | see tools |
+| act (r08) | `adopt_religion` (`religion_id` is an integer or null. An id fixes the religion. Null restores the gods.toml setting.) | god, human |
+| observe (r08) | `religion_status` (free) | all |
+
+`adopt_religion` uses the free pipeline tier. The religion manager charges `adopt_price` under the normal role mana rules. Calls within `adopt_cooldown_years` return `RATE_LIMITED`. An unknown id returns `BAD_ARGS`. These rejections spend no mana.
+
+`religion_status` returns `{god_id, religion?: {id, name, color_hex?, followers, cities, kingdoms, temples}, mode: auto|fixed|none, last_bonus, last_bonus_year?, next_adopt_year?}`. `last_bonus` is the share computed before the max clamp. `mana.jsonl` has the credited amount.
 
 Every acting tool accepts an optional `intent` string (§4.1). The `human` role (§8.1) appears in every row: it may use every tool group.
 
@@ -403,12 +413,14 @@ id = "ignis"
 role = "god"
 token_env = "AIGOD_TOKEN_IGNIS"
 patron_kingdom = "auto"            # "auto" = largest unclaimed kingdom at start, or a kingdom id
+patron_religion = "auto"           # Follow the patron kingdom, use "none", or fix a religion id.
 persona = "chaotic_trickster"      # prompt pack id (h15)
 mana = { start = 100, max = 300, regen_per_year = 10 }
 runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:CHOOSE_MODEL", budget_usd = 2.0, think_every_s = 20 }
 ```
 - `patron_kingdom` and `mana` apply only to `role = "god"`. Other roles (`director`, `narrator`, `observer`) omit both. `GodConfig` makes them optional with default `None` (not `"auto"`), and patron resolution (h02) skips entries without `patron_kingdom`. `runner` is optional for every role.
 - `routine_model`, `major_model`, `budget_usd`, and `think_every_s` are required only when `runner.enabled` is `true`.
+- `patron_religion` applies only to `role = "god"` and defaults to `"auto"`. Auto follows the patron kingdom's religion on each yearly regen tick. A religion id stays fixed until adoption. `"none"` gives no religion bonus.
 - `major_model = "openai:CHOOSE_MODEL"` is a placeholder, not a model id. The user picks real models under DECISIONS O-03; the runner (h14) refuses to start while a placeholder remains.
 
 ### 9.3 `config/balance.toml` defaults
@@ -435,10 +447,19 @@ end_war = "moderate"   make_alliance = "moderate"   dissolve_alliance = "moderat
 name_champion = "major"   command_champion = "minor"   # r06
 write_book = "minor"   # l01
 unequip = "minor"   recolor_kingdom = "minor"   # h16b
-# Every acting tool has a row; a tool name with no row and no power price_key is free.
+# A tool with no row and no power price_key is free in the pipeline.
 
 [audience]      # a05: mana pool of the audience identity (§8.1); optional (absent: the audience pays 0, with a startup warning)
 start = 100   max = 200   regen_per_year = 15
+
+[religion]      # Optional. If absent, religion is disabled and the hub warns at startup.
+enabled = true
+followers_per_mana = 50    # One mana per 50 followers.
+mana_per_city = 1
+mana_per_temple = 2
+max_bonus_per_year = 15    # Cap per religion before sharing.
+adopt_cooldown_years = 10  # In-game years between adoptions.
+adopt_price = 20           # Mana charged by the religion manager.
 
 [modifiers]
 radius_cost_per_unit = 2       # extra mana per radius above 1

@@ -55,3 +55,12 @@ powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
 start = 100
 max = 200
 regen_per_year = 15
+
+[religion]      # Omit this table to disable patron religion.
+enabled = true
+followers_per_mana = 50      # One mana per 50 followers.
+mana_per_city = 1
+mana_per_temple = 2
+max_bonus_per_year = 15      # Cap for each religion before sharing.
+adopt_cooldown_years = 10    # In-game years between adoptions.
+adopt_price = 20             # Mana charged by the religion manager.

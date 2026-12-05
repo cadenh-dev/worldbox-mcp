@@ -25,6 +25,7 @@ class ManaKind(StrEnum):
     commit = "commit"
     refund = "refund"
     regen = "regen"
+    religion = "religion"
     grant = "grant"
     bet_stake = "bet_stake"
     bet_payout = "bet_payout"

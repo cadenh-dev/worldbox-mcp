@@ -268,11 +268,16 @@ class GodConfig(ContractModel):
     token_env: str = Field(min_length=1)
     persona: str = Field(min_length=1)
     patron_kingdom: PatronKingdom = None
+    patron_religion: Literal["auto", "none"] | Annotated[int, Field(strict=True)] | None = Field(
+        default_factory=lambda data: "auto" if data.get("role") == Role.god else None
+    )
     mana: ManaPool | None = None
     runner: RunnerConfig | None = None
 
     @model_validator(mode="after")
     def patron_and_mana_only_for_gods(self) -> GodConfig:
+        if self.role != Role.god and self.patron_religion is not None:
+            raise ValueError("patron_religion applies only to role god")
         if self.role != Role.god and (self.patron_kingdom is not None or self.mana is not None):
             raise ValueError("patron_kingdom and mana apply only to role god")
         return self
@@ -334,6 +339,17 @@ class DestructivePowers(ContractModel):
 class BalanceConfig(ContractModel):
     """`config/balance.toml`."""
 
+    class Religion(ContractModel):
+        """Optional `[religion]` table."""
+
+        enabled: bool = False
+        followers_per_mana: int = Field(default=50, gt=0)
+        mana_per_city: int = Field(default=1, ge=0)
+        mana_per_temple: int = Field(default=2, ge=0)
+        max_bonus_per_year: int = Field(default=15, ge=0)
+        adopt_cooldown_years: int = Field(default=10, ge=0)
+        adopt_price: int = Field(default=20, ge=0)
+
     tiers: TierCosts
     power_tiers: dict[str, TierName]
     tool_tiers: dict[str, TierName]
@@ -341,6 +357,7 @@ class BalanceConfig(ContractModel):
     cooldowns_s: Cooldowns
     destructive: DestructivePowers
     audience: ManaPool | None = None
+    religion: Religion | None = None
 
 
 DEFAULT_IMPORTANCE = 30

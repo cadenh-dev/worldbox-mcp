@@ -119,6 +119,55 @@
       "title": "ManaPool",
       "type": "object"
     },
+    "Religion": {
+      "additionalProperties": false,
+      "description": "Optional `[religion]` table.",
+      "properties": {
+        "adopt_cooldown_years": {
+          "default": 10,
+          "minimum": 0,
+          "title": "Adopt Cooldown Years",
+          "type": "integer"
+        },
+        "adopt_price": {
+          "default": 20,
+          "minimum": 0,
+          "title": "Adopt Price",
+          "type": "integer"
+        },
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "followers_per_mana": {
+          "default": 50,
+          "exclusiveMinimum": 0,
+          "title": "Followers Per Mana",
+          "type": "integer"
+        },
+        "mana_per_city": {
+          "default": 1,
+          "minimum": 0,
+          "title": "Mana Per City",
+          "type": "integer"
+        },
+        "mana_per_temple": {
+          "default": 2,
+          "minimum": 0,
+          "title": "Mana Per Temple",
+          "type": "integer"
+        },
+        "max_bonus_per_year": {
+          "default": 15,
+          "minimum": 0,
+          "title": "Max Bonus Per Year",
+          "type": "integer"
+        }
+      },
+      "title": "Religion",
+      "type": "object"
+    },
     "TierCosts": {
       "additionalProperties": false,
       "description": "Mana cost of each tier.",
@@ -201,6 +250,17 @@
       },
       "title": "Power Tiers",
       "type": "object"
+    },
+    "religion": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Religion"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "tiers": {
       "$ref": "#/$defs/TierCosts"

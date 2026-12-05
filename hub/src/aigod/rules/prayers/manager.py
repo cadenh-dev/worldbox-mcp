@@ -39,6 +39,7 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
+from aigod.contracts.common import Role
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Event, HubEventType
 from aigod.contracts.logs import Via
@@ -49,6 +50,7 @@ from aigod.gods.permissions import can_use
 from aigod.gods.registry import GodIdentity
 from aigod.mana.ownership import OwnershipGrid
 from aigod.mcp_server.pipeline import _finish_shielded
+from aigod.religion.manager import kingdom_religion
 from aigod.rules.engine import RulesEngine
 from aigod.rules.prayers.detect import (
     WINDOW_YEARS,
@@ -323,7 +325,7 @@ class PrayerManager:
                     text=prayer_text(
                         distress.need.value, names.get(kingdom_id, f"kingdom {kingdom_id}")
                     ),
-                    patron_god_id=self._patron_of(kingdom_id),
+                    patron_god_id=await self._patron_of(kingdom_id),
                     created_year=year,
                     expires_year=year + PRAYER_LIFETIME_YEARS,
                     state=PrayerState.open,
@@ -396,13 +398,33 @@ class PrayerManager:
                 names[int(item["id"])] = item["name"]
         return names
 
-    def _patron_of(self, kingdom_id: int) -> str | None:
+    async def _patron_of(self, kingdom_id: int) -> str | None:
         if not self._container.contains("god_registry"):
             return None
-        for identity in self._container.get("god_registry").identities():
+        identities = self._container.get("god_registry").identities()
+        for identity in identities:
             if identity.patron_kingdom_id == kingdom_id:
                 return identity.god_id
-        return None
+        if not self._container.contains("religion_manager"):
+            return None
+        try:
+            religion_id = await kingdom_religion(self._container.get("bridge_port"), kingdom_id)
+        except HubError:
+            logger.debug("kingdom %d religion unavailable for prayers", kingdom_id)
+            return None
+        if religion_id is None:
+            return None
+        manager = self._container.get("religion_manager")
+        return min(
+            (
+                identity.god_id
+                for identity in identities
+                if identity.role is Role.god
+                and (religion := manager.current(identity.god_id)) is not None
+                and religion.id == religion_id
+            ),
+            default=None,
+        )
 
     async def _publish_prayer(self, record: PrayerRecord) -> None:
         prayer = record.prayer
