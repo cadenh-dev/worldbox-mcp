@@ -24,7 +24,7 @@ aigod = "aigod.core.cli:main"
 
 [project.optional-dependencies]
 tts = ["kokoro>=0.9", "soundfile>=0.12", "piper-tts>=1.2"]
-stt = ["faster-whisper>=1.0"]
+stt = ["faster-whisper>=1.0", "av<19"]
 obs = ["obsws-python>=1.7"]
 images = ["openai>=1.40"]
 llm = ["openai>=1.40", "anthropic>=0.40", "google-genai>=0.3"]

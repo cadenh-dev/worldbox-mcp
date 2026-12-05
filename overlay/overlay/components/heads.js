@@ -5,21 +5,12 @@ const SINE_HZ = 3;
 const MAX_BOUNCE_PX = 8;
 const RMS_FULL_SCALE = 0.2;
 const EMOTIONS = ["neutral", "angry", "pleased", "shocked"];
-const FALLBACK_COLORS = ["#E8572A", "#44AAFF", "#57C878", "#D9A441"];
 
 function formatGodName(godId) {
   if (!godId) {
     return "God";
   }
   return godId.charAt(0).toUpperCase() + godId.slice(1);
-}
-
-function defaultPortraitUrls(godId) {
-  const urls = {};
-  for (const emotion of EMOTIONS) {
-    urls[emotion] = `/portraits/${encodeURIComponent(godId)}/${emotion}.png`;
-  }
-  return urls;
 }
 
 function isUrlFailed(failedUrls, url, now = Date.now()) {
@@ -67,7 +58,6 @@ export function mount(layer, ws) {
   layer.replaceChildren(dock);
 
   let lastState = "";
-  let hasGodState = false;
   let godsOrder = [];
   const godsById = new Map();
   const cardsById = new Map();
@@ -334,7 +324,7 @@ export function mount(layer, ws) {
     return ctx.state === "running";
   }
 
-  async function startAudioBounce(godId, audioUrl, durationS) {
+  async function startSpeechAudio(godId, audioUrl, durationS) {
     stopBounce();
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (typeof AudioCtx !== "function") {
@@ -374,13 +364,22 @@ export function mount(layer, ws) {
         return;
       }
 
+      const source = audioCtx.createBufferSource();
+      source.buffer = decoded;
+      session.source = source;
+      source.addEventListener("ended", () => {
+        if (activeAudio === session) {
+          stopBounce();
+        }
+      });
+
       const card = cardsById.get(godId);
       if (!card) {
+        source.connect(audioCtx.destination);
+        source.start(0);
         return;
       }
 
-      const source = audioCtx.createBufferSource();
-      source.buffer = decoded;
       const analyser = audioCtx.createAnalyser();
       analyser.fftSize = 256;
       const gain = audioCtx.createGain();
@@ -390,7 +389,6 @@ export function mount(layer, ws) {
       analyser.connect(gain);
       gain.connect(audioCtx.destination);
 
-      session.source = source;
       session.analyser = analyser;
       session.gain = gain;
 
@@ -414,17 +412,6 @@ export function mount(layer, ws) {
         session.rafId = requestAnimationFrame(tick);
       };
 
-      source.addEventListener("ended", () => {
-        if (activeAudio !== session) {
-          return;
-        }
-        if (session.rafId) {
-          cancelAnimationFrame(session.rafId);
-        }
-        card.bounceEl.style.setProperty("--bounce-y", "0px");
-        activeAudio = null;
-      });
-
       source.start(0);
       session.rafId = requestAnimationFrame(tick);
     } catch {
@@ -435,29 +422,10 @@ export function mount(layer, ws) {
     }
   }
 
-  function ensureFallbackGod(godId) {
-    if (godsById.has(godId) || hasGodState || godsOrder.length >= MAX_GODS) {
-      return;
-    }
-    const color = FALLBACK_COLORS[godsOrder.length % FALLBACK_COLORS.length];
-    godsOrder.push(godId);
-    godsById.set(godId, {
-      god_id: godId,
-      name: formatGodName(godId),
-      title: "",
-      color_hex: color,
-      mana: 0,
-      mana_max: 0,
-      portrait_urls: defaultPortraitUrls(godId),
-    });
-    renderDock();
-  }
-
   ws.on("god_state", (msg) => {
     if (!msg || !Array.isArray(msg.gods)) {
       return;
     }
-    hasGodState = true;
     const valid = new Map();
     for (const god of msg.gods) {
       if (typeof god?.god_id === "string" && /^[a-z][a-z0-9_]{1,31}$/.test(god.god_id)) {
@@ -495,7 +463,6 @@ export function mount(layer, ws) {
       returnTimer = null;
     }
     stopBounce();
-    ensureFallbackGod(msg.god_id);
 
     const emotion = EMOTIONS.includes(msg.emotion) ? msg.emotion : "neutral";
     activeSpeech = {
@@ -507,9 +474,8 @@ export function mount(layer, ws) {
 
     const duration = Number.isFinite(msg.duration_s) ? Math.max(0, msg.duration_s) : 1;
     returnTimer = setTimeout(endSpeech, (duration + 2) * 1000);
-    if (!cardsById.has(msg.god_id)) return;
     if (typeof msg.audio_url === "string" && msg.audio_url) {
-      startAudioBounce(msg.god_id, msg.audio_url, msg.duration_s);
+      startSpeechAudio(msg.god_id, msg.audio_url, msg.duration_s);
     } else {
       startSineBounce(msg.god_id, msg.duration_s);
     }
