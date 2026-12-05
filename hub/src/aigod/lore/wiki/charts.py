@@ -6,11 +6,12 @@ fallback table beneath every chart.
 
 from __future__ import annotations
 
-import html
 import math
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+
+from aigod.lore.wiki.escaping import escape_text
 
 DEFAULT_PALETTE: tuple[str, ...] = (
     "#2563eb",
@@ -57,7 +58,7 @@ def render_chart_block(
     """Render a `<figure>` containing an inline SVG line chart and a data table."""
     svg = render_line_chart_svg(chart, width=width, height=height)
     table = render_fallback_table(chart)
-    escaped_title = html.escape(chart.title, quote=True)
+    escaped_title = escape_text(chart.title)
     return (
         '<figure class="chart-block">\n'
         f"  <figcaption>{escaped_title}</figcaption>\n"
@@ -87,7 +88,7 @@ def render_line_chart_svg(
         return (
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
             f'width="{width}" height="{height}" role="img" '
-            f'aria-label="{html.escape(chart.title, quote=True)}">'
+            f'aria-label="{escape_text(chart.title)}">'
             f'<text x="{width // 2}" y="{height // 2}" text-anchor="middle" '
             'fill="#6b7280" font-size="13">No data points</text></svg>'
         )
@@ -110,7 +111,7 @@ def render_line_chart_svg(
     parts: list[str] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" '
         f'width="{width}" height="{height}" class="wiki-chart" role="img" '
-        f'aria-label="{html.escape(chart.title, quote=True)}">'
+        f'aria-label="{escape_text(chart.title)}">'
     ]
 
     # Horizontal gridlines and Y ticks (0%, 50%, 100%).
@@ -123,7 +124,7 @@ def render_line_chart_svg(
         )
         parts.append(
             f'<text x="{pad_left - 8}" y="{py + 4:.1f}" text-anchor="end" '
-            f'fill="#4b5563" font-size="11">{html.escape(_format_number(val))}</text>'
+            f'fill="#4b5563" font-size="11">{_format_number(val)}</text>'
         )
 
     # X ticks (start, mid if distinct, end if distinct).
@@ -157,12 +158,12 @@ def render_line_chart_svg(
     # Axis titles.
     parts.append(
         f'<text x="{pad_left + plot_w / 2:.1f}" y="{height - 6}" text-anchor="middle" '
-        f'fill="#111827" font-size="12">{html.escape(chart.x_label)}</text>'
+        f'fill="#111827" font-size="12">{escape_text(chart.x_label)}</text>'
     )
     parts.append(
         f'<text x="14" y="{pad_top + plot_h / 2:.1f}" text-anchor="middle" '
         f'transform="rotate(-90 14 {pad_top + plot_h / 2:.1f})" '
-        f'fill="#111827" font-size="12">{html.escape(chart.y_label)}</text>'
+        f'fill="#111827" font-size="12">{escape_text(chart.y_label)}</text>'
     )
 
     # Series polylines and endpoint markers.
@@ -195,7 +196,7 @@ def render_line_chart_svg(
             )
             parts.append(
                 f'<text x="{offset_x + 14}" y="{legend_y}" fill="#111827" font-size="11">'
-                f"{html.escape(series.label)}</text>"
+                f"{escape_text(series.label)}</text>"
             )
 
     parts.append("</svg>")
@@ -206,15 +207,15 @@ def render_fallback_table(chart: ChartData) -> str:
     """Render an accessible HTML table with the chart's underlying points."""
     years = sorted({year for s in chart.series for year, _ in s.points})
     lookups: list[dict[int, float]] = [dict(s.points) for s in chart.series]
-    headers = [f"<th>{html.escape(chart.x_label)}</th>"] + [
-        f"<th>{html.escape(s.label)}</th>" for s in chart.series
+    headers = [f"<th>{escape_text(chart.x_label)}</th>"] + [
+        f"<th>{escape_text(s.label)}</th>" for s in chart.series
     ]
     rows: list[str] = []
     for year in years:
         cells = [f"<td>{year}</td>"]
         for lookup in lookups:
             if year in lookup:
-                cells.append(f"<td>{html.escape(_format_number(lookup[year]))}</td>")
+                cells.append(f"<td>{_format_number(lookup[year])}</td>")
             else:
                 cells.append("<td>-</td>")
         rows.append(f"<tr>{''.join(cells)}</tr>")
@@ -227,6 +228,8 @@ def render_fallback_table(chart: ChartData) -> str:
 
 
 def _format_number(value: float) -> str:
+    if not math.isfinite(value):
+        return "-"
     if abs(value - round(value)) < 1e-6:
         return f"{int(round(value)):,}"
     return f"{value:,.2f}"
@@ -237,11 +240,17 @@ def make_single_series_chart(
     title: str,
     y_label: str,
     series_label: str,
-    points: Sequence[tuple[int, int | float]],
+    points: Sequence[tuple[int, object]],
     color: str = DEFAULT_PALETTE[0],
-) -> ChartData:
-    """Build a `ChartData` from `(year, value)` points."""
-    cleaned = tuple((int(year), float(val)) for year, val in points)
+) -> ChartData | None:
+    """Build a chart from finite numeric points, or skip an empty series."""
+    cleaned = tuple(
+        (int(year), float(val))
+        for year, val in points
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(val)
+    )
+    if not cleaned:
+        return None
     return ChartData(
         title=title,
         x_label="Year",

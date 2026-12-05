@@ -11,6 +11,7 @@ from wiki_support import load_stats_builder, make_episode, make_event, seed_data
 
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core.cli import main
+from aigod.lore.wiki.build import _lock_target, _write_dir_atomic, build_wiki
 
 
 def _write_hub_config(tmp_path: Path, *, stats_db: Path) -> Path:
@@ -131,6 +132,7 @@ async def test_cli_build_creates_wiki_and_rebuilds_atomically(
     assert rc == 0
 
     wiki_dir = ep.path / "exports" / "wiki"
+    assert (wiki_dir / ".aigod-wiki").is_file()
     assert (wiki_dir / "index.html").is_file()
     assert (wiki_dir / "wiki.css").is_file()
     assert (wiki_dir / "timeline.html").is_file()
@@ -178,6 +180,123 @@ async def test_cli_build_creates_wiki_and_rebuilds_atomically(
     assert rc3 == 1
     assert "simulated swap error" in err
     assert (wiki_dir / "index.html").is_file()
+
+
+@pytest.mark.parametrize("folder", ["unrelated", "episode", "episodes", "data", "cwd"])
+def test_cli_build_refuses_unsafe_output(
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    folder: str,
+) -> None:
+    cfg_dir = _write_hub_config(tmp_path, stats_db=tmp_path / "missing.s3db")
+    ep = make_episode(tmp_path)
+    episode_json = ep.path / "episode.json"
+    episode_bytes = episode_json.read_bytes()
+    targets = {
+        "unrelated": tmp_path / "unrelated",
+        "episode": ep.path,
+        "episodes": ep.path.parent,
+        "data": tmp_path / "data",
+        "cwd": tmp_path / "here",
+    }
+    target = targets[folder]
+    target.mkdir(exist_ok=True)
+    keep = target / "keep.txt"
+    keep.write_text("keep this", encoding="utf-8")
+    if folder != "unrelated":
+        # Even a marker may not authorize replacing any protected folder.
+        (target / ".aigod-wiki").touch()
+    if folder == "cwd":
+        monkeypatch.chdir(target)
+
+    rc = main(
+        [
+            "wiki",
+            "build",
+            ep.record.episode_id,
+            "--out",
+            "." if folder == "cwd" else str(target),
+            "--config-dir",
+            str(cfg_dir),
+        ]
+    )
+
+    assert rc == 1
+    assert "refusing to replace non-wiki folder" in capsys.readouterr().err
+    assert keep.read_text(encoding="utf-8") == "keep this"
+    assert episode_json.read_bytes() == episode_bytes
+
+
+def test_rebuild_cleans_only_its_stale_siblings(tmp_path: Path) -> None:
+    ep = make_episode(tmp_path)
+    target = tmp_path / "wiki"
+    target.mkdir()
+    build_wiki(ep, target)
+    stale_tmp = tmp_path / ".wiki.abcd1234.tmp"
+    stale_backup = tmp_path / ".wiki.1234.old"
+    unrelated = tmp_path / ".wiki.personal.old"
+    unrelated_tmp = tmp_path / ".wiki.personal-notes.tmp"
+    other_wiki = tmp_path / ".other.abcd1234.tmp"
+    protected = tmp_path / ".wiki.protected.old"
+    for directory in (stale_tmp, stale_backup, unrelated, unrelated_tmp, other_wiki, protected):
+        directory.mkdir()
+        (directory / "keep.txt").touch()
+    for directory in (stale_backup, other_wiki, protected):
+        (directory / ".aigod-wiki").touch()
+
+    build_wiki(ep, target, data_dir=protected)
+
+    assert not stale_tmp.exists()
+    assert not stale_backup.exists()
+    assert (target / "index.html").is_file()
+    for directory in (unrelated, unrelated_tmp, other_wiki, protected):
+        assert (directory / "keep.txt").is_file()
+
+
+def test_rebuild_cannot_sweep_an_active_build(tmp_path: Path) -> None:
+    target = tmp_path / "wiki"
+    staging = tmp_path / ".wiki.abcd1234.tmp"
+    staging.mkdir()
+    with _lock_target(target):
+        with pytest.raises(HubError, match="wiki build already in progress"):
+            _write_dir_atomic(target, {"index.html": "second build"})
+        assert staging.is_dir()
+
+    _write_dir_atomic(target, {"index.html": "retry"})
+    assert not staging.exists()
+    assert (target / "index.html").read_text(encoding="utf-8") == "retry"
+
+
+@pytest.mark.parametrize("name", ["../escaped.html", r"..\escaped.html", "x..y.html", "sub/a.html"])
+def test_atomic_write_rejects_unsafe_page_paths(tmp_path: Path, name: str) -> None:
+    target = tmp_path / "wiki"
+    _write_dir_atomic(target, {"index.html": "previous build"})
+
+    with pytest.raises(HubError, match="invalid wiki page path") as err:
+        _write_dir_atomic(target, {name: "bad path"})
+
+    assert err.value.code == HubErrorCode.BAD_ARGS
+    assert (target / "index.html").read_text(encoding="utf-8") == "previous build"
+    assert not (tmp_path / "escaped.html").exists()
+
+
+def test_cli_build_reports_unexpected_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg_dir = _write_hub_config(tmp_path, stats_db=tmp_path / "missing.s3db")
+    ep = make_episode(tmp_path)
+
+    def broken_build(*args: Any, **kwargs: Any) -> None:
+        raise ValueError("simulated render failure")
+
+    monkeypatch.setattr("aigod.core.commands.wiki.build_wiki", broken_build)
+    rc = main(["wiki", "build", ep.record.episode_id, "--config-dir", str(cfg_dir)])
+
+    assert rc == 1
+    assert (
+        capsys.readouterr().err.strip() == "INTERNAL: wiki build failed: simulated render failure"
+    )
 
 
 def test_cli_unknown_episode_exits_1(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

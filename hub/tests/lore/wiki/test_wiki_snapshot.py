@@ -122,6 +122,21 @@ async def test_snapshot_with_real_fake_bridge(tmp_path: Path) -> None:
     assert not list(ep.path.glob("*.tmp"))
 
 
+async def test_snapshot_all_meta_types_failed_preserves_previous_snapshot(tmp_path: Path) -> None:
+    ep = make_episode(tmp_path)
+    # Empty results from a working bridge count as successful reads.
+    target = await take_world_final(_PagedMetaBridge(counts=dict.fromkeys(MetaType, 0)), ep)
+    previous = target.read_bytes()
+    bridge = _PagedMetaBridge(fail_types={meta.value for meta in MetaType}, year=99)
+
+    with pytest.raises(HubError) as error:
+        await take_world_final(bridge, ep)
+
+    assert error.value.code == HubErrorCode.BRIDGE_UNAVAILABLE
+    assert target.read_bytes() == previous
+    assert not list(ep.path.glob(".*.tmp"))
+
+
 async def test_snapshot_atomic_write_preserves_previous_file_on_replace_failure(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

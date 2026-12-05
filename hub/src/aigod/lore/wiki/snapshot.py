@@ -20,6 +20,7 @@ from typing import Any
 
 from aigod.contracts.bridge import MetaSummary
 from aigod.contracts.common import MetaType, format_wall_time, utc_now
+from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.ports import BridgePort
 from aigod.core.episode import Episode
 
@@ -51,15 +52,22 @@ async def take_world_final(
     year = int(raw_year) if isinstance(raw_year, int) and not isinstance(raw_year, bool) else 0
 
     metas: dict[str, list[dict[str, Any]]] = {}
+    successful_types = 0
     for meta_type in MetaType:
         _check_deadline(deadline, now_fn, timeout_s)
-        metas[meta_type.value] = await _fetch_meta_type(
+        items = await _fetch_meta_type(
             bridge,
             meta_type,
             deadline=deadline,
             now_fn=now_fn,
             timeout_s=timeout_s,
         )
+        if items is not None:
+            successful_types += 1
+        metas[meta_type.value] = items if items is not None else []
+
+    if successful_types == 0:
+        raise HubError(HubErrorCode.BRIDGE_UNAVAILABLE, "world snapshot failed for every meta type")
 
     taken_at = utc_now() if now is None else now
     payload = {
@@ -83,7 +91,7 @@ async def _fetch_meta_type(
     deadline: float | None,
     now_fn: Callable[[], float],
     timeout_s: float | None,
-) -> list[dict[str, Any]]:
+) -> list[dict[str, Any]] | None:
     collected: list[dict[str, Any]] = []
     offset = 0
     try:
@@ -107,7 +115,7 @@ async def _fetch_meta_type(
         raise
     except Exception as exc:
         logger.warning("world_final snapshot failed for meta type %s: %s", meta_type.value, exc)
-        return []
+        return None
     return collected
 
 

@@ -14,7 +14,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from aigod.contracts.bridge import MetaSummary
-from aigod.contracts.common import format_wall_time
+from aigod.contracts.common import GOD_ID_RE, format_wall_time
 from aigod.contracts.errors import HubError
 from aigod.contracts.events import Event
 from aigod.contracts.logs import ActionRecord
@@ -385,6 +385,9 @@ def _load_rules(
         gods_map = champ_block.get("gods")
         if isinstance(gods_map, dict):
             for god_id, row in gods_map.items():
+                if GOD_ID_RE.fullmatch(god_id) is None:
+                    warnings.append(f"rules.json skipped champion with invalid god id {god_id!r}")
+                    continue
                 try:
                     rec = ChampionRecord.load(god_id, row)
                 except (KeyError, TypeError, ValueError):
@@ -408,7 +411,8 @@ def _load_rules(
                 if not isinstance(row, dict):
                     continue
                 god_id = row.get("god_id")
-                if not isinstance(god_id, str) or not god_id:
+                if not isinstance(god_id, str) or GOD_ID_RE.fullmatch(god_id) is None:
+                    warnings.append(f"rules.json skipped champion with invalid god id {god_id!r}")
                     continue
                 try:
                     rec = ChampionRecord.load(god_id, {**row, "state": row.get("state", "fallen")})
@@ -1024,7 +1028,7 @@ def _build_gods(
     prophecies: list[ProphecyInfo],
     books: list[BookEntry],
 ) -> list[GodEntry]:
-    god_ids: set[str] = set(ep.record.gods)
+    god_ids = {god_id for god_id in ep.record.gods if GOD_ID_RE.fullmatch(god_id)}
     god_ids.update(sheets.keys())
     for event in events:
         if event.caused_by and event.caused_by != "nature":
@@ -1033,8 +1037,7 @@ def _build_gods(
         god_ids.add(champ.god_id)
     for proph in prophecies:
         god_ids.add(proph.god_id)
-    for book in books:
-        god_ids.add(book.god_id)
+    god_ids.update(book.god_id for book in books if GOD_ID_RE.fullmatch(book.god_id))
 
     events_by_god: dict[str, list[EventRef]] = defaultdict(list)
     for event in events:
@@ -1132,22 +1135,21 @@ def _load_charts(
                     if exc.code.value == "BAD_ARGS":
                         continue
                     raise
-                if not pts:
-                    continue
-                if skip_if_all_zero and all(val == 0 for _, val in pts):
-                    continue
-                charts_for_k.append(
-                    make_single_series_chart(
-                        title=f"{kingdom.name} — {y_label}",
-                        y_label=y_label,
-                        series_label=y_label,
-                        points=pts,
-                        color=color,
-                    )
+                chart = make_single_series_chart(
+                    title=f"{kingdom.name} — {y_label}",
+                    y_label=y_label,
+                    series_label=y_label,
+                    points=pts,
+                    color=color,
                 )
+                if chart is None:
+                    continue
+                if skip_if_all_zero and all(val == 0 for _, val in chart.series[0].points):
+                    continue
+                charts_for_k.append(chart)
             if charts_for_k:
                 kingdom_charts[kingdom.kingdom_id] = tuple(charts_for_k)
-    except (HubError, sqlite3.Error, OSError) as exc:
+    except (HubError, sqlite3.Error, OSError, TypeError, ValueError) as exc:
         logger.warning("stats database unreadable (%s); skipping charts: %s", path, exc)
         note = f"Charts skipped: stats database could not be read ({exc})."
         warnings.append(note)

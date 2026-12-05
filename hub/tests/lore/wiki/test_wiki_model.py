@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
+import pytest
 from wiki_support import load_stats_builder, make_episode, make_event, seed_data_dir
 
+from aigod.lore.books.store import BookKind, BookStore
+from aigod.lore.wiki.build import build_wiki, plan_wiki
+from aigod.lore.wiki.charts import make_single_series_chart
 from aigod.lore.wiki.model import (
     MAX_KINGDOM_PAGES,
     MAX_RELIGION_PAGES,
@@ -304,3 +309,98 @@ def test_torn_trailing_jsonl_line_is_skipped_and_charts_loaded_when_valid(tmp_pa
     assert data.world_chart is not None
     assert 1 in data.kingdom_charts
     assert len(data.kingdom_charts[1]) >= 2
+
+
+def test_hostile_champion_ids_cannot_generate_pages(tmp_path: Path) -> None:
+    champion = {
+        "actor_id": 11,
+        "name": "Cinder",
+        "title": "Keeper",
+        "named_year": 1,
+        "state": "alive",
+    }
+    ep = make_episode(
+        tmp_path,
+        rules={
+            "champions": {
+                "gods": {"../../../evil": champion, "ignis": champion},
+                "history": [{**champion, "actor_id": 12, "god_id": r"..\evil"}],
+            },
+        },
+    )
+    target = tmp_path / "wiki"
+    report = build_wiki(ep, target)
+
+    assert [page for page in report.pages if page.startswith("god-")] == ["god-ignis.html"]
+    assert (
+        sum("skipped champion with invalid god id" in warning for warning in report.warnings) == 2
+    )
+    assert not list(tmp_path.rglob("evil.html"))
+    assert "Cinder" in (target / "god-ignis.html").read_text(encoding="utf-8")
+
+
+async def test_invalid_book_and_episode_god_ids_cannot_generate_pages(tmp_path: Path) -> None:
+    ep = make_episode(tmp_path)
+    ep.record.gods.append("invalid/episode-id")
+    data_dir = tmp_path / "data"
+    await BookStore(data_dir).save(
+        book_id=1,
+        name="A book",
+        kind=BookKind.history,
+        text="A" * 210,
+        author_name="A scribe",
+        god_id=r"invalid\book-id",
+        god_name="An unknown god",
+        year=1,
+    )
+
+    data, files, _report = plan_wiki(ep, data_dir=data_dir)
+
+    assert [god.god_id for god in data.gods] == ["ignis"]
+    assert "An unknown god" in files["book-1.html"]
+    assert 'href="god-invalid' not in files["book-1.html"]
+
+
+def test_build_charts_drop_bad_values_and_skip_empty_series(tmp_path: Path) -> None:
+    db_path = load_stats_builder().build_fixture_db(tmp_path / "stats.s3db", years=5)
+    with sqlite3.connect(db_path) as db:
+        db.executemany(
+            "UPDATE WorldYearly1 SET population_civ = ? WHERE timestamp = ?",
+            [(None, 0), ("invalid", 60), (float("inf"), 120), (float("nan"), 180)],
+        )
+        db.execute("UPDATE KingdomYearly1 SET deaths = NULL WHERE id = 1")
+    ep = make_episode(
+        tmp_path,
+        events=[make_event(1, "kingdom_new", kingdom_ids=[1], params={"special1": "Alpha"})],
+    )
+
+    data, files, _report = plan_wiki(ep, stats_path=db_path)
+
+    assert data.world_chart is not None
+    assert data.world_chart.series[0].points == ((5, 500.0),)
+    assert "<td>500</td>" in files["index.html"]
+    assert "Population" in {chart.y_label for chart in data.kingdom_charts[1]}
+    assert "Deaths" not in {chart.y_label for chart in data.kingdom_charts[1]}
+    assert (
+        make_single_series_chart(
+            title="Empty", y_label="Y", series_label="S", points=[(1, float("nan"))]
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize("error", [TypeError, ValueError])
+def test_invalid_stats_series_reports_charts_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, error: type[Exception]
+) -> None:
+    db_path = load_stats_builder().build_fixture_db(tmp_path / "stats.s3db", years=1)
+    ep = make_episode(tmp_path)
+
+    def invalid_series(*args: object, **kwargs: object) -> None:
+        raise error("invalid stats series")
+
+    monkeypatch.setattr("aigod.lore.wiki.model.StatsReader.series", invalid_series)
+    data, files, _report = plan_wiki(ep, stats_path=db_path)
+
+    assert data.world_chart is None
+    assert "Charts skipped:" in files["index.html"]

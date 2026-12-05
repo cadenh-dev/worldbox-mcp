@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-import html
 from collections.abc import Iterable
 
 from aigod.lore.wiki.charts import render_chart_block, safe_hex_color
+from aigod.lore.wiki.escaping import escape_text as _esc
 from aigod.lore.wiki.model import (
     BookEntry,
     EventRef,
@@ -251,10 +251,6 @@ def render_wiki(data: WikiData) -> dict[str, str]:
     return files
 
 
-def _esc(value: object) -> str:
-    return html.escape(str(value), quote=True)
-
-
 def _link(target: str, label: str, generated_pages: frozenset[str]) -> str:
     if target in generated_pages:
         return f'<a href="{_esc(target)}">{_esc(label)}</a>'
@@ -415,7 +411,8 @@ def _render_index(data: WikiData, generated_pages: frozenset[str]) -> str:
 
     if data.bible_sections:
         bible_parts = "\n".join(
-            f'<h3>{_esc(name.capitalize())}</h3>\n<pre class="bible-text">{_esc(text)}</pre>'
+            f"<h3>{_esc(name.capitalize())}</h3>\n"
+            f'<pre class="bible-text">{_esc(text, preformatted=True)}</pre>'
             for name, text in sorted(data.bible_sections.items())
         )
         sections.append(f"<section>\n  <h2>World Bible</h2>\n  {bible_parts}\n</section>")
@@ -713,7 +710,7 @@ def _render_book(
         f"    <div><dt>Written By God</dt><dd>{god_html}</dd></div>\n"
         "  </dl>"
     )
-    text_html = f'<pre class="book-text">{_esc(book.text)}</pre>'
+    text_html = f'<pre class="book-text">{_esc(book.text, preformatted=True)}</pre>'
     body = "\n".join(
         [
             f"<section>\n  <h2>Metadata</h2>\n  {meta_html}\n</section>",

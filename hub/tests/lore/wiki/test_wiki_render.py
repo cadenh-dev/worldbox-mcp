@@ -247,6 +247,8 @@ def test_golden_html_small_kingdom_and_index() -> None:
 
 
 def test_escaping_renders_script_ampersand_and_book_markup_inert() -> None:
+    chart_title = 'Chart " onload="evil() & <svg>'
+    legend = 'Series " & <script>'
     data = WikiData(
         episode_id="20261204-120000-esc",
         scenario_id=None,
@@ -269,10 +271,48 @@ def test_escaping_renders_script_ampersand_and_book_markup_inert() -> None:
                 events=(),
             ),
         ),
-        gods=(),
-        wars=(),
+        gods=(
+            GodEntry(
+                god_id="ignis",
+                display_name="<script>God & name</script>",
+                title="Title <i> &",
+                domain=None,
+                personality=None,
+                color_hex=None,
+                catchphrases=(),
+                champions=(),
+                prophecies=(),
+                book_ids=(7,),
+                events=(),
+            ),
+        ),
+        wars=(
+            WarEntry(
+                war_id=3,
+                title="War <em> &",
+                is_total_war=False,
+                kingdom_ids=(),
+                attacker_name="North",
+                defender_name="South",
+                start_year=4,
+                end_year=5,
+                ongoing=False,
+                caused_by=None,
+                events=(),
+            ),
+        ),
         religions=(),
-        units=(),
+        units=(
+            UnitEntry(
+                actor_id=2,
+                name="Unit <img> &",
+                importance_sum=60,
+                roles=(),
+                kingdom_ids=(),
+                book_ids=(),
+                events=(),
+            ),
+        ),
         books=(
             BookEntry(
                 book_id=7,
@@ -283,13 +323,30 @@ def test_escaping_renders_script_ampersand_and_book_markup_inert() -> None:
                 god_name="Ignis & Ash",
                 author_name="<img src=x>",
                 author_actor_id=None,
-                text="Line with <b>bold</b> and &amp; entity.",
+                text="Line with <b>bold</b> and\t&amp; entity.\x00\nNext\rLine\x7f",
             ),
         ),
-        timeline=(),
+        timeline=(
+            EventRef(
+                seq=1,
+                type="god_action",
+                source="game",
+                year=5,
+                text="Event <script> &\x00\t\n\r\x1f\x7f text",
+                importance=60,
+                caused_by="ignis",
+                kingdom_ids=(),
+                actor_ids=(),
+            ),
+        ),
         timeline_dropped=0,
         bible_sections={"history": "Rule <script> & order"},
-        world_chart=None,
+        world_chart=ChartData(
+            title=chart_title,
+            x_label="Year",
+            y_label="Value",
+            series=(ChartSeriesData(legend, ((1, 10.0),)), ChartSeriesData("B", ((1, 5.0),))),
+        ),
         kingdom_charts={},
         stats_note=None,
     )
@@ -299,11 +356,22 @@ def test_escaping_renders_script_ampersand_and_book_markup_inert() -> None:
     assert "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; Co" in files["index.html"]
     assert "&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt; &amp; Co" in files["kingdom-1.html"]
     assert (
-        '<pre class="book-text">Line with &lt;b&gt;bold&lt;/b&gt; and &amp;amp; entity.</pre>'
+        '<pre class="book-text">Line with &lt;b&gt;bold&lt;/b&gt; and\t&amp;amp; entity.\nNext\rLine</pre>'
         in files["book-7.html"]
     )
     assert "<img src=x>" not in files["book-7.html"]
     assert "<script>" not in files["book-7.html"]
+    assert "Event &lt;script&gt; &amp; text" in files["timeline.html"]
+    assert "&lt;script&gt;God &amp; name&lt;/script&gt;" in files["god-ignis.html"]
+    assert "Title &lt;i&gt; &amp;" in files["god-ignis.html"]
+    assert "War &lt;em&gt; &amp;" in files["war-3.html"]
+    assert "Unit &lt;img&gt; &amp;" in files["unit-2.html"]
+    svg = _SVG_RE.search(files["index.html"])
+    assert svg is not None
+    root = ET.fromstring(svg.group(0))
+    assert root.attrib["aria-label"] == chart_title
+    assert "onload" not in root.attrib
+    assert legend in list(root.itertext())
 
 
 async def test_all_internal_links_resolve_and_missing_targets_are_plain_text(
@@ -391,7 +459,7 @@ def test_charts_are_valid_svg_with_labelled_axes_and_fallback_table(tmp_path: Pa
             year=1,
             importance=55,
             kingdom_ids=[1],
-            params={"special1": "Alpha"},
+            params={"special1": "Al\x00pha"},
         )
     ]
     ep = make_episode(tmp_path, events=events)
@@ -405,6 +473,8 @@ def test_charts_are_valid_svg_with_labelled_axes_and_fallback_table(tmp_path: Pa
         for svg in svgs:
             root = ET.fromstring(svg)
             assert root.tag.endswith("svg")
+            if page_name == "kingdom-1.html":
+                assert root.attrib["aria-label"].startswith("Alpha")
             text_content = "".join(root.itertext())
             assert "Year" in text_content
         assert '<table class="chart-table">' in html_text
@@ -427,3 +497,16 @@ def test_charts_are_valid_svg_with_labelled_axes_and_fallback_table(tmp_path: Pa
     assert strokes == {"#2563eb", "#dc2626"}
     assert "Comparison" in block
     assert '<table class="chart-table">' in block
+
+
+def test_chart_fallback_formats_nonfinite_values() -> None:
+    chart = ChartData(
+        title="Population",
+        x_label="Year",
+        y_label="Population",
+        series=(ChartSeriesData("World", ((1, float("inf")), (2, float("nan")))),),
+    )
+
+    block = render_chart_block(chart)
+    assert "<td>1</td><td>-</td>" in block
+    assert "<td>2</td><td>-</td>" in block

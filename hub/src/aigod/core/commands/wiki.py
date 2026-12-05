@@ -46,7 +46,7 @@ def _snapshot(args: argparse.Namespace) -> int:
         path = asyncio.run(_run_snapshot(config, episode))
     except HubError as exc:
         return fail(exc)
-    except OSError as exc:
+    except Exception as exc:
         return fail(HubError(HubErrorCode.INTERNAL, f"wiki snapshot failed: {exc}"))
     print(path)
     return 0
@@ -83,7 +83,7 @@ def _build(args: argparse.Namespace) -> int:
         )
     except HubError as exc:
         return fail(exc)
-    except OSError as exc:
+    except Exception as exc:
         return fail(HubError(HubErrorCode.INTERNAL, f"wiki build failed: {exc}"))
 
     print(report.out_dir)
