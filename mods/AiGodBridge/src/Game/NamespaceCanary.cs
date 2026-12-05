@@ -8,4 +8,6 @@ namespace AiGodBridge.City { }
 namespace AiGodBridge.MapBox { }
 namespace AiGodBridge.Config { }
 namespace AiGodBridge.Date { }
+namespace AiGodBridge.Religion { }
+namespace AiGodBridge.Building { }
 #endif
