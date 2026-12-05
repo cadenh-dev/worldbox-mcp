@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 
 import pytest
+from fakes.fake_world import FakeWorld
 from snapshots_support import (
     EPISODE_SLUG,
+    WALL,
     RecordingBridge,
     StubBus,
     make_ctx,
@@ -135,6 +137,16 @@ async def test_branch_from_loads_the_save_and_creates_a_new_episode(
     assert result.data["save_name"] == first.save_name
     assert result.data["snapshot_id"] == first.snapshot_id
     assert result.data["load"]["path"] == f"/saves/{first.save_name}"
+    assert result.data["restart_required"] is True
+    assert result.data["episode_id"] == branch.record.episode_id
+
+
+def test_branch_from_description_explains_the_restart() -> None:
+    registry = ToolRegistry()
+    register(registry)
+    description = registry.get("branch_from").description
+    assert "keeps writing to the current episode" in description
+    assert "aigod serve --episode <new id>" in description
 
 
 async def test_branch_from_saves_the_world_it_leaves_behind(
@@ -153,6 +165,93 @@ async def test_branch_from_saves_the_world_it_leaves_behind(
     ]
     assert recording_bridge.args_for("load_world") == [{"path": first.save_name}]
     assert recording_bridge.names()[-1] == "load_world"
+
+
+async def test_branch_point_uses_the_next_slot_when_rotation_would_overwrite_source(
+    episode: Episode, recording_bridge: RecordingBridge, fake_world: FakeWorld
+) -> None:
+    manager = make_manager(episodes_dir=episode.path.parent, keep=2)
+    source = await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+    fake_world.advance(1)
+    other = await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+    fake_world.advance(1)
+    ctx = context_for(episode, recording_bridge, manager)
+
+    result = await branch_from(ctx, BranchFromArgs(snapshot_id=source.snapshot_id, slug="what-if"))
+
+    branch_point = read_snapshots(episode.path)[-1]
+    assert branch_point.snapshot_id == "snap-0002"
+    assert branch_point.save_name == other.save_name
+    assert branch_point.year == 3
+    assert result.data["branch_point"] == branch_point.model_dump(mode="json")
+    assert recording_bridge.args_for("save_world")[-1] == {"folder": other.save_name}
+    assert recording_bridge.args_for("load_world") == [{"path": source.save_name}]
+    assert fake_world.year == source.year == 1
+
+
+async def test_branch_from_an_overwritten_snapshot_is_rejected(
+    episode: Episode, recording_bridge: RecordingBridge
+) -> None:
+    manager = make_manager(episodes_dir=episode.path.parent, keep=2)
+    source = await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+    await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+    await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+    recording_bridge.calls.clear()
+    ctx = context_for(episode, recording_bridge, manager)
+
+    with pytest.raises(HubError, match="overwritten") as error:
+        await branch_from(ctx, BranchFromArgs(snapshot_id=source.snapshot_id, slug="what-if"))
+    assert error.value.code is HubErrorCode.BAD_ARGS
+    assert recording_bridge.calls == []
+
+
+@pytest.mark.parametrize("keep", [0, 1])
+async def test_branch_from_skips_the_branch_point_with_one_slot(
+    episode: Episode, recording_bridge: RecordingBridge, caplog: pytest.LogCaptureFixture, keep: int
+) -> None:
+    manager = make_manager(episodes_dir=episode.path.parent, keep=keep)
+    source = await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+    recording_bridge.calls.clear()
+    ctx = context_for(episode, recording_bridge, manager)
+
+    result = await branch_from(ctx, BranchFromArgs(snapshot_id=source.snapshot_id, slug="what-if"))
+
+    assert recording_bridge.names() == ["load_world"]
+    assert recording_bridge.args_for("load_world") == [{"path": source.save_name}]
+    assert read_snapshots(episode.path) == [source]
+    assert result.data["branch_point"] is None
+    assert "only one save slot" in result.data["note"]
+    assert result.data["note"] in caplog.text
+
+
+@pytest.mark.parametrize("slug", ["Bad", "bad_slug", "-bad", "bad--slug", " bad "])
+async def test_branch_from_rejects_invalid_slug_before_bridge_calls(
+    episode: Episode, recording_bridge: RecordingBridge, slug: str
+) -> None:
+    manager = make_manager(episodes_dir=episode.path.parent)
+    source = await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+    recording_bridge.calls.clear()
+    ctx = context_for(episode, recording_bridge, manager)
+
+    with pytest.raises(HubError, match="slug") as error:
+        await branch_from(ctx, BranchFromArgs(snapshot_id=source.snapshot_id, slug=slug))
+    assert error.value.code is HubErrorCode.BAD_ARGS
+    assert recording_bridge.calls == []
+
+
+async def test_branch_from_rejects_taken_folder_before_bridge_calls(
+    episode: Episode, recording_bridge: RecordingBridge
+) -> None:
+    manager = make_manager(episodes_dir=episode.path.parent)
+    Episode.create(episode.path.parent, "what-if", now=WALL)
+    source = await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+    recording_bridge.calls.clear()
+    ctx = context_for(episode, recording_bridge, manager)
+
+    with pytest.raises(HubError, match="episode already exists") as error:
+        await branch_from(ctx, BranchFromArgs(snapshot_id=source.snapshot_id, slug="what-if"))
+    assert error.value.code is HubErrorCode.BAD_ARGS
+    assert recording_bridge.calls == []
 
 
 async def test_branch_from_an_unknown_snapshot_is_not_found(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,7 @@ from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
 from aigod.core.testing import FixedClock, make_test_config_dir
 from aigod.snapshots import service as snapshots_service
+from aigod.snapshots import watcher
 from aigod.snapshots.manager import SnapshotManager
 from aigod.snapshots.store import read_snapshots
 from aigod.snapshots.watcher import watch
@@ -222,3 +224,48 @@ async def test_the_watcher_survives_a_failing_bridge(
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
+
+
+async def test_the_watcher_rate_limits_warnings_per_error_code(
+    episode: Episode,
+    recording_bridge: RecordingBridge,
+    fake_world: FakeWorld,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake_world.advance(24)
+    manager = make_manager(episodes_dir=episode.path.parent)
+    caplog.set_level(logging.DEBUG, logger=watcher.__name__)
+    polls = iter(
+        [
+            (0.0, "aigod_world_time", HubErrorCode.BRIDGE_UNAVAILABLE),
+            (10.0, "aigod_world_time", HubErrorCode.BRIDGE_UNAVAILABLE),
+            (20.0, "save_world", HubErrorCode.INTERNAL),
+            (30.0, "save_world", HubErrorCode.GAME_REJECTED),
+            (60.0, "aigod_world_time", HubErrorCode.BRIDGE_UNAVAILABLE),
+        ]
+    )
+    now = 0.0
+    monkeypatch.setattr(watcher, "monotonic", lambda: now)
+
+    def bridge_of() -> RecordingBridge:
+        nonlocal now
+        poll = next(polls, None)
+        if poll is None:
+            raise asyncio.CancelledError
+        now, command, code = poll
+        recording_bridge.fail = {command: HubError(code, "test failure")}
+        return recording_bridge
+
+    with pytest.raises(asyncio.CancelledError):
+        await watch(manager, episode, bridge_of, interval_s=0)
+
+    records = [record for record in caplog.records if record.name == watcher.__name__]
+    assert [record.args for record in records if record.levelno == logging.WARNING] == [
+        (HubErrorCode.BRIDGE_UNAVAILABLE,),
+        (HubErrorCode.INTERNAL,),
+        (HubErrorCode.BRIDGE_UNAVAILABLE,),
+    ]
+    assert [record.args for record in records if record.levelno == logging.DEBUG] == [
+        (HubErrorCode.GAME_REJECTED,),
+    ]

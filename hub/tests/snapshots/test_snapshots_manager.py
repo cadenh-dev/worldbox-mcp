@@ -138,6 +138,18 @@ async def test_a_start_at_a_boundary_year_saves_at_once(
     assert snapshot.year == 75
 
 
+async def test_a_start_mid_period_waits_for_the_next_boundary(
+    episode: Episode, recording_bridge: RecordingBridge
+) -> None:
+    manager = make_manager(episodes_dir=episode.path.parent, every_years=25)
+    assert await manager.maybe_periodic(episode, recording_bridge, year=76) is None
+    assert await manager.maybe_periodic(episode, recording_bridge, year=99) is None
+    assert recording_bridge.calls == []
+    snapshot = await manager.maybe_periodic(episode, recording_bridge, year=100)
+    assert snapshot is not None
+    assert snapshot.year == 100
+
+
 async def test_a_skipped_year_still_saves_the_boundary(
     episode: Episode, recording_bridge: RecordingBridge
 ) -> None:
@@ -167,17 +179,18 @@ async def test_an_unknown_year_is_not_a_boundary(
     assert recording_bridge.calls == []
 
 
+@pytest.mark.parametrize("retry_year", [25, 26])
 async def test_a_failed_periodic_save_is_retried_on_the_next_poll(
-    episode: Episode, recording_bridge: RecordingBridge
+    episode: Episode, recording_bridge: RecordingBridge, retry_year: int
 ) -> None:
     manager = make_manager(episodes_dir=episode.path.parent, every_years=25)
     recording_bridge.fail["save_world"] = HubError(HubErrorCode.GAME_REJECTED, "loading")
     with pytest.raises(HubError):
         await manager.maybe_periodic(episode, recording_bridge, year=25)
     del recording_bridge.fail["save_world"]
-    snapshot = await manager.maybe_periodic(episode, recording_bridge, year=25)
+    snapshot = await manager.maybe_periodic(episode, recording_bridge, year=retry_year)
     assert snapshot is not None
-    assert snapshot.year == 25
+    assert snapshot.year == retry_year
 
 
 async def test_list_returns_the_saved_snapshots_in_order(

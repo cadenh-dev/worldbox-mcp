@@ -12,7 +12,7 @@ from pydantic import Field, field_validator
 
 from aigod.contracts.common import ContractModel, Role
 from aigod.contracts.errors import HubError, HubErrorCode
-from aigod.snapshots.manager import SnapshotManager
+from aigod.snapshots.manager import BRANCH_POINT_SKIPPED, SnapshotManager
 from aigod.tools._registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
 
 MANAGER_PORT = "snapshot_manager"
@@ -42,10 +42,10 @@ class BranchFromArgs(ContractModel):
     slug: str = Field(
         min_length=1,
         max_length=64,
-        description='Slug of the new episode, for example "what-if-the-plague".',
+        description='Lowercase letters and digits separated by hyphens, e.g. "what-if-the-plague".',
     )
 
-    @field_validator("snapshot_id", "slug")
+    @field_validator("snapshot_id")
     @classmethod
     def strip_text(cls, value: str) -> str:
         cleaned = value.strip()
@@ -85,18 +85,23 @@ async def branch_from(ctx: ToolContext, args: BranchFromArgs) -> ToolResult:
         target_snapshot_id=args.snapshot_id,
         slug=args.slug,
     )
-    return ToolResult(
-        {
-            "ok": True,
-            "episode_id": branch.episode.record.episode_id,
-            "snapshot_id": branch.snapshot.snapshot_id,
-            "save_name": branch.snapshot.save_name,
-            "year": branch.snapshot.year,
-            "branched_from": branch.episode.record.state.get("branched_from", {}),
-            "source_episode_id": ctx.episode.record.episode_id,
-            "load": branch.load,
-        }
-    )
+    data = {
+        "ok": True,
+        "episode_id": branch.episode.record.episode_id,
+        "restart_required": True,
+        "snapshot_id": branch.snapshot.snapshot_id,
+        "save_name": branch.snapshot.save_name,
+        "year": branch.snapshot.year,
+        "branched_from": branch.episode.record.state.get("branched_from", {}),
+        "source_episode_id": ctx.episode.record.episode_id,
+        "load": branch.load,
+        "branch_point": (
+            branch.branch_point.model_dump(mode="json") if branch.branch_point is not None else None
+        ),
+    }
+    if branch.branch_point is None:
+        data["note"] = BRANCH_POINT_SKIPPED
+    return ToolResult(data)
 
 
 def register(registry: ToolRegistry) -> None:
@@ -121,9 +126,10 @@ def register(registry: ToolRegistry) -> None:
             name="branch_from",
             group="snapshots",
             description=(
-                "Start a what-if branch: the world is re-saved as a branch point, the "
-                "snapshot's save is loaded, and a new episode records where it came from. "
-                "Director and human only; free, and it ends the current world state."
+                "Load a snapshot and create a new episode, saving the current world first "
+                "when a separate slot is available. The hub keeps writing to the current "
+                "episode until restarted with `aigod serve --episode <new id>`. "
+                "Free for the director and human."
             ),
             params=BranchFromArgs,
             roles=SNAPSHOT_ROLES,

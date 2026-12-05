@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 
 import pytest
@@ -119,6 +120,66 @@ async def test_a_save_with_an_unknown_year_does_not_block_the_next_one(
         make_ctx(episode, recording_bridge), spec, PowerArgs(power_id="tsar_bomba")
     )
     assert len(recording_bridge.args_for("save_world")) == 1
+
+
+async def test_a_destructive_power_saves_after_the_world_year_moves_backwards(
+    episode: Episode, recording_bridge: RecordingBridge, fake_world: FakeWorld
+) -> None:
+    fake_world.advance(39)
+    manager = make_manager(episodes_dir=episode.path.parent)
+    write_snapshots(episode.path, [_snapshot(0, year=80)])
+
+    await manager.pre_destructive(
+        make_ctx(episode, recording_bridge), power_spec("cast"), PowerArgs(power_id="tsar_bomba")
+    )
+
+    assert len(recording_bridge.args_for("save_world")) == 1
+    assert [item.year for item in read_snapshots(episode.path)] == [80, 40]
+
+
+@pytest.mark.parametrize("other", ["hook", "periodic"])
+async def test_concurrent_safety_saves_share_one_save(
+    episode: Episode,
+    recording_bridge: RecordingBridge,
+    fake_world: FakeWorld,
+    monkeypatch: pytest.MonkeyPatch,
+    other: str,
+) -> None:
+    fake_world.advance(24)
+    manager = make_manager(episodes_dir=episode.path.parent)
+    ctx = make_ctx(episode, recording_bridge)
+    spec = power_spec("cast")
+    args = PowerArgs(power_id="tsar_bomba")
+    first_save_started = asyncio.Event()
+    finish_first_save = asyncio.Event()
+    call = recording_bridge.call
+
+    async def pause_first_save(name: str, params: dict) -> dict:
+        if name == "save_world" and not first_save_started.is_set():
+            first_save_started.set()
+            await finish_first_save.wait()
+        return await call(name, params)
+
+    monkeypatch.setattr(recording_bridge, "call", pause_first_save)
+
+    async def run_other_save() -> None:
+        await first_save_started.wait()
+        if other == "hook":
+            await manager.pre_destructive(ctx, spec, args)
+        else:
+            await manager.maybe_periodic(episode, recording_bridge, year=25)
+
+    concurrent_saves = asyncio.gather(manager.pre_destructive(ctx, spec, args), run_other_save())
+    await first_save_started.wait()
+    try:
+        # The second call must either finish or wait for the first save's lock.
+        await asyncio.sleep(0.05)
+    finally:
+        finish_first_save.set()
+        await concurrent_saves
+
+    assert len(recording_bridge.args_for("save_world")) == 1
+    assert len(read_snapshots(episode.path)) == 1
 
 
 async def test_the_world_loading_refuses_the_power(

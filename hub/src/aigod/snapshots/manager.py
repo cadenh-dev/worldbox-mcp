@@ -30,7 +30,7 @@ from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Attribution, Event, EventSource, HubEventType
 from aigod.contracts.ports import BridgePort, Clock
 from aigod.contracts.studio import Snapshot, SnapshotReason
-from aigod.core.episode import Episode
+from aigod.core.episode import _SLUG_RE, Episode, _as_utc
 from aigod.snapshots.names import save_name, snapshot_id
 from aigod.snapshots.store import read_snapshots, write_snapshots
 from aigod.tools._registry import ToolContext, ToolSpec
@@ -45,6 +45,7 @@ WORLD_TIME_COMMAND = "aigod_world_time"
 SAVE_COMMAND = "save_world"
 LOAD_COMMAND = "load_world"
 UI_STATE_COMMAND = "get_ui_state"
+BRANCH_POINT_SKIPPED = "Skipped the branch-point save because only one save slot is configured."
 
 
 @dataclass(frozen=True)
@@ -54,6 +55,7 @@ class Branch:
     episode: Episode
     snapshot: Snapshot
     load: dict[str, Any]
+    branch_point: Snapshot | None
 
 
 def is_destructive_tool(tool_name: str) -> bool:
@@ -66,11 +68,13 @@ def is_destructive_power(power_id: str, globs: Sequence[str]) -> bool:
     return any(fnmatch.fnmatchcase(power_id, pattern) for pattern in globs)
 
 
-async def world_time(bridge: BridgePort) -> tuple[int, float]:
-    """`(year, game_time)` from the game, or `(0, 0.0)` when unreadable."""
+async def world_time(bridge: BridgePort, *, strict: bool = False) -> tuple[int, float]:
+    """Read the world time. In strict mode, let the caller handle bridge errors."""
     try:
         result = await bridge.call(WORLD_TIME_COMMAND, {})
     except HubError:
+        if strict:
+            raise
         return 0, 0.0
     year = result.get("year")
     game_time = result.get("game_time")
@@ -102,7 +106,7 @@ class SnapshotManager:
         self._clock_of = clock_of
         self._bus_of = bus_of
         self._lock = asyncio.Lock()
-        # The highest `year // every_years` a periodic save covered, if any.
+        # The most recent `year // every_years` accounted for by the watcher.
         self._periodic_bucket: int | None = None
 
     @property
@@ -122,53 +126,92 @@ class SnapshotManager:
         reason: SnapshotReason,
         year: int | None = None,
         trigger_seq: int | None = None,
-    ) -> Snapshot:
-        """Save the world once and record it. `year` None reads it from the game."""
+        avoid: str | None = None,
+    ) -> Snapshot | None:
+        """Save the world unless the only slot is protected by `avoid`."""
         async with self._lock:
-            snapshots = await asyncio.to_thread(read_snapshots, episode.path)
-            index = len(snapshots)
-            name = save_name(episode.record.episode_id, index, self._keep)
-            await bridge.call(SAVE_COMMAND, {"folder": name})
-            world_year, game_time = await world_time(bridge)
-            snapshot = Snapshot(
-                snapshot_id=snapshot_id(index),
-                save_name=name,
-                year=world_year if year is None else year,
-                wall_time=self._clock_of().now_wall(),
-                rec_time=self._clock_of().rec_time(),
+            snapshots = await self.list(episode)
+            return await self._take_locked(
+                episode,
+                bridge,
+                snapshots,
                 reason=reason,
+                year=year,
                 trigger_seq=trigger_seq,
+                avoid=avoid,
             )
-            await asyncio.to_thread(write_snapshots, episode.path, [*snapshots, snapshot])
-            await self._publish(snapshot, game_time=game_time)
-            return snapshot
+
+    async def _take_locked(
+        self,
+        episode: Episode,
+        bridge: BridgePort,
+        snapshots: list[Snapshot],
+        *,
+        reason: SnapshotReason,
+        year: int | None = None,
+        trigger_seq: int | None = None,
+        avoid: str | None = None,
+    ) -> Snapshot | None:
+        index = len(snapshots)
+        episode_id = episode.record.episode_id
+        if avoid is not None and self._keep <= 1:
+            return None
+        name = save_name(episode_id, index, self._keep)
+        if name == avoid:
+            name = save_name(episode_id, index + 1, self._keep)
+        await bridge.call(SAVE_COMMAND, {"folder": name})
+        world_year, game_time = await world_time(bridge)
+        snapshot = Snapshot(
+            snapshot_id=snapshot_id(index),
+            save_name=name,
+            year=world_year if year is None else year,
+            wall_time=self._clock_of().now_wall(),
+            rec_time=self._clock_of().rec_time(),
+            reason=reason,
+            trigger_seq=trigger_seq,
+        )
+        await asyncio.to_thread(write_snapshots, episode.path, [*snapshots, snapshot])
+        await self._publish(snapshot, game_time=game_time)
+        return snapshot
 
     async def maybe_periodic(
         self, episode: Episode, bridge: BridgePort, *, year: int
     ) -> Snapshot | None:
         """Save when `year` crosses a multiple of `every_years`, else do nothing.
 
-        Counting in `year // every_years` steps rather than comparing
-        `year % every_years == 0` keeps every boundary even when a poll skips a
-        year. A world that goes backwards (a load, a new world) waits for the
-        next boundary instead of saving at once.
+        The first poll saves only on a boundary. Later polls track the bucket
+        to catch boundaries between polls. A world that goes backwards waits
+        for the next boundary. A pre-destructive save can cover the same year.
         """
         if year < 1:
             return None
         bucket = year // self._every_years
-        if self._periodic_bucket is not None:
-            if bucket < self._periodic_bucket:
+        async with self._lock:
+            previous = self._periodic_bucket
+            if bucket == previous:
+                return None
+            first_mid_period = previous is None and year % self._every_years != 0
+            rewound = previous is not None and bucket < previous
+            if first_mid_period or rewound:
                 self._periodic_bucket = bucket
                 return None
-            if bucket == self._periodic_bucket:
+            if previous is None:
+                # Keep the first boundary due if the save fails and the year advances.
+                self._periodic_bucket = bucket - 1
+            snapshots = await self.list(episode)
+            if (
+                snapshots
+                and snapshots[-1].reason is SnapshotReason.pre_destructive
+                and snapshots[-1].year == year
+            ):
+                self._periodic_bucket = bucket
                 return None
-        if bucket < 1:
+            # Set only after the save lands, so a loading world retries next poll.
+            snapshot = await self._take_locked(
+                episode, bridge, snapshots, reason=SnapshotReason.periodic, year=year
+            )
             self._periodic_bucket = bucket
-            return None
-        # Set only after the save lands, so a loading world retries next poll.
-        snapshot = await self.take(episode, bridge, reason=SnapshotReason.periodic, year=year)
-        self._periodic_bucket = bucket
-        return snapshot
+            return snapshot
 
     async def pre_destructive(self, ctx: ToolContext, spec: ToolSpec, args: BaseModel) -> None:
         """A `pre_action_hooks` entry: save before a destructive power.
@@ -185,15 +228,20 @@ class SnapshotManager:
             power_id, self._destructive_globs
         ):
             return
-        if await self._load_in_progress(ctx.bridge):
-            raise HubError(
-                HubErrorCode.GAME_REJECTED,
-                "the world is loading; the safety save and this power wait for it",
+        async with self._lock:
+            if await self._load_in_progress(ctx.bridge):
+                raise HubError(
+                    HubErrorCode.GAME_REJECTED,
+                    "the world is loading; the safety save and this power wait for it",
+                )
+            year, _game_time = await world_time(ctx.bridge)
+            snapshots = await self.list(ctx.episode)
+            last_year = snapshots[-1].year if snapshots else 0
+            if 1 <= last_year <= year < last_year + MIN_YEARS_BETWEEN_SAVES:
+                return
+            await self._take_locked(
+                ctx.episode, ctx.bridge, snapshots, reason=SnapshotReason.pre_destructive, year=year
             )
-        year, _game_time = await world_time(ctx.bridge)
-        if await self._recently_saved(ctx.episode, year):
-            return
-        await self.take(ctx.episode, ctx.bridge, reason=SnapshotReason.pre_destructive, year=year)
 
     async def branch_from(
         self,
@@ -206,33 +254,48 @@ class SnapshotManager:
     ) -> Branch:
         """Load one save and start a new episode that records where it came from.
 
-        The world being left behind is saved first (`branch_point`): loading
-        another world throws it away, and the hub never deletes game files.
+        A branch-point save preserves the world being left behind when a
+        separate slot is available.
         """
-        snapshots = await asyncio.to_thread(read_snapshots, episode.path)
-        source = next((item for item in snapshots if item.snapshot_id == target_snapshot_id), None)
-        if source is None:
+        if _SLUG_RE.fullmatch(slug) is None:
             raise HubError(
-                HubErrorCode.NOT_FOUND, f"no snapshot {target_snapshot_id} in this episode"
+                HubErrorCode.BAD_ARGS,
+                "slug must be lowercase letters or digits separated by hyphens",
             )
-        await self.take(episode, bridge, reason=SnapshotReason.branch_point, trigger_seq=None)
-        load = await bridge.call(LOAD_COMMAND, {"path": source.save_name})
-        branch = await asyncio.to_thread(
-            _create_branch_episode,
-            self._episodes_dir,
-            slug,
-            episode.record.scenario_id,
-            episode.record.episode_id,
-            source,
-            now,
-        )
+        moment = _as_utc(self._clock_of().now_wall() if now is None else now)
+        episode_id = f"{moment:%Y%m%d-%H%M%S}-{slug}"
+        folder = self._episodes_dir / episode_id
+        async with self._lock:
+            if folder.exists() or folder.is_symlink():
+                raise HubError(HubErrorCode.BAD_ARGS, f"episode already exists: {episode_id}")
+            snapshots = await self.list(episode)
+            source = _branch_source(snapshots, target_snapshot_id)
+            branch_point = await self._take_locked(
+                episode,
+                bridge,
+                snapshots,
+                reason=SnapshotReason.branch_point,
+                avoid=source.save_name,
+            )
+            if branch_point is None:
+                logger.warning(BRANCH_POINT_SKIPPED)
+            load = await bridge.call(LOAD_COMMAND, {"path": source.save_name})
+            branch = await asyncio.to_thread(
+                _create_branch_episode,
+                self._episodes_dir,
+                slug,
+                episode.record.scenario_id,
+                episode.record.episode_id,
+                source,
+                moment,
+            )
         logger.info(
             "branched %s into %s at %s",
             episode.record.episode_id,
             branch.record.episode_id,
             source.save_name,
         )
-        return Branch(episode=branch, snapshot=source, load=load)
+        return Branch(episode=branch, snapshot=source, load=load, branch_point=branch_point)
 
     async def _load_in_progress(self, bridge: BridgePort) -> bool:
         try:
@@ -242,16 +305,6 @@ class SnapshotManager:
             logger.debug("ui state unavailable before a snapshot: %s", exc.code)
             return False
         return ui_state.get("world_loading") is True
-
-    async def _recently_saved(self, episode: Episode, year: int) -> bool:
-        """True when the newest save is younger than `MIN_YEARS_BETWEEN_SAVES`."""
-        snapshots = await asyncio.to_thread(read_snapshots, episode.path)
-        if not snapshots or year < 1:
-            return False
-        last = snapshots[-1]
-        if last.year < 1:
-            return False
-        return year - last.year < MIN_YEARS_BETWEEN_SAVES
 
     async def _publish(self, snapshot: Snapshot, *, game_time: float) -> None:
         """Publish `snapshot_taken`, best effort: a bus failure is logged."""
@@ -285,13 +338,25 @@ class SnapshotManager:
             logger.warning("snapshot_taken was not published (%s)", type(exc).__name__)
 
 
+def _branch_source(snapshots: list[Snapshot], target_snapshot_id: str) -> Snapshot:
+    for index, source in enumerate(snapshots):
+        if source.snapshot_id == target_snapshot_id:
+            if any(item.save_name == source.save_name for item in snapshots[index + 1 :]):
+                raise HubError(
+                    HubErrorCode.BAD_ARGS,
+                    f"snapshot {target_snapshot_id} was overwritten by a newer save",
+                )
+            return source
+    raise HubError(HubErrorCode.NOT_FOUND, f"no snapshot {target_snapshot_id} in this episode")
+
+
 def _create_branch_episode(
     episodes_dir: Path,
     slug: str,
     scenario_id: str | None,
     source_episode_id: str,
     source: Snapshot,
-    now: datetime | None,
+    now: datetime,
 ) -> Episode:
     """Create the branch folder and point it back at where it came from.
 
