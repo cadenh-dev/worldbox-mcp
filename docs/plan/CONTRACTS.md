@@ -204,7 +204,7 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
 | `importance` | int 0..100 | From `config/importance.toml`; default 30 |
 
 ### 3.2 Hub event types
-`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired` (params: rule_id, god_id, tool, ok, fires, max_fires, state, error_code?, event_seq?; source `rules`, caused_by the owner; r01), `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet).
+`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired` (params: rule_id, god_id, tool, ok, fires, max_fires, state, error_code?, event_seq?; source `rules`, caused_by the owner; r01), `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet)), `runner_stopped` (params: god_id, reason: `god_budget|episode_budget|auth|config|accounting`, detail?; source `hub`, caused_by the god; h14 publishes it when a god's runner loop stops for good; transient provider errors do not stop a loop).
 
 Attribution category: `params.category` when the tool sets it; otherwise h08 derives it for `cast*` tools from `power_id` with the `[power_categories]` glob table in `config/importance.toml` (power id glob → §3.3 category).
 
@@ -282,7 +282,7 @@ Leaves: `event` (matches a new Event; keys are Event fields or `params.*`; the s
 `{rule_id, god_id, when: Predicate | {"at_year": int} | {"in_years": int}, then: {tool, args}, repeat: once|every, max_fires=1, expires_year?, state: armed|fired|expired|cancelled, mana_on_fire: true}`. Mana is charged when it fires. If mana is short, it fails and logs `trigger_fired` with `ok=false`. `max_fires` defaults to 1 for `repeat=once` and 10 for `repeat=every`. A fire refused with `NOT_YOUR_TURN` or `COOLDOWN` does not count: the trigger stays armed and tries again on its next match (still logged with `ok=false`). A trigger never fires on an event at or below the bus seq at its creation. `in_years` is turned into `at_year` at creation. Persisted and returned predicates keep `null` match values.
 
 ### 6.3 Prophecy
-`{prophecy_id, god_id, text, condition: Predicate, deadline_year, stake: int, state: open|fulfilled|failed, resolved_year?}`. Fulfilled pays `stake*2` mana and +renown; failed loses the stake. The stake (5..100) is paid at declaration; at most 3 open prophecies per god; the condition may not be true already. An event caused by the prophet itself never fulfils its prophecy; other gods may help or sabotage. `prophecy_declared` params: `prophecy_id, god_id, text, deadline_year, stake`; `prophecy_resolved` params: `prophecy_id, god_id, outcome: fulfilled|failed, payout, event_seq?`. Renown is a per-god count of fulfilled prophecies (r02 keeps it in rules state; the `prophecies` tool shows it).
+`{prophecy_id, god_id, text, condition: Predicate, deadline_year, stake: int, state: open|fulfilled|failed, resolved_year?}`. Fulfilled pays `stake*2` mana and +renown; failed loses the stake. The stake (5..100) is paid at declaration; at most 3 open prophecies per god; the condition may not be true already, and it must contain at least one `event`, `stat` or `exists` leaf (a condition of only `year` leaves is certain and is `BAD_ARGS`). A god without a mana pool stakes nothing and gets `payout` 0 and no renown. An event caused by the prophet itself never fulfils its prophecy; other gods may help or sabotage. `prophecy_declared` params: `prophecy_id, god_id, text, deadline_year, stake`; `prophecy_resolved` params: `prophecy_id, god_id, outcome: fulfilled|failed, payout, event_seq?`. Renown is a per-god count of fulfilled prophecies (r02 keeps it in rules state; the `prophecies` tool shows it).
 
 ### 6.4 Prayer
 `{prayer_id, kingdom_id, city_id?, need: famine|plague|war|monsters|disaster, severity: 1..5, text, patron_god_id?, created_year, expires_year, state: open|answered|ignored|expired, answered_by?}`.
@@ -344,7 +344,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | speech (c04, c01) | `speak`; `create_character` (c01: god, narrator, director; explicit roles; refused with `GAME_REJECTED` once the caller has a sheet; listed for every allowed role, per-identity hiding is a later registry feature) | god, narrator, director, human |
 | memory (c05, c06) | `journal_write`, `journal_read`, `bible_read`, `bible_propose` | all |
 | rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god, human (list tools: all) |
-| camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean` | director, human |
+| camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean`, `set_scene` (OBS scene preset or raw name; NOT_FOUND when OBS is not enabled) | director, human |
 | history, charts (o04) | `show_chart` (meta, ids 1..5, field, from_year?, to_year?, title?, duration_s 3..20 = 8); tool group `history` with explicit roles | director, narrator, human |
 | snapshots (h11) | `snapshots`, `branch_from` | director, human |
 | lore (l01) | `write_book` | god, narrator, human |
@@ -368,6 +368,7 @@ Every acting tool accepts an optional `intent` string (§4.1). The `human` role 
 [tts]      engine = "kokoro"   device = "auto"   live_playback = false     # device: auto | cpu | cuda
 [images]   backend = "local_file"   model = ""      # model: openai_images only; empty = the backend default
 [timectl]  turns = false   turn_timeout_s = 60   auto_apply_every_s = 30   # h07; D-11
+[runner]   episode_budget_usd = 0.0   models_file = "models.toml"   # h14; optional section (default: absent). The runner refuses to start any god loop unless episode_budget_usd > 0 and every enabled runner god has budget_usd > 0 and no CHOOSE_MODEL placeholder; models_file is relative to the config folder
 ```
 The hub runs on Windows and Linux (DECISIONS D-17). `"auto"` paths resolve per OS; an explicit path always wins, and `~` and `${ENV}` expand:
 - `game.dir = "auto"`: the first folder that contains `worldbox_Data` among the Steam libraries listed in `libraryfolders.vdf` (Steam root on Windows from `HKCU\Software\Valve\Steam\SteamPath`, default `C:/Program Files (x86)/Steam`; on Linux `~/.local/share/Steam`, then `~/.steam/steam`), each plus `steamapps/common/worldbox`. Not found: the hub still starts; commands that need the game folder fail with a clear message.
@@ -427,6 +428,9 @@ powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
 ### 9.4 Environment variables
 `WORLDBOX_MCP_TOKEN` (optional override), `AIGOD_TOKEN_<GODID>` (per god bearer), `AIGOD_DASHBOARD_TOKEN` (the human, dashboard and overlay pages), `AIGOD_OVERLAY_TOKEN` (overlay pages only, optional), `OBS_PASSWORD`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TWITCH_TOKEN`, `YOUTUBE_API_KEY`. Code reads them; it never logs them.
 
+### 9.5 `config/models.toml` (example: `hub/src/aigod/runner/models.example.toml`; h14)
+One table per model id used in gods.toml `runner` blocks: `[models."<provider>:<model>"]` with `adapter = "openai"|"anthropic"` (default `openai`, the OpenAI-compatible API), `api_key_env` (one of the §9.4 key names), `base_url?`, `output_token_parameter?`, `disable_thinking?`, `max_input_tokens` (int > 0), `input_usd_per_million`, `output_usd_per_million` (finite, >= 0). The runner refuses to start a god whose model has no table.
+
 ## 10. Episode folder
 ```
 episodes/<episode_id>/
@@ -438,6 +442,7 @@ episodes/<episode_id>/
   audio/<cue_id>.wav  speech audio (c04); a speech cue's audio is found by this path, Cue.audio_path may be null
   snapshots.json      [Snapshot]
   rules.json          triggers, prophecies, bets, prayers (current state)
+  runner_usage.jsonl  h14 spend log: {god_id, model, usd_delta} per line (usd_delta a decimal string; a reservation is positive, a settlement correction may be negative); replayed at start to restore budgets
   audio/<cue_id>.wav
   images/             timelapse frames, thumbnails
   exports/            highlights.json, subtitles.srt, timeline.otio, timeline.fcpxml, shorts/*.mp4, wiki/
