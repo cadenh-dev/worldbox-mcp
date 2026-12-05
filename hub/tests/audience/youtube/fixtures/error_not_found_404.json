@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": 404,
+    "message": "The liveChatId parameter specifies a live chat that is no longer live.",
+    "errors": [
+      {
+        "message": "The liveChatId parameter specifies a live chat that is no longer live.",
+        "domain": "youtube.liveChat",
+        "reason": "liveChatNotFound"
+      }
+    ]
+  }
+}

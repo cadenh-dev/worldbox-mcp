@@ -1,0 +1,66 @@
+{
+  "kind": "youtube#liveChatMessageListResponse",
+  "etag": "fixture-etag-page-2",
+  "pollingIntervalMillis": 8000,
+  "nextPageToken": "page-token-3",
+  "pageInfo": {
+    "totalResults": 3,
+    "resultsPerPage": 3
+  },
+  "items": [
+    {
+      "kind": "youtube#liveChatMessage",
+      "id": "msg-new-1",
+      "snippet": {
+        "type": "textMessageEvent",
+        "publishedAt": "2026-12-05T12:00:01.000Z",
+        "hasDisplayContent": true,
+        "displayMessage": "!vote 1"
+      },
+      "authorDetails": {
+        "channelId": "UCviewer0001",
+        "displayName": "YtViewerOne",
+        "isChatModerator": false,
+        "isChatOwner": false,
+        "isChatSponsor": false,
+        "isVerified": false
+      }
+    },
+    {
+      "kind": "youtube#liveChatMessage",
+      "id": "msg-new-1",
+      "snippet": {
+        "type": "textMessageEvent",
+        "publishedAt": "2026-12-05T12:00:01.000Z",
+        "hasDisplayContent": true,
+        "displayMessage": "!vote 1"
+      },
+      "authorDetails": {
+        "channelId": "UCviewer0001",
+        "displayName": "YtViewerOne",
+        "isChatModerator": false,
+        "isChatOwner": false,
+        "isChatSponsor": false,
+        "isVerified": false
+      }
+    },
+    {
+      "kind": "youtube#liveChatMessage",
+      "id": "msg-new-2",
+      "snippet": {
+        "type": "textMessageEvent",
+        "publishedAt": "2026-12-05T12:00:03.000Z",
+        "hasDisplayContent": true,
+        "displayMessage": "Hail Ignis!"
+      },
+      "authorDetails": {
+        "channelId": "UCviewer0002",
+        "displayName": "YtViewerTwo",
+        "isChatModerator": false,
+        "isChatOwner": false,
+        "isChatSponsor": false,
+        "isVerified": false
+      }
+    }
+  ]
+}

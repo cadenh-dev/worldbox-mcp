@@ -1,0 +1,48 @@
+{
+  "kind": "youtube#liveChatMessageListResponse",
+  "etag": "fixture-etag-page-1",
+  "pollingIntervalMillis": 2000,
+  "nextPageToken": "page-token-2",
+  "pageInfo": {
+    "totalResults": 2,
+    "resultsPerPage": 2
+  },
+  "items": [
+    {
+      "kind": "youtube#liveChatMessage",
+      "id": "msg-old-1",
+      "snippet": {
+        "type": "textMessageEvent",
+        "publishedAt": "2026-12-05T11:55:00.000Z",
+        "hasDisplayContent": true,
+        "displayMessage": "Old backlog message before hub joined"
+      },
+      "authorDetails": {
+        "channelId": "UColduser0001",
+        "displayName": "BacklogViewer",
+        "isChatModerator": false,
+        "isChatOwner": false,
+        "isChatSponsor": false,
+        "isVerified": false
+      }
+    },
+    {
+      "kind": "youtube#liveChatMessage",
+      "id": "msg-old-2",
+      "snippet": {
+        "type": "textMessageEvent",
+        "publishedAt": "2026-12-05T11:55:05.000Z",
+        "hasDisplayContent": true,
+        "displayMessage": "!vote 99"
+      },
+      "authorDetails": {
+        "channelId": "UColduser0002",
+        "displayName": "OldVoter",
+        "isChatModerator": false,
+        "isChatOwner": false,
+        "isChatSponsor": false,
+        "isVerified": false
+      }
+    }
+  ]
+}

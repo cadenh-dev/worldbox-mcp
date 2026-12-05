@@ -1,0 +1,20 @@
+{
+  "kind": "youtube#videoListResponse",
+  "etag": "fixture-etag-videos-live",
+  "items": [
+    {
+      "kind": "youtube#video",
+      "etag": "fixture-etag-video-1",
+      "id": "dQw4w9WgXcQ",
+      "liveStreamingDetails": {
+        "actualStartTime": "2026-12-05T11:30:00Z",
+        "concurrentViewers": "420",
+        "activeLiveChatId": "Cg0KC2RRdzR3OVdnWGNRKicKGFVDdGVzdGNoYW5uZWxJZDEyMzQ1Njc4ORILZFF3NHc5V2dYY1E"
+      }
+    }
+  ],
+  "pageInfo": {
+    "totalResults": 1,
+    "resultsPerPage": 1
+  }
+}
