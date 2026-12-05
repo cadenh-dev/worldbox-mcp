@@ -5,14 +5,19 @@ A scenario is `<config>/scenarios/<id>.toml`, or a packaged example under
 
 Objectives are bound to gods before they are evaluated:
 
-- `god = "*"` is one objective per scenario god; a named god is only that god.
+- `god = "*"` is one objective per scenario god; a named god must be one of the
+  scenario's gods, and is only that god.
 - `$patron` in an `exists.id` or `stat.id` (and in an `event.kingdom_id` match) is
   the god's patron kingdom id. A god without a patron kingdom cannot score that
   objective: it is kept with `unscorable`, worth 0 points.
+
+A file that does not load is skipped by `list_scenarios` with a warning, so one
+bad file cannot hide the rest; `find_scenario` still raises its error.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -29,6 +34,8 @@ from aigod.contracts.config import (
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.rules import Predicate
 from aigod.core.config import load_scenario
+
+logger = logging.getLogger(__name__)
 
 SCENARIOS_DIRNAME = "scenarios"
 EXAMPLES_DIR = Path(__file__).resolve().parent / "examples"
@@ -74,11 +81,20 @@ def scenario_files(config_dir: str | Path) -> dict[str, Path]:
 
 
 def list_scenarios(config_dir: str | Path) -> list[tuple[str, str, Path]]:
-    """`(scenario id, title, file)` for every scenario both places hold, sorted by id."""
-    return [
-        (scenario_id, load_scenario(path).title, path)
-        for scenario_id, path in sorted(scenario_files(config_dir).items())
-    ]
+    """`(scenario id, title, file)` for every scenario both places hold, sorted by id.
+
+    A file that does not load is skipped and named in a warning: one bad file
+    must not hide the rest of the list.
+    """
+    rows: list[tuple[str, str, Path]] = []
+    for scenario_id, path in sorted(scenario_files(config_dir).items()):
+        try:
+            title = load_scenario(path).title
+        except HubError as exc:
+            logger.warning("scenario file %s is invalid and was skipped: %s", path.name, exc)
+            continue
+        rows.append((scenario_id, title, path))
+    return rows
 
 
 def find_scenario(config_dir: str | Path, scenario_id: str) -> ScenarioConfig:
@@ -97,7 +113,19 @@ def find_scenario(config_dir: str | Path, scenario_id: str) -> ScenarioConfig:
             HubErrorCode.BAD_ARGS,
             f"{path.name} holds scenario {scenario.id!r}, not {scenario_id!r}",
         )
+    _require_objective_gods(scenario)
     return scenario
+
+
+def _require_objective_gods(scenario: ScenarioConfig) -> None:
+    """An objective god must be one of the scenario's gods (CONTRACTS.md 6.6)."""
+    for objective in scenario.objectives:
+        if objective.god != "*" and objective.god not in scenario.gods:
+            raise HubError(
+                HubErrorCode.BAD_ARGS,
+                f"objective {objective.id} names god {objective.god}, which scenario "
+                f"{scenario.id} does not list (gods: {', '.join(scenario.gods)})",
+            )
 
 
 # --- world ----------------------------------------------------------------------------------

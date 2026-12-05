@@ -48,6 +48,8 @@ from aigod.rules.triggers.models import (
 logger = logging.getLogger(__name__)
 
 INTENT_KEY = "intent"
+# Finished records kept per god in `rules.json`; older ones are dropped on save.
+FINISHED_KEPT = 100
 
 
 @dataclass
@@ -58,6 +60,8 @@ class TriggerRecord:
     fires: int = 0
     created_year: int | None = None
     last_event_seq: int | None = None
+    # The state a reader sees when it differs from the stored one (`trigger_list`).
+    read_state: TriggerState | None = None
 
     def view(self) -> dict[str, Any]:
         """The compact JSON a god sees."""
@@ -66,6 +70,8 @@ class TriggerRecord:
         rule["fires"] = self.fires
         if self.created_year is not None:
             rule["created_year"] = self.created_year
+        if self.read_state is not None:
+            rule["state"] = self.read_state.value
         return rule
 
 
@@ -124,9 +130,31 @@ class TriggerManager:
                     "created_year": record.created_year,
                     "last_event_seq": record.last_event_seq,
                 }
-                for rule_id, record in self._records.items()
+                for rule_id, record in self._kept()
             },
         }
+
+    def _kept(self) -> list[tuple[str, TriggerRecord]]:
+        """The records `rules.json` holds: every armed one and the newest finished ones.
+
+        A finished record (`fired`, `cancelled`, `expired`) stays only while it is
+        among the newest `FINISHED_KEPT` of its god, so the file cannot grow forever.
+        A fire that is still provisional keeps its slot for the rollback.
+        """
+        kept: list[tuple[str, TriggerRecord]] = []
+        finished: dict[str, list[tuple[str, TriggerRecord]]] = {}
+        for rule_id, record in self._records.items():
+            armed = record.rule.state == TriggerState.armed
+            if armed or rule_id in self._pending_terminal_fires:
+                kept.append((rule_id, record))
+            else:
+                finished.setdefault(record.rule.god_id, []).append((rule_id, record))
+        for rows in finished.values():
+            rows.sort(key=lambda row: _number(row[0]), reverse=True)
+            kept.extend(rows[:FINISHED_KEPT])
+        # Creation order in the file: `_load` rebuilds the records in this order.
+        kept.sort(key=lambda row: _number(row[0]))
+        return kept
 
     async def _save(self) -> None:
         self._state.set(RULE_KEY, self._dump())
@@ -214,14 +242,22 @@ class TriggerManager:
         offset: int,
         see_all: bool,
     ) -> tuple[list[TriggerRecord], bool]:
-        """A page of triggers: the caller's own, or all of them when `see_all`."""
+        """A page of triggers: the caller's own, or all of them when `see_all`.
+
+        The state is a read-time view: an armed trigger whose expiry has passed
+        lists as `expired`, before the year tick makes the transition real.
+        """
+        year = self._engine.year
         rows = [
             record
             for record in self._records.values()
             if (see_all or record.rule.god_id == identity.god_id)
-            and (state is None or record.rule.state == state)
+            and (state is None or _listed_state(record.rule, year) == state)
         ]
         page = rows[offset : offset + limit]
+        for record in page:
+            listed = _listed_state(record.rule, year)
+            record.read_state = None if listed == record.rule.state else listed
         return page, offset + limit < len(rows)
 
     async def cancel(self, identity: GodIdentity, rule_id: str) -> TriggerRecord:
@@ -384,6 +420,21 @@ class TriggerManager:
 
 def _bad(message: str) -> HubError:
     return HubError(HubErrorCode.BAD_ARGS, message)
+
+
+def _listed_state(rule: TriggerRule, year: int | None) -> TriggerState:
+    """The state a reader sees: an armed trigger past its expiry has expired.
+
+    A read-time view only. The year tick makes the transition real and saves it.
+    """
+    expires = rule.expires_year
+    expired = (
+        rule.state == TriggerState.armed
+        and expires is not None
+        and year is not None
+        and year > expires
+    )
+    return TriggerState.expired if expired else rule.state
 
 
 def _without_intent(args: dict[str, Any]) -> dict[str, Any]:

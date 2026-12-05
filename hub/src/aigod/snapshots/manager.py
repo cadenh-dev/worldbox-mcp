@@ -158,7 +158,10 @@ class SnapshotManager:
             return None
         name = save_name(episode_id, index, self._keep)
         if name == avoid:
-            name = save_name(episode_id, index + 1, self._keep)
+            # Both the id and the name follow the shifted slot, so `branch_from`
+            # loads the save its snapshot id names.
+            index += 1
+            name = save_name(episode_id, index, self._keep)
         await bridge.call(SAVE_COMMAND, {"folder": name})
         world_year, game_time = await world_time(bridge)
         snapshot = Snapshot(
