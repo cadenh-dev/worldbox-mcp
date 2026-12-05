@@ -30,6 +30,7 @@ check-canary:
 
 deploy:
 	dotnet build $(BRIDGE) -c Release -p:DeployToWorldBox=true
+	dotnet build mods/UnlockEverything -c Release -p:DeployToWorldBox=true
 
 schemas:
 	cd $(HUB) && uv run python -m aigod.contracts.export_schemas
