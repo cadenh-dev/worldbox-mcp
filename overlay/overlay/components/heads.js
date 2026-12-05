@@ -227,6 +227,23 @@ function isValidColor(value) {
   return typeof value === "string" && /^#[0-9A-Fa-f]{6}$/.test(value);
 }
 
+function relativeLuminance(hex) {
+  if (!isValidColor(hex)) {
+    return 0;
+  }
+  const channels = [1, 3, 5].map((i) => {
+    const srgb = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function firstLetter(name) {
+  const c = Array.from(name)[0] ?? "";
+  const u = c.toUpperCase();
+  return Array.from(u).length === 1 ? u : c;
+}
+
 export function mount(layer, ws) {
   const dock = document.createElement("div");
   dock.className = "heads-dock";
@@ -419,9 +436,13 @@ export function mount(layer, ws) {
       const religionColor = isValidColor(religion.color_hex)
         ? religion.color_hex
         : readThemeColor("--religion-badge-fallback");
+      const religionInk = readThemeColor(
+        relativeLuminance(religionColor) > 0.179 ? "--stone-border-dark" : "--ink-primary",
+      );
       card.root.classList.add("has-religion");
       card.root.style.setProperty("--religion-color", religionColor);
-      card.religionLetterEl.textContent = religionName.charAt(0).toUpperCase();
+      card.religionBadgeEl.style.setProperty("--religion-ink", religionInk);
+      card.religionLetterEl.textContent = firstLetter(religionName);
       card.religionBadgeEl.title = religionName;
       card.religionBadgeEl.hidden = false;
 
@@ -440,6 +461,7 @@ export function mount(layer, ws) {
     } else {
       card.root.classList.remove("has-religion");
       card.root.style.removeProperty("--religion-color");
+      card.religionBadgeEl.style.removeProperty("--religion-ink");
       card.religionLetterEl.textContent = "";
       card.religionBadgeEl.removeAttribute("title");
       card.religionBadgeEl.hidden = true;
