@@ -101,7 +101,7 @@ function showInlineError(message) {
 }
 
 function renderSuccess(payload) {
-  dom.resultBadge.textContent = `OK · ${payload.image_count ?? 0} img`;
+  dom.resultBadge.textContent = `OK · ${payload?.image_count ?? 0} img`;
   dom.resultBadge.className = "badge badge-ok";
   dom.resultBadge.hidden = false;
   dom.output.className = "human-output is-ok";
@@ -292,12 +292,19 @@ function wireEvents() {
   dom.form.addEventListener("submit", handleSubmit);
 
   if (dom.tokenForm) {
-    dom.tokenForm.addEventListener("submit", () => {
-      const entered = dom.tokenInput ? dom.tokenInput.value.trim() : readStoredToken();
-      if (entered && entered !== state.loadedToken) {
-        loadTools(entered);
-      }
-    });
+    // Capture phase: dashboard.js clears the input in its own submit handler,
+    // which is registered first. Fall back to the token it just stored.
+    dom.tokenForm.addEventListener(
+      "submit",
+      () => {
+        const typed = dom.tokenInput ? dom.tokenInput.value.trim() : "";
+        const entered = typed || readStoredToken();
+        if (entered && entered !== state.loadedToken) {
+          loadTools(entered);
+        }
+      },
+      { capture: true },
+    );
   }
 }
 
