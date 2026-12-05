@@ -6,7 +6,8 @@ using AiGodBridge.Game.Actors;
 namespace AiGodBridge.Game.Equipment;
 
 /// <summary>
-/// Puts items on actors and takes them off again the way the game's equipment editor does.
+/// Puts items on actors and takes them off again much like the game's equipment editor.
+/// Unlike the editor, equip force-replaces a cursed item and adds no divine_rune mod.
 /// Called on the main thread only.
 /// </summary>
 internal static class ActorEquipmentEditor
@@ -36,6 +37,12 @@ internal static class ActorEquipmentEditor
     /// </summary>
     public static void Equip(global::Actor actor, global::EquipmentAsset asset)
     {
+        // Equipment exists only for actors whose asset uses items (animals have none). Refuse
+        // before generateItem, so no orphan item is registered.
+        if (!actor.canEditEquipment() || actor.equipment == null
+            || !actor.asset.canEditItem(asset))
+            throw new WorldRejection("GAME_REJECTED", $"actor {actor.getID()} cannot wear items");
+
         // The exact call the game makes for a newly crafted item: the item belongs to the
         // unit's kingdom and the unit is its creator.
         var item = global::World.world.items.generateItem(asset, actor.kingdom, actor.getName(), 1,
