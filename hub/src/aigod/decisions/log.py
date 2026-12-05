@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,9 @@ from aigod.contracts.logs import ActionRecord
 from aigod.core.episode import JsonlWriter
 
 _DECISIONS_JSONL = "decisions.jsonl"
+_TAIL_CHUNK = 64 * 1024
+
+logger = logging.getLogger(__name__)
 
 
 class DecisionLog:
@@ -55,9 +59,11 @@ class DecisionLog:
     async def record(self, action: ActionRecord) -> None:
         """Append one record to `decisions.jsonl` and index it.
 
-        In-memory state updates only after the file write succeeds.
+        In-memory state updates only after the file write succeeds. A
+        torn tail left behind by a failed append is repaired first.
         """
         async with self._lock:
+            await asyncio.to_thread(self._repair_tail)
             await self._writer.append(action)
             self._add(action)
 
@@ -133,6 +139,46 @@ class DecisionLog:
                 if not line.endswith(b"\n"):
                     # The record reached disk but its newline did not.
                     handle.write(b"\n")
+
+    def _repair_tail(self) -> None:
+        """Restore the final newline boundary so the next append starts clean.
+
+        A crash mid-append can leave a torn last line without its newline.
+        Appending onto it would glue the new record onto the torn bytes, so
+        the tail is repaired before every append while the hub runs: a
+        complete final record only gets its missing newline, anything else
+        is cut back to the previous line boundary. Only the tail is read,
+        never the whole file, and lines are split on b"\\n" only.
+        """
+        if not self._path.is_file():
+            return
+        with self._path.open("r+b") as handle:
+            size = handle.seek(0, os.SEEK_END)
+            if size == 0:
+                return
+            handle.seek(size - 1)
+            if handle.read(1) == b"\n":
+                return
+            # The final line lost its newline: find where it begins.
+            start = 0
+            pos = size
+            while pos > 0:
+                step = min(_TAIL_CHUNK, pos)
+                pos -= step
+                handle.seek(pos)
+                cut = handle.read(step).rfind(b"\n")
+                if cut != -1:
+                    start = pos + cut + 1
+                    break
+            handle.seek(start)
+            try:
+                ActionRecord.model_validate_json(handle.read(size - start))
+            except (UnicodeDecodeError, ValidationError):
+                logger.warning("truncating torn trailing line in %s before append", self._path)
+                handle.truncate(start)
+            else:
+                handle.seek(0, os.SEEK_END)
+                handle.write(b"\n")
 
     def _add(self, action: ActionRecord) -> None:
         """Index one record and keep `next_seq` past the highest seq."""

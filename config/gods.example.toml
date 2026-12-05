@@ -15,7 +15,7 @@ id = "mira"
 role = "god"
 token_env = "AIGOD_TOKEN_MIRA"
 patron_kingdom = "auto"
-persona = "kind_healer"
+persona = "benevolent_gardener"
 mana = { start = 100, max = 300, regen_per_year = 10 }
 runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:CHOOSE_MODEL", budget_usd = 2.0, think_every_s = 20 }
 
@@ -25,5 +25,5 @@ runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model
 id = "director"
 role = "director"
 token_env = "AIGOD_TOKEN_DIRECTOR"
-persona = "impartial_director"
+persona = "disaster_director"
 runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:CHOOSE_MODEL", budget_usd = 1.0, think_every_s = 20 }

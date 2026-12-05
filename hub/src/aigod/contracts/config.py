@@ -142,6 +142,13 @@ class TimectlConfig(ContractModel):
     auto_apply_every_s: float = Field(default=30, gt=0, allow_inf_nan=False)
 
 
+class HubRunnerConfig(ContractModel):
+    """Optional `[runner]` in `config/hub.toml`."""
+
+    episode_budget_usd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    models_file: str = "models.toml"
+
+
 class HubConfig(ContractModel):
     """`config/hub.toml`."""
 
@@ -154,6 +161,7 @@ class HubConfig(ContractModel):
     tts: TtsConfig
     images: ImagesConfig
     timectl: TimectlConfig = Field(default_factory=TimectlConfig)
+    runner: HubRunnerConfig | None = None
 
 
 class ManaPool(ContractModel):

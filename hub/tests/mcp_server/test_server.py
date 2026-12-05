@@ -97,7 +97,12 @@ async def test_mcp_real_socket(app_with_action, mode, caplog):
                     "role": "god",
                     "patron_kingdom_id": 1,
                 }
-                assert (await god.list_prompts()).prompts == []
+                assert {prompt.name for prompt in (await god.list_prompts()).prompts} == {
+                    "balance_tester",
+                    "benevolent_gardener",
+                    "chaotic_trickster",
+                    "rival_patron",
+                }
                 result = await god.call_tool("test_action", {"x": 3, "intent": "try the tool"})
                 assert not result.is_error
                 assert result.structured_content["x"] == 3
