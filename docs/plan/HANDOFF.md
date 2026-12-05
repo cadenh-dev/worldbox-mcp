@@ -234,6 +234,11 @@ User decisions (2026-12-05, second session; the design proposal is in thread `th
 - Merging pipelined branches built before a shared-interface WP (a05 added Role.audience): run make check after each merge; tests that loop over every Role can break (h16b, integration fix 57e22f6).
 - Claude Zach can hit its 5-hour limit mid-run (2026-12-05 at about 06:00, reset 06:30): reviews fail with "rate limit reached"; relaunch them after the reset, never on Claude Caden. r07, v01 and l03 were specced, built and merged on 2026-12-05. Follow-up nits are in each merged WP's STATUS row; C# LOWs and shared-contract LOWs stay open (see `tasks/X-followups.md`).
 
+- Session 4 (2026-12-05, Linux PC, user at the game): f05, h16b, x13, a04 live-checked (results in STATUS). Fixes merged and deployed: age_changed chronicle hook and earned plot progress (89e8d81), av<19 for stt, disabled runner needs no model fields, README Linux note (0bcebdc). Phase 6 drafted: `tasks/E8-pantheon-depth.md` (g15, r08, o08, o09). Next: g15 and o08 in parallel, r08 pipelined on built g15, o09 last.
+- Brief lesson: point the builder at every spec that already decides the behavior it touches. A hub-small-fixes builder unmuted overlay speech because its brief did not cite o02 ("play it muted"; live playback is `[tts] live_playback`, D-08); the parent reverted it.
+- Native Linux WorldBox needs Steam launch options `./run_bepinex.sh %command%`, else no plugin loads. `make deploy` now deploys AiGodBridge and UnlockEverything; check that no `worldbox` process runs first (`ps -eo comm | grep -x worldbox`, not `pgrep -f`, which matches its own shell).
+- Live hub tests without models: a scratch config folder (copy of `config/hub.toml`, `balance.toml`, `importance.toml`) with a gods.toml holding one god and `runner = { enabled = false }`; `aigod serve --config-dir <folder>`; episodes and `data/` then live beside that folder.
+- New flake: `tests/studio/music/test_music_service.py::test_follow_ticks_periodically` (about 1 in 5). Known flake: `tests/audience/voting/test_voting_service.py::test_voting_service_consumes_audience_messages_and_shuts_down`. Rerun before treating either as a failure.
 
 STATUS.md is the live tracker. Running units are listed there with their target; their threads hold the reports.
 
