@@ -472,12 +472,15 @@ data/
 Pages subscribe with `{"type": "hello", "page": "overlay|dashboard|tree", "token": "<dashboard token>"}` as the first message.
 
 ## 12. Dashboard REST (`/api`, bearer = dashboard token from `AIGOD_DASHBOARD_TOKEN`)
+
+Errors are JSON `{error: {code, message}}` (400 BAD_ARGS, 401 UNAUTHORIZED, 404 NOT_FOUND, 409 GAME_REJECTED, 503 BRIDGE_UNAVAILABLE or no dashboard token configured). Control actions run as `by = "human"`.
 | Route | Body |
 |---|---|
-| `GET /api/state` | `{gods:[ApiGod], time: ApiTime, episode: EpisodeRecord?}`. `ApiGod = {god_id, name, role, color_hex, mana, mana_max, patron_kingdom_id?}` (mana fields are 0 for roles without mana). `ApiTime = {year, game_time, wall_time, rec_time?, paused, speed_id?, age_id?}`. `EpisodeRecord` is `episode.json` (§10). |
+| `GET /api/state` | `{gods:[ApiGod], time: ApiTime, episode: EpisodeRecord?}`. `ApiGod = {god_id, name, role, color_hex, mana, mana_max, patron_kingdom_id?, enabled: bool = true}` (o06) (mana fields are 0 for roles without mana). `ApiTime = {year, game_time, wall_time, rec_time?, paused, speed_id?, age_id?}`. `EpisodeRecord` is `episode.json` (§10). |
 | `GET /api/events?after=seq&limit=` | `{events:[Event], has_more}`. `after` >= 0 (default 0), `limit` 1..500 (default 50). |
 | `GET /api/decisions?after=seq&limit=` | `{decisions:[ActionRecord], has_more}`, same query rules. |
 | `GET /api/costs` | `{costs:[{god_id, usd, tokens_in, tokens_out, budget_usd?}]}` |
 | `POST /api/control` | a union on `action`: `{action: "pause"}`, `{action: "resume"}`, `{action: "speed", speed_id}`, `{action: "kill_god", god_id}`, `{action: "revive_god", god_id}`, `{action: "approve", request_id}`, `{action: "reject", request_id}`. `request_id` is a string naming a queued `request_time_change` (h07). |
+| `GET /api/time_requests` | o06. `{requests:[{request_id, god_id, action: pause\|resume\|speed, speed_id?, reason?, wall_time}]}`, oldest first (open `request_time_change` requests). |
 | `POST /api/human/act` | `{tool, args}`, run as the `human` role. |
 | `GET /api/family_tree?actor_id=\|kingdom_id=&up=3&down=2` | o07. Bearer = dashboard **or overlay** token (also `?token=`). Exactly one id; `kingdom_id` resolves to its king. `{root_id, kingdom_id?, nodes, edges}` as `aigod_family_tree`. Errors `{error: {code, message}}` with 400/401/404/502/503. |
