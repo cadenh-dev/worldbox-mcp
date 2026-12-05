@@ -403,7 +403,7 @@ async def test_cast_passes_a_stop_through_when_present(registry, ctx) -> None:
     args = {"power_id": "fire", "x": 5, "y": 5, "pulses": 30}
     result = await run(registry, stopped_ctx, "cast", args)
     assert result == {
-        "ok": True,
+        "ok": False,
         "accepted_count": 12,
         "via": "click_action",
         "stopped": "error",

@@ -132,30 +132,42 @@ async def write_book(ctx: ToolContext, raw_args: BaseModel) -> ToolResult:
     author_name = await _author_display_name(ctx, args.author_actor_id)
     god_name = await _god_display_name(ctx)
 
-    path = await store.save(
-        book_id=book_id,
-        name=name,
-        kind=args.kind,
-        text=args.text,
-        author_name=author_name,
-        god_id=ctx.god.god_id,
-        god_name=god_name,
-        year=year,
-        record_rate_limit=ctx.god.role != Role.human,
-    )
+    result = {
+        "book_id": book_id,
+        "name": name,
+        "game_name": game_name,
+        "renamed": renamed,
+        "kind": args.kind.value,
+    }
+    try:
+        path = await store.save(
+            book_id=book_id,
+            name=name,
+            kind=args.kind,
+            text=args.text,
+            author_name=author_name,
+            god_id=ctx.god.god_id,
+            god_name=god_name,
+            year=year,
+            record_rate_limit=ctx.god.role != Role.human,
+        )
+    except OSError as exc:
+        logger.warning("could not save book %s (%s)", book_id, type(exc).__name__)
+        return ToolResult(
+            {
+                **result,
+                "file": None,
+                "saved": False,
+                "error": {
+                    "code": HubErrorCode.INTERNAL.value,
+                    "message": "book text could not be saved",
+                },
+            }
+        )
 
     await _append_bible_index(ctx, year=year, name=name, kind=args.kind, god_name=god_name)
 
-    return ToolResult(
-        {
-            "book_id": book_id,
-            "name": name,
-            "game_name": game_name,
-            "renamed": renamed,
-            "kind": args.kind.value,
-            "file": path.as_posix(),
-        }
-    )
+    return ToolResult({**result, "file": path.as_posix()})
 
 
 async def read_book(ctx: ToolContext, raw_args: BaseModel) -> ToolResult:
