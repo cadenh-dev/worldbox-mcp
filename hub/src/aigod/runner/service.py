@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from decimal import Decimal
+from functools import partial
 from importlib import import_module
 from math import isfinite
 from pathlib import Path
@@ -21,7 +22,7 @@ from aigod.runner.llm import (
     api_key,
     load_model_tables,
 )
-from aigod.runner.loop import GodLoop
+from aigod.runner.loop import MAX_OUTPUT_TOKENS, GodLoop, publish_stop
 
 logger = logging.getLogger(__name__)
 PRIORITY = 60
@@ -65,9 +66,15 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
 
     enabled = {}
     prices = {}
+    episode_cap = Decimal(str(config.runner.episode_budget_usd))
     for god_id, runner in runners.items():
         try:
             models = _check_models(runner, table)
+            _check_startup_budget(runner, models, episode_cap)
+        except InsufficientStartupBudget as exc:
+            logger.error("Runner %s disabled: %s", god_id, exc)
+            container.add_task(partial(publish_stop, container, god_id, "config", str(exc)))
+            continue
         except (ValueError, LlmRequestError) as exc:
             logger.error("Runner %s disabled: %s", god_id, exc)
             continue
@@ -111,10 +118,28 @@ def _check_models(runner: RunnerConfig, table: dict[str, Any]) -> dict[str, Mode
             import_module(price.adapter)
         except ImportError:
             raise ValueError(f"install the llm extra to use the {price.adapter} adapter") from None
-        if price.cost(price.max_input_tokens, 0) > Decimal(str(runner.budget_usd)):
-            raise ValueError(f"budget_usd cannot cover the maximum input cost for {model}")
         models[model] = price
     return models
+
+
+class InsufficientStartupBudget(Exception):
+    """A configured budget cannot cover one worst-case turn."""
+
+
+def _check_startup_budget(
+    runner: RunnerConfig, models: dict[str, ModelConfig], episode_cap: Decimal
+) -> None:
+    god_cap = Decimal(str(runner.budget_usd))
+    for model, price in models.items():
+        turn_cost = price.cost(price.max_input_tokens, MAX_OUTPUT_TOKENS)
+        if turn_cost > god_cap:
+            raise InsufficientStartupBudget(
+                f"budget_usd cannot cover one worst-case turn for {model}"
+            )
+        if turn_cost > episode_cap:
+            raise InsufficientStartupBudget(
+                f"episode_budget_usd cannot cover one worst-case turn for {model}"
+            )
 
 
 def _client(model: str, config: ModelConfig) -> AnthropicClient | OpenAICompatClient:

@@ -5,7 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+import traceback
+from collections.abc import Awaitable, Callable, Iterable, Mapping
 from typing import Any
 
 from aigod.contracts.config import DEFAULT_IMPORTANCE, RunnerConfig
@@ -13,12 +14,15 @@ from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Attribution, Event, EventSource
 from aigod.contracts.ports import LlmClient, LlmResponse, LlmToolCall
 from aigod.core.container import ServiceContainer
+from aigod.events.filters import EventFilter
+from aigod.events.subscriptions import SubscriptionStore
 from aigod.gods.registry import GodIdentity
 from aigod.mcp_server.pipeline import CallUsage
 from aigod.memory.journal.summary import memory_context
 from aigod.runner.budget import AccountingError, Budget, BudgetExceeded
 from aigod.runner.llm import ChatCompletion, LlmRequestError, Message
 from aigod.tools._registry import ToolResult
+from aigod.tools.events import STORE_PORT
 
 logger = logging.getLogger(__name__)
 
@@ -27,15 +31,16 @@ MAX_OUTPUT_TOKENS = 1024
 BACKOFF_S = (1.0, 2.0, 4.0)
 MIN_IMPORTANCE = 40
 EVENT_PAGE_SIZE = 50
-EVENT_PAGES_PER_FEED = 4
+EVENT_BUFFER_SIZE = 200
 MAJOR_TOOLS = frozenset({"prophesy", "start_war", "end_war"})
 MAJOR_EVENTS = frozenset(
     {"prophecy_declared", "prophecy_resolved", "diplomacy_war_started", "diplomacy_war_ended"}
 )
-EVENT_FILTERS = {
-    "important": {"min_importance": MIN_IMPORTANCE},
-    "major": {"types": sorted(MAJOR_EVENTS)},
-}
+
+
+class RunnerEventFilter(EventFilter):
+    def matches(self, event: Event) -> bool:
+        return event.importance >= MIN_IMPORTANCE or event.type in MAJOR_EVENTS
 
 
 class GodLoop:
@@ -55,17 +60,17 @@ class GodLoop:
         self.clients = clients
         self.budget = budget
         self.sleep = sleep
-        self._subscriptions: dict[str, str] = {}
+        self._subscription_id: str | None = None
         self._seen_events: dict[int, dict[str, Any]] = {}
         self._dropped = 0
 
     async def run(self) -> None:
         registry = self.container.get("god_registry")
+        unexpected_failures = 0
         try:
             while registry.is_enabled(self.god_id):
-                identity = registry.get(self.god_id)
                 try:
-                    await self.turn(identity)
+                    await self.turn(registry.get(self.god_id))
                 except BudgetExceeded as exc:
                     await self._publish_stop(f"{exc.scope}_budget", exc.message)
                     return
@@ -79,21 +84,34 @@ class GodLoop:
                         await self._publish_stop(reason, str(exc))
                         return
                     logger.warning("Runner %s: %s", self.god_id, exc)
+                except Exception as exc:
+                    detail = type(exc).__name__
+                    # Include frame locations only. Exception messages, source lines
+                    # and locals can contain provider payloads or credentials.
+                    frames = "\n".join(
+                        f'  File "{frame.f_code.co_filename}", line {line}, '
+                        f"in {frame.f_code.co_name}"
+                        for frame, line in traceback.walk_tb(exc.__traceback__)
+                    )
+                    logger.error(
+                        "Runner %s unexpected %s\nTraceback (most recent call last):\n%s",
+                        self.god_id,
+                        detail,
+                        frames,
+                    )
+                    unexpected_failures += 1
+                    if unexpected_failures == 5:
+                        await self._publish_stop("error", detail)
+                        return
+                    await self.sleep(min(60, 5 * 2 ** (unexpected_failures - 1)))
+                    continue
+                unexpected_failures = 0
                 await self.sleep(self.config.think_every_s)
         finally:
-            if registry.is_enabled(self.god_id):
-                for subscription_id in self._subscriptions.values():
-                    try:
-                        await self._call(
-                            registry.get(self.god_id),
-                            "unsubscribe",
-                            {"subscription_id": subscription_id},
-                        )
-                    except HubError as exc:
-                        if exc.code != HubErrorCode.NOT_FOUND:
-                            logger.warning(
-                                "Runner %s unsubscribe failed (%s)", self.god_id, exc.code
-                            )
+            try:
+                self._unsubscribe()
+            except HubError as exc:
+                logger.warning("Runner %s unsubscribe failed (%s)", self.god_id, exc.code)
 
     async def turn(self, identity: GodIdentity) -> None:
         self._check_budget()
@@ -110,20 +128,23 @@ class GodLoop:
             for spec in specs
         ]
         acting = {spec.name for spec in specs if spec.acting}
-        try:
-            messages = await self._context(identity, {spec.name for spec in specs})
-            events = list(self._seen_events.values())
-        finally:
-            self._seen_events.clear()
-            self._dropped = 0
+        messages = await self._context(identity, {spec.name for spec in specs})
 
         model = self.config.routine_model
-        if any(event["importance"] >= 70 or event["type"] in MAJOR_EVENTS for event in events):
+        if any(
+            event["importance"] >= 70 or event["type"] in MAJOR_EVENTS
+            for event in self._seen_events.values()
+        ):
             model = self.config.major_model
         completed: list[dict[str, Any]] = []
         remaining = MAX_TOOL_CALLS
+        delivered_context = False
         while remaining:
             reply = await self._chat(model, messages, tools)
+            if not delivered_context:
+                self._seen_events.clear()
+                self._dropped = 0
+                delivered_context = True
             self._check_budget()
             if model != self.config.major_model and any(
                 call.name in MAJOR_TOOLS for call in reply.tool_calls
@@ -182,55 +203,62 @@ class GodLoop:
         async def submit(max_tokens: int) -> LlmResponse:
             return await self.clients[model].chat(messages, tools, model, max_tokens)
 
-        # Providers tokenize differently. Use roughly four UTF-8 bytes per token
-        # for failed requests without usage. The budget caps this at the input limit.
-        payload = json.dumps(
-            {"messages": messages, "tools": tools, "model": model, "max_tokens": MAX_OUTPUT_TOKENS},
-            ensure_ascii=False,
-            separators=(",", ":"),
-        )
-        estimate = (len(payload.encode("utf-8")) + 3) // 4
         for delay in BACKOFF_S:
             try:
-                return await self.budget.request(
-                    self.god_id, model, MAX_OUTPUT_TOKENS, submit, estimated_input_tokens=estimate
-                )
+                return await self.budget.request(self.god_id, model, MAX_OUTPUT_TOKENS, submit)
             except LlmRequestError as exc:
                 if not exc.retryable:
                     raise
                 await self.sleep(delay)
-        return await self.budget.request(
-            self.god_id, model, MAX_OUTPUT_TOKENS, submit, estimated_input_tokens=estimate
-        )
+        return await self.budget.request(self.god_id, model, MAX_OUTPUT_TOKENS, submit)
 
     async def _drain_events(self, identity: GodIdentity) -> None:
-        for feed, event_filter in EVENT_FILTERS.items():
-            for _ in range(EVENT_PAGES_PER_FEED):
-                if feed not in self._subscriptions:
-                    result = await self._call(identity, "subscribe", {"filter": event_filter})
-                    self._subscriptions[feed] = result.data["subscription_id"]
-                try:
-                    result = await self._call(
-                        identity,
-                        "wait_events",
-                        {
-                            "subscription_id": self._subscriptions[feed],
-                            "timeout_s": 0,
-                            "max": EVENT_PAGE_SIZE,
-                        },
-                    )
-                except HubError as exc:
-                    if exc.code != HubErrorCode.NOT_FOUND:
-                        raise
-                    del self._subscriptions[feed]
-                    continue
-                self._dropped += result.data["dropped"]
-                page = result.data["events"]
-                if not page:
-                    break
-                for event in page:
-                    if feed == "important" or event["importance"] < MIN_IMPORTANCE:
-                        self._seen_events[event["seq"]] = event
+        for _ in range(EVENT_BUFFER_SIZE // EVENT_PAGE_SIZE):
+            if self._subscription_id is None:
+                self._subscribe()
+            try:
+                result = await self._call(
+                    identity,
+                    "wait_events",
+                    {
+                        "subscription_id": self._subscription_id,
+                        "timeout_s": 0,
+                        "max": EVENT_PAGE_SIZE,
+                    },
+                )
+            except HubError as exc:
+                if exc.code != HubErrorCode.NOT_FOUND:
+                    raise
+                self._unsubscribe()
+                continue
+            page = result.data["events"]
+            self._buffer_events(page, result.data["dropped"])
+            if not page:
+                break
+
+    def _subscribe(self) -> None:
+        if not self.container.contains(STORE_PORT):
+            store = SubscriptionStore(self.container.get("event_bus"))
+            self.container.set(STORE_PORT, store)
+        store = self.container.get(STORE_PORT)
+        self._subscription_id = store.subscribe(self.god_id, RunnerEventFilter())
+
+    def _unsubscribe(self) -> None:
+        if self._subscription_id is None:
+            return
+        try:
+            self.container.get(STORE_PORT).unsubscribe(self.god_id, self._subscription_id)
+        except HubError as exc:
+            if exc.code != HubErrorCode.NOT_FOUND:
+                raise
+        self._subscription_id = None
+
+    def _buffer_events(self, events: Iterable[dict[str, Any]], dropped: int) -> None:
+        self._seen_events.update((event["seq"], event) for event in events)
+        overflow = max(0, len(self._seen_events) - EVENT_BUFFER_SIZE)
+        for seq in sorted(self._seen_events)[:overflow]:
+            del self._seen_events[seq]
+        self._dropped += dropped + overflow
 
     async def _context(self, identity: GodIdentity, available: set[str]) -> list[Message]:
         who = (await self._call(identity, "whoami", {})).data
@@ -281,8 +309,7 @@ class GodLoop:
         except HubError as exc:
             return {"error": {"code": exc.code, "message": exc.message, "detail": exc.detail}}
         if call.name == "wait_events":
-            self._seen_events.update((event["seq"], event) for event in result.data["events"])
-            self._dropped += result.data["dropped"]
+            self._buffer_events(result.data["events"], result.data["dropped"])
         return result.data
 
     async def _call(
@@ -297,24 +324,28 @@ class GodLoop:
         return await pipeline.call(identity, name, args, via="runner", usage=usage)
 
     async def _publish_stop(self, reason: str, detail: str) -> None:
-        logger.warning("Runner %s stopped (%s): %s", self.god_id, reason, detail)
-        clock = self.container.get("clock")
-        await self.container.get("event_bus").publish(
-            Event(
-                seq=1,
-                type="runner_stopped",
-                source=EventSource.hub,
-                year=0,
-                game_time=0,
-                wall_time=clock.now_wall(),
-                rec_time=clock.rec_time(),
-                text=f"{self.god_id}: {detail}",
-                params={"god_id": self.god_id, "reason": reason, "detail": detail},
-                caused_by=self.god_id,
-                attribution=Attribution.direct,
-                importance=DEFAULT_IMPORTANCE,
-            )
+        await publish_stop(self.container, self.god_id, reason, detail)
+
+
+async def publish_stop(container: ServiceContainer, god_id: str, reason: str, detail: str) -> None:
+    logger.warning("Runner %s stopped (%s): %s", god_id, reason, detail)
+    clock = container.get("clock")
+    await container.get("event_bus").publish(
+        Event(
+            seq=1,
+            type="runner_stopped",
+            source=EventSource.hub,
+            year=0,
+            game_time=0,
+            wall_time=clock.now_wall(),
+            rec_time=clock.rec_time(),
+            text=f"{god_id}: {detail}",
+            params={"god_id": god_id, "reason": reason, "detail": detail},
+            caused_by=god_id,
+            attribution=Attribution.direct,
+            importance=DEFAULT_IMPORTANCE,
         )
+    )
 
 
 def _assistant_message(content: str | None, calls: list[LlmToolCall]) -> Message:

@@ -129,8 +129,6 @@ class Budget:
         model: str,
         max_tokens: int,
         chat: Callable[[int], Awaitable[LlmResponse]],
-        *,
-        estimated_input_tokens: int,
     ) -> LlmResponse:
         async with self._lock:
             if scope := self.exhausted(god_id):
@@ -160,19 +158,25 @@ class Budget:
             self._save(god_id, model, reserved)
             self._pending[god_id] = self._pending.get(god_id, Decimal(0)) + reserved
 
-        charged = price.cost(min(estimated_input_tokens, price.max_input_tokens), 0)
+        # Without reported usage, the full reservation bounds what may be billed.
+        charged = reserved
+        uncertain = True
         exceeded_bounds = False
         try:
             reply = await chat(max_tokens)
             charged = price.cost(reply.tokens_in, reply.tokens_out)
+            uncertain = False
             exceeded_bounds = (
                 reply.tokens_in > price.max_input_tokens or reply.tokens_out > max_tokens
             )
         except LlmRequestError as exc:
-            if not exc.uncertain_charge:
+            uncertain = exc.uncertain_charge
+            if not uncertain:
                 charged = Decimal(0)
             raise
         finally:
+            if uncertain:
+                logger.warning("Runner %s charge uncertain; retaining the reservation", god_id)
             async with self._lock:
                 self._pending[god_id] -= reserved
                 self._save(god_id, model, charged - reserved)
