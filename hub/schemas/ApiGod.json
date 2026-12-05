@@ -21,6 +21,11 @@
       "title": "Color Hex",
       "type": "string"
     },
+    "enabled": {
+      "default": true,
+      "title": "Enabled",
+      "type": "boolean"
+    },
     "god_id": {
       "pattern": "^[a-z][a-z0-9_]{1,31}$",
       "title": "God Id",
