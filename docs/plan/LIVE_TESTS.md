@@ -62,6 +62,16 @@ Run with the game closed or a world saved, on a read-only copy of `stats.s3db` (
 | h12 | After 60+ game years: `history_summary()` and `history_summary(kingdom_id=<a kingdom that fought>)` match the in-game history; `WorldYearly1` `wars_started`, `cities_created`, `cities_destroyed` are per-year flows (not monotonic); world `wars_ended` and `peaces_made` agree with the log; whether `diplomacy_war_started` rows name only the attacker in `kingdom_id`; `history_summary` takes under 2 s on a large log; `stats_series` on a long-lived kingdom's population returns at most 200 points with a plausible interval |
 | p07 | With the game running and a world loaded after an episode: `aigod thumbnail <episode>` writes `images/atlas.png` (whole map, kingdom colors, no UI) and `images/thumbnail.png` (1280x720, highlight scene, two portraits or color discs, readable title); afterwards the UI, map layers and camera are back as they were |
 
+## Audience, tools and overlay checks (added 2026-12-05)
+
+Run with `aigod serve` and a world loaded. Secrets come from the environment (CONTRACTS §9.4); check the hub log never shows them.
+
+| WP | What to confirm |
+|---|---|
+| h16b | Through MCP as a god: `unequip` a unit's weapon (the unit window shows the empty slot; 5 mana spent); `recolor_kingdom` a kingdom (map and banner color change; an index past the palette is BAD_ARGS and costs nothing); `list_plots` while a plot runs (it is listed with its progress) |
+| a04 | `uv sync --extra stt`; `uv run aigod voice --list-devices` lists the microphone; `uv run aigod voice --device <n>`: Enter starts and stops recording, a spoken line is spoken by the human god (overlay caption, `cues.jsonl`); silence sends nothing; Ctrl+C exits at once and the terminal works normally afterwards. With a model in `models.toml` and its key: `--mode command --voice-model <id>`, ask for an action, check the printed plan, answer `n` (nothing happens), then `y` (it runs). Once on Linux if a Linux PC is available |
+| x13 | In a browser or OBS: stop and restart the hub while the overlay is open (reconnect delays grow, no storm); delete a portrait file and restore it (the head recovers within 60 s); send 8 era titles quickly (at most 5 wait); open the family tree with `?refresh=5`, then stop the hub (the last tree stays with a "stale" note; `?refresh=1` refreshes every 5 s) |
+
 ## Milestones
 
 - **M0:** f05 passed; f04 live-verified.
