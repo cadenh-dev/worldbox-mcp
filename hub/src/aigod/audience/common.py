@@ -7,7 +7,6 @@ import math
 import re
 import time
 import unicodedata
-import weakref
 from collections import OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -51,12 +50,12 @@ class CleanChat:
 
 
 def clean_chat_text(raw: str, max_len: int = MAX_CHAT_TEXT_LEN) -> str:
-    """Strip URLs, Cc/Cf characters, collapse whitespace, strip, and truncate."""
-    without_urls = _URL_RE.sub("", raw)
+    """Remove Cc/Cf/Cs characters, then URLs, and normalize and cap the text."""
     without_controls = "".join(
-        ch for ch in without_urls if unicodedata.category(ch) not in ("Cc", "Cf")
+        ch for ch in raw if unicodedata.category(ch) not in ("Cc", "Cf", "Cs")
     )
-    collapsed = _WHITESPACE_RE.sub(" ", without_controls).strip()
+    without_urls = _URL_RE.sub("", without_controls)
+    collapsed = _WHITESPACE_RE.sub(" ", without_urls).strip()
     return collapsed[:max_len]
 
 
@@ -130,55 +129,32 @@ class ChatFilter:
 
 
 @dataclass
-class _WorldTimeState:
-    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    fetched_at: float = float("-inf")
-    year: int = 0
-    game_time: float = 0.0
+class WorldTimeCache:
+    """Cache the current bridge's world time for one chat pump."""
+
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    _bridge: BridgePort | None = None
+    _fetched_at: float = float("-inf")
+    _world_time: tuple[int, float] = (0, 0.0)
+
+    async def read(
+        self,
+        bridge: BridgePort | None,
+        *,
+        now: Callable[[], float],
+    ) -> tuple[int, float]:
+        async with self._lock:
+            if bridge is self._bridge and now() - self._fetched_at < WORLD_TIME_CACHE_TTL_S:
+                return self._world_time
+            self._world_time = await _fetch_world_time(bridge)
+            self._bridge = bridge
+            self._fetched_at = now()
+            return self._world_time
 
 
-_WEAK_TIME_CACHE: weakref.WeakKeyDictionary[Any, _WorldTimeState] = weakref.WeakKeyDictionary()
-_FALLBACK_TIME_CACHE: dict[int, _WorldTimeState] = {}
-
-
-def _time_state_for(bridge: BridgePort) -> _WorldTimeState:
-    try:
-        state = _WEAK_TIME_CACHE.get(bridge)
-        if state is None:
-            state = _WorldTimeState()
-            _WEAK_TIME_CACHE[bridge] = state
-        return state
-    except TypeError:
-        key = id(bridge)
-        state = _FALLBACK_TIME_CACHE.get(key)
-        if state is None:
-            if len(_FALLBACK_TIME_CACHE) >= 256:
-                _FALLBACK_TIME_CACHE.clear()
-            state = _WorldTimeState()
-            _FALLBACK_TIME_CACHE[key] = state
-        return state
-
-
-async def _read_world_time(
-    bridge: BridgePort | None,
-    *,
-    now: Callable[[], float],
-) -> tuple[int, float]:
+async def _fetch_world_time(bridge: BridgePort | None) -> tuple[int, float]:
     if bridge is None:
         return 0, 0.0
-    state = _time_state_for(bridge)
-    async with state.lock:
-        current = now()
-        if (current - state.fetched_at) < WORLD_TIME_CACHE_TTL_S:
-            return state.year, state.game_time
-        year, game_time = await _fetch_world_time(bridge)
-        state.fetched_at = now()
-        state.year = year
-        state.game_time = game_time
-        return year, game_time
-
-
-async def _fetch_world_time(bridge: BridgePort) -> tuple[int, float]:
     try:
         result = await bridge.call("aigod_world_time", {})
     except Exception:
@@ -198,11 +174,15 @@ async def publish_chat(
     bridge: BridgePort | None,
     chat: CleanChat,
     *,
+    cache: WorldTimeCache | None = None,
     now: Callable[[], float] | None = None,
 ) -> Event:
-    """Publish one cleaned chat message as an `audience_message` hub event."""
+    """Publish a chat event. Reuse a cache across messages in a chat pump."""
     clock = time.monotonic if now is None else now
-    year, game_time = await _read_world_time(bridge, now=clock)
+    if cache is None:
+        year, game_time = await _fetch_world_time(bridge)
+    else:
+        year, game_time = await cache.read(bridge, now=clock)
     params: dict[str, object] = {
         "platform": chat.platform,
         "user": chat.user,

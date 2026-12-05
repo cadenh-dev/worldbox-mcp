@@ -12,6 +12,7 @@ from aigod.audience.common import (
     ChatFilter,
     ChatMessage,
     CleanChat,
+    WorldTimeCache,
     clean_chat_text,
     clean_user,
     parse_command,
@@ -36,6 +37,15 @@ def test_clean_chat_text_rules() -> None:
     assert len(clean_chat_text("a" * 300)) == 200
     assert clean_chat_text("a" * 300) == "a" * 200
     assert len(clean_user("b" * 80)) == 40
+
+
+@pytest.mark.parametrize("url", ["http\u200b://x.y/z", "www\u200b.example.com"])
+def test_clean_chat_text_removes_controls_before_urls(url: str) -> None:
+    assert clean_chat_text(f"see {url} now") == "see now"
+
+
+def test_clean_chat_text_removes_lone_surrogates() -> None:
+    assert clean_chat_text(f"be{chr(0xD800)}fore") == "before"
 
 
 @pytest.mark.parametrize(
@@ -221,6 +231,7 @@ async def test_publish_chat_bridge_failure_defaults_to_zero(tmp_path: Path) -> N
 async def test_publish_chat_caches_world_time_for_burst(tmp_path: Path) -> None:
     bus = _make_bus(tmp_path)
     bridge = _RecordingBridge(year=12, game_time=99.0)
+    cache = WorldTimeCache()
     clock = 100.0
 
     def fake_now() -> float:
@@ -235,7 +246,7 @@ async def test_publish_chat_caches_world_time_for_burst(tmp_path: Path) -> None:
         args=None,
     )
     for _ in range(20):
-        event = await publish_chat(bus, bridge, chat, now=fake_now)
+        event = await publish_chat(bus, bridge, chat, cache=cache, now=fake_now)
         assert event.year == 12
         assert event.game_time == 99.0
     assert len(bridge.calls) == 1
@@ -243,6 +254,6 @@ async def test_publish_chat_caches_world_time_for_burst(tmp_path: Path) -> None:
     # After 1 second, the next message refreshes world time.
     clock = 101.0
     bridge.year = 13
-    refreshed = await publish_chat(bus, bridge, chat, now=fake_now)
+    refreshed = await publish_chat(bus, bridge, chat, cache=cache, now=fake_now)
     assert refreshed.year == 13
     assert len(bridge.calls) == 2

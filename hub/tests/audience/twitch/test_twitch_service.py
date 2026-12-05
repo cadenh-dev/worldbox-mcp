@@ -9,6 +9,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from fakes.client import FakeBridgeClient
+from fakes.fake_bridge import make_app
+from fakes.world_fixture import make_world
 
 from aigod.audience.common import ChatMessage
 from aigod.audience.twitch import service as twitch_service
@@ -227,6 +230,35 @@ async def test_service_skips_failing_message_without_crashing(
     rows = list(JsonlReader(episode.path / "events.jsonl", Event))
     assert [row.params["user"] for row in rows] == ["Two"]
     assert "twitch message processing failed" in caplog.text
+
+
+async def test_service_resolves_bridge_at_each_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _set_twitch_env(monkeypatch)
+    episode, bus = _make_bus(tmp_path)
+    container = ServiceContainer()
+    container.set("event_bus", bus)
+    config = _hub_config(
+        tmp_path,
+        AudienceConfig(enabled=True, platforms=["twitch"], twitch_channel="worldbox"),
+    )
+    world = make_world()
+    world.year, world.game_time = 17, 123.5
+
+    async with FakeBridgeClient(make_app(world)) as bridge:
+
+        class LateBridgeSource(_FakeSource):
+            async def stream(self) -> AsyncIterator[ChatMessage]:
+                yield ChatMessage("twitch", "One", "1", "before bridge")
+                container.set("bridge_port", bridge)
+                yield ChatMessage("twitch", "Two", "2", "after bridge")
+
+        twitch_service.provide(container, config, source_factory=lambda *_: LateBridgeSource([]))
+        await container.task_factories[0]()
+
+    rows = list(JsonlReader(episode.path / "events.jsonl", Event))
+    assert [(row.year, row.game_time) for row in rows] == [(0, 0.0), (17, 123.5)]
 
 
 async def test_service_task_catches_source_crash(

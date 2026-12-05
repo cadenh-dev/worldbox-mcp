@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 import importlib
 import logging
+from asyncio import wait_for
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
+from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
 from aigod.audience.common import ChatMessage
@@ -16,19 +19,19 @@ logger = logging.getLogger(__name__)
 _REQUIRED_ENV_VARS = ("TWITCH_TOKEN", "TWITCH_CLIENT_ID", "TWITCH_CLIENT_SECRET")
 _INITIAL_BACKOFF_S = 2.0
 _MAX_BACKOFF_S = 60.0
-_AUTH_REVOCATION_STATUSES = frozenset({"authorization_revoked", "user_removed"})
-
-_STOP = object()
+_MESSAGE_QUEUE_SIZE = 1000
+_SESSION_IDLE_TIMEOUT_S = 60.0
 
 
 class _TwitchPermanentError(Exception):
     """Non-retryable configuration or authentication failure."""
 
 
-@dataclass(frozen=True, slots=True)
-class _SessionEnded:
-    reason: str
-    status: str | None = None
+class _SessionEnded(StrEnum):
+    SHUTDOWN = "shutdown"
+    SOCKET_CLOSED = "websocket closed"
+    SUBSCRIPTION_REVOKED = "subscription revoked"
+    IDLE_TIMEOUT = "no websocket activity"
 
 
 @dataclass(frozen=True, repr=False, slots=True)
@@ -79,7 +82,12 @@ class ChatSource(Protocol):
 def chat_message_from_payload(payload: Any) -> ChatMessage:
     """Convert a twitchio `ChatMessage` payload (or compatible object) to `ChatMessage`."""
     chatter = payload.chatter
-    raw_name = getattr(chatter, "name", None) or getattr(chatter, "display_name", None) or ""
+    display_name = getattr(chatter, "display_name", None)
+    raw_name = (
+        display_name
+        if isinstance(display_name, str) and display_name.strip()
+        else getattr(chatter, "name", None) or ""
+    )
     raw_id = getattr(chatter, "id", None)
     user_id = str(raw_id) if raw_id is not None and str(raw_id) != "" else None
     text = str(getattr(payload, "text", ""))
@@ -106,22 +114,27 @@ class TwitchIoSource:
         self._sleep = sleep
         self._closed = False
         self._client: Any | None = None
-        self._active_queue: asyncio.Queue[Any] | None = None
+        self._active_queue: asyncio.Queue[ChatMessage | _SessionEnded] | None = None
+        self._dropped_messages = 0
 
     async def stream(self) -> AsyncIterator[ChatMessage]:
         """Yield `ChatMessage` objects until closed or stopped by an auth error."""
         backoff_s = _INITIAL_BACKOFF_S
+        token = self._credentials.token
+        refresh = self._credentials.refresh_token or ""
         while not self._closed:
             try:
                 twitchio_mod = importlib.import_module("twitchio")
             except ImportError:
                 logger.error("twitch adapter requires the audience extra: uv sync --extra audience")
                 return
+            logging.getLogger("twitchio.authentication.tokens").addFilter(_safe_token_log)
 
-            queue: asyncio.Queue[Any] = asyncio.Queue()
+            queue: asyncio.Queue[ChatMessage | _SessionEnded] = asyncio.Queue(
+                maxsize=_MESSAGE_QUEUE_SIZE
+            )
             self._active_queue = queue
-            client: Any | None = None
-            should_retry = False
+            bot_id: str | None = None
 
             try:
                 client = twitchio_mod.Client(
@@ -129,48 +142,64 @@ class TwitchIoSource:
                     client_secret=self._credentials.client_secret,
                 )
                 self._client = client
-                _bind_listeners(client, queue)
-
-                validated = await client.add_token(
-                    self._credentials.token,
-                    self._credentials.refresh_token or "",
-                )
-                bot_id = getattr(validated, "user_id", None)
-                if not bot_id:
+                validated = await client.add_token(token, refresh)
+                user_id = getattr(validated, "user_id", None)
+                if not user_id:
                     raise _TwitchPermanentError("twitch token is not a valid user access token")
-                bot_id_str = str(bot_id)
+                bot_id = str(user_id)
 
-                users = await client.fetch_users(logins=[self._channel], token_for=bot_id_str)
+                # TwitchIO 3.3.2 skips scoped token lookup until an app token is set.
+                try:
+                    await client.login(load_tokens=False, save_tokens=False)
+                except twitchio_mod.HTTPException as exc:
+                    if exc.status == 400:
+                        raise _TwitchPermanentError("twitch app credentials rejected") from None
+                    raise
+                users = await client.fetch_users(logins=[self._channel], token_for=bot_id)
                 if not users:
-                    raise _TwitchPermanentError(f"twitch channel {self._channel!r} not found")
+                    raise _TwitchPermanentError("twitch channel not found")
                 broadcaster_id = str(users[0].id)
 
+                self._bind_listeners(client, bot_id, queue)
                 subscription = twitchio_mod.eventsub.ChatMessageSubscription(
                     broadcaster_user_id=broadcaster_id,
-                    user_id=bot_id_str,
+                    user_id=bot_id,
                 )
-                await client.subscribe_websocket(subscription, token_for=bot_id_str)
-                backoff_s = _INITIAL_BACKOFF_S
+                await client.subscribe_websocket(subscription, token_for=bot_id)
 
+                timeout = _SESSION_IDLE_TIMEOUT_S
                 while not self._closed:
-                    item = await queue.get()
-                    if item is _STOP:
+                    if bot_id not in client.tokens:
+                        raise _TwitchPermanentError("twitch user token is no longer valid")
+                    try:
+                        item = await wait_for(queue.get(), timeout)
+                    except TimeoutError:
+                        timeout = _keepalive_time_left(client, bot_id)
+                        if timeout > 0:
+                            continue
+                        item = _SessionEnded.IDLE_TIMEOUT
+                    else:
+                        queue.task_done()
+
+                    if item is _SessionEnded.SHUTDOWN:
                         return
                     if isinstance(item, _SessionEnded):
-                        if self._is_permanent_session_end(client, bot_id_str, item):
-                            logger.error(
-                                "twitch chat stopped permanently (%s)",
-                                item.status or item.reason,
-                            )
-                            return
-                        should_retry = True
+                        if item is _SessionEnded.SUBSCRIPTION_REVOKED:
+                            raise _TwitchPermanentError("twitch chat subscription revoked")
+                        if bot_id not in client.tokens:
+                            raise _TwitchPermanentError("twitch user token is no longer valid")
+                        logger.warning(
+                            "twitch session ended (%s); reconnecting in %.0fs", item, backoff_s
+                        )
                         break
+                    backoff_s = _INITIAL_BACKOFF_S
+                    timeout = _SESSION_IDLE_TIMEOUT_S
                     yield item
 
             except asyncio.CancelledError:
                 raise
             except _TwitchPermanentError as exc:
-                logger.error("twitch chat stopped: %s", self._redact(str(exc)))
+                logger.error("twitch chat stopped: %s", exc)
                 return
             except Exception as exc:
                 if _is_auth_error(exc, twitchio_mod):
@@ -185,14 +214,19 @@ class TwitchIoSource:
                     type(exc).__name__,
                     backoff_s,
                 )
-                should_retry = True
             finally:
                 self._active_queue = None
+                client = self._client
                 self._client = None
                 if client is not None:
+                    # TwitchIO may have rotated the credentials for this user.
+                    if not self._closed and bot_id is not None:
+                        latest = client.tokens.get(bot_id)
+                        if latest is not None:
+                            token, refresh = latest["token"], latest["refresh"]
                     await _close_client(client)
 
-            if self._closed or not should_retry:
+            if self._closed:
                 return
             sleep_fn = asyncio.sleep if self._sleep is None else self._sleep
             await sleep_fn(backoff_s)
@@ -202,60 +236,74 @@ class TwitchIoSource:
         """Stop streaming and close any active twitchio client."""
         self._closed = True
         queue = self._active_queue
-        if queue is not None:
-            queue.put_nowait(_STOP)
+        if queue is not None and queue.empty():
+            queue.put_nowait(_SessionEnded.SHUTDOWN)
         client = self._client
         self._client = None
         if client is not None:
             await _close_client(client)
 
-    def _is_permanent_session_end(
+    def _bind_listeners(
         self,
         client: Any,
         bot_id: str,
-        ended: _SessionEnded,
-    ) -> bool:
-        if ended.status in _AUTH_REVOCATION_STATUSES:
-            return True
-        tokens = getattr(client, "tokens", None)
-        return isinstance(tokens, Mapping) and bot_id not in tokens
+        queue: asyncio.Queue[ChatMessage | _SessionEnded],
+    ) -> None:
+        ended = False
 
-    def _redact(self, text: str) -> str:
-        for secret in (
-            self._credentials.token,
-            self._credentials.client_secret,
-            self._credentials.refresh_token,
-        ):
-            if secret:
-                text = text.replace(secret, "***")
-        return text
+        def enqueue(item: ChatMessage | _SessionEnded) -> None:
+            if queue.full():
+                queue.get_nowait()
+                queue.task_done()
+                self._dropped_messages += 1
+                if self._dropped_messages % 100 == 0:
+                    logger.warning("twitch chat queue dropped %d messages", self._dropped_messages)
+            queue.put_nowait(item)
+
+        def end(reason: _SessionEnded) -> None:
+            nonlocal ended
+            if not ended and not self._closed:
+                ended = True
+                enqueue(reason)
+
+        async def on_message(payload: Any) -> None:
+            if ended or self._closed:
+                return
+            try:
+                msg = chat_message_from_payload(payload)
+            except Exception:
+                logger.warning("twitch payload conversion failed")
+                return
+            enqueue(msg)
+
+        async def on_ws_closed(_payload: Any) -> None:
+            # TwitchIO also announces closes during its own socket handoff.
+            if not _websockets(client, bot_id):
+                end(_SessionEnded.SOCKET_CLOSED)
+
+        async def on_sub_revoked(_payload: Any) -> None:
+            end(_SessionEnded.SUBSCRIPTION_REVOKED)
+
+        client.add_listener(on_message, event="event_message")
+        client.add_listener(on_ws_closed, event="event_websocket_closed")
+        client.add_listener(on_sub_revoked, event="event_subscription_revoked")
 
 
-def _bind_listeners(client: Any, queue: asyncio.Queue[Any]) -> None:
-    async def on_message(payload: Any) -> None:
-        try:
-            msg = chat_message_from_payload(payload)
-        except Exception:
-            logger.warning("twitch payload conversion failed", exc_info=True)
-            return
-        await queue.put(msg)
+def _websockets(client: Any, bot_id: str) -> tuple[Any, ...]:
+    # TwitchIO 3.3.2 has no public socket or keepalive accessor for Client.
+    return tuple(client._websockets.get(bot_id, {}).values())
 
-    async def on_ws_closed(payload: Any = None) -> None:
-        del payload
-        await queue.put(_SessionEnded(reason="websocket_closed"))
 
-    async def on_sub_revoked(payload: Any = None) -> None:
-        status = getattr(payload, "status", None)
-        await queue.put(
-            _SessionEnded(
-                reason="subscription_revoked",
-                status=str(status) if status is not None else None,
-            )
-        )
-
-    client.add_listener(on_message, event="event_message")
-    client.add_listener(on_ws_closed, event="event_websocket_closed")
-    client.add_listener(on_sub_revoked, event="event_subscription_revoked")
+def _keepalive_time_left(client: Any, bot_id: str) -> float:
+    current = datetime.now()
+    return max(
+        (
+            _SESSION_IDLE_TIMEOUT_S - (current - socket._last_keepalive).total_seconds()
+            for socket in _websockets(client, bot_id)
+            if socket._last_keepalive is not None
+        ),
+        default=0.0,
+    )
 
 
 def _is_auth_error(exc: BaseException, twitchio_mod: Any) -> bool:
@@ -272,16 +320,25 @@ def _is_auth_error(exc: BaseException, twitchio_mod: Any) -> bool:
     return isinstance(status, int) and status in (401, 403)
 
 
+def _safe_token_log(record: logging.LogRecord) -> bool:
+    # The revalidation error can contain an OAuth URL with credentials.
+    return not str(record.msg).startswith("Unable to reach Twitch to revalidate tokens:")
+
+
 async def _close_client(client: Any) -> None:
-    close_fn = getattr(client, "close", None)
-    if close_fn is None:
-        return
+    # Client.close only closes sockets. An in-flight reconnect could open a new one.
+    reconnects = [
+        task
+        for sockets in client._websockets.values()
+        for socket in sockets.values()
+        for task in socket._connection_tasks
+    ]
+    for task in reconnects:
+        task.cancel()
     try:
-        await close_fn(save_tokens=False)
-    except TypeError:
-        try:
-            await close_fn()
-        except Exception:
-            logger.debug("twitch client close failed", exc_info=True)
+        await client.close(save_tokens=False)
     except Exception:
-        logger.debug("twitch client close failed", exc_info=True)
+        logger.debug("twitch client close failed")
+    finally:
+        if reconnects:
+            await asyncio.gather(*reconnects, return_exceptions=True)
