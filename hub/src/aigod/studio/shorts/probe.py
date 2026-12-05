@@ -71,8 +71,11 @@ def probe_video(
     try:
         proc = fn(
             cmd,
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=FFPROBE_TIMEOUT_S,
             check=False,
         )

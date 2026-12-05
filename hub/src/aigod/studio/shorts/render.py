@@ -177,8 +177,11 @@ def _run_ffmpeg_in_worker(
         return fn(
             command,
             cwd=str(cwd),
+            stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout_s,
             check=False,
         )
@@ -257,8 +260,8 @@ def export_shorts(
         error: str | None = None
         with tempfile.TemporaryDirectory(prefix="aigod-shorts-") as tmp_dir:
             work_dir = Path(tmp_dir)
-            (work_dir / ASS_FILENAME).write_text(item.ass_text, encoding="utf-8", newline="\n")
             try:
+                (work_dir / ASS_FILENAME).write_text(item.ass_text, encoding="utf-8", newline="\n")
                 proc = _run_ffmpeg_in_worker(item.command, work_dir, timeout_s, runner)
                 if proc.returncode == 0:
                     ok = True
