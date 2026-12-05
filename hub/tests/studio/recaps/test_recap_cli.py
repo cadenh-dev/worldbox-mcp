@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -14,10 +15,12 @@ from recaps_support import (
     write_sheet,
 )
 
+from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core import cli
 from aigod.memory.journal.store import JournalStore
 from aigod.studio.characters.store import CharacterStore
 from aigod.studio.recaps.script import CLOSER_TEXT, OPENER_TEXT
+from aigod.studio.tts import NullTts
 
 GODS_WITH_NARRATOR = """\
 [[god]]
@@ -37,7 +40,7 @@ persona = "narrator"
 
 
 def test_cli_recap_writes_all_outputs_with_null_engine(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     root = tmp_path / "repo"
     config_dir = make_config_dir(root, gods_toml=GODS_WITH_NARRATOR)
@@ -52,6 +55,9 @@ def test_cli_recap_writes_all_outputs_with_null_engine(
         "ignis",
         f"## Episode {ep.record.episode_id} (2026-12-05)\n- Burned the northern bridge.\n",
     )
+    tts_tmp = tmp_path / "tts-temp"
+    tts_tmp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tts_tmp))
 
     code = cli.main(
         [
@@ -71,6 +77,7 @@ def test_cli_recap_writes_all_outputs_with_null_engine(
     assert md_path.is_file()
     assert json_path.is_file()
     assert wav_path.is_file()
+    assert not list(tts_tmp.iterdir())
 
     md_text = md_path.read_text(encoding="utf-8")
     assert OPENER_TEXT in md_text
@@ -93,6 +100,37 @@ def test_cli_recap_writes_all_outputs_with_null_engine(
     assert str(json_path) in out
     assert str(wav_path) in out
     assert "words" in out
+
+
+def test_cli_recap_cleans_up_wavs_when_synthesis_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repo"
+    config_dir = make_config_dir(root)
+    ep = make_episode(root)
+    tts_tmp = tmp_path / "tts-temp"
+    tts_tmp.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(tts_tmp))
+
+    synthesize = NullTts.synthesize
+
+    async def fail_on_closer(
+        self: NullTts, text: str, voice: str, *, speed: float = 1.0, pitch: float = 0.0
+    ) -> Path:
+        if text == CLOSER_TEXT:
+            assert list(tts_tmp.rglob("*.wav"))
+            raise HubError(HubErrorCode.GAME_REJECTED, "synthesis failed")
+        return await synthesize(self, text, voice, speed=speed, pitch=pitch)
+
+    monkeypatch.setattr(NullTts, "synthesize", fail_on_closer)
+
+    code = cli.main(
+        ["recap", ep.record.episode_id, "--engine", "null", "--config-dir", str(config_dir)]
+    )
+
+    assert code == 1
+    assert "synthesis failed" in capsys.readouterr().err
+    assert not list(tts_tmp.iterdir())
 
 
 def test_cli_recap_no_audio_and_empty_episode_by_folder(

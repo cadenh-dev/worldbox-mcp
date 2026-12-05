@@ -98,9 +98,9 @@ def test_template_writer_drops_lowest_score_highlights_before_gods() -> None:
     # highlight (h3) brings total <= 225 while keeping h1, h2, and the god line.
     words_52 = " ".join(["ember"] * 52)
     highlights = (
-        make_highlight("h1", score=95.0, title=f"First {words_52}", start_year=1),
-        make_highlight("h2", score=80.0, title=f"Second {words_52}", start_year=2),
         make_highlight("h3", score=60.0, title=f"Third {words_52}", start_year=3),
+        make_highlight("h2", score=80.0, title=f"Second {words_52}", start_year=2),
+        make_highlight("h1", score=95.0, title=f"First {words_52}", start_year=1),
     )
     gods = (GodSummary(god_id="ignis", name="Ignis", summary_bullet=f"Summary {words_52}"),)
     facts = RecapFacts(episode_id="20261205-120000-order", highlights=highlights, gods=gods)

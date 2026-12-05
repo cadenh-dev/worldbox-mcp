@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Protocol, runtime_checkable
 
-from aigod.studio.recaps.facts import RecapFacts
+from aigod.studio.recaps.facts import RecapFacts, highlight_sort_key
 
 logger = logging.getLogger(__name__)
 
@@ -92,7 +92,7 @@ class TemplateWriter:
         closer = RecapLine(RecapLineKind.closer, CLOSER_TEXT)
 
         highlight_lines: list[RecapLine] = []
-        for highlight in facts.highlights:
+        for highlight in sorted(facts.highlights, key=highlight_sort_key):
             title = clean_markdown_text(highlight.title)
             if not title:
                 continue

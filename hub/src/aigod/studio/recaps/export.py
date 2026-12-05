@@ -136,12 +136,14 @@ async def export_recap(
     wav_path: Path | None = None
     duration_s: float | None = None
     if not no_audio:
-        tts_engine = (
-            engine
-            if engine is not None
-            else create_tts_engine(voice.engine, device=tts_config.device)
-        )
-        wav_path, timings = await render_audio(lines, tts_engine, voice, wav_target)
+        if engine is None:
+            with tempfile.TemporaryDirectory() as tmp:
+                tts_engine = create_tts_engine(
+                    voice.engine, device=tts_config.device, output_dir=Path(tmp)
+                )
+                wav_path, timings = await render_audio(lines, tts_engine, voice, wav_target)
+        else:
+            wav_path, timings = await render_audio(lines, engine, voice, wav_target)
         duration_s = wav_duration(wav_path)
 
     _atomic_write_text(md_path, _render_markdown(lines))

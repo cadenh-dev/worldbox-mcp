@@ -52,6 +52,7 @@ def resolve_narrator_voice(
     override = engine_override.strip().lower() if engine_override else None
     fallback_engine = override or tts_config.engine
 
+    # "First enabled narrator" means the first identity with role narrator in gods.toml.
     for entry in gods:
         if entry.role != Role.narrator:
             continue

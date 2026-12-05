@@ -41,6 +41,11 @@ class RecapFacts:
     gods: tuple[GodSummary, ...]
 
 
+def highlight_sort_key(highlight: Highlight) -> tuple[float, int, str]:
+    """Rank highlights by descending score, then by start year and ID."""
+    return (-highlight.score, highlight.start_year, highlight.highlight_id)
+
+
 def read_top_highlights(
     episode_path: str | Path, *, limit: int = TOP_HIGHLIGHTS
 ) -> list[Highlight]:
@@ -59,7 +64,7 @@ def read_top_highlights(
         items = _HIGHLIGHTS_ADAPTER.validate_json(raw)
     except (json.JSONDecodeError, ValidationError):
         return []
-    items.sort(key=lambda h: (-h.score, h.start_year, h.highlight_id))
+    items.sort(key=highlight_sort_key)
     return items[:limit]
 
 
