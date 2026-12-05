@@ -15,7 +15,7 @@ error code.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import ValidationError
@@ -48,6 +48,8 @@ from aigod.rules.triggers.models import (
 logger = logging.getLogger(__name__)
 
 INTENT_KEY = "intent"
+# Finished records kept per god in `rules.json`; older ones are dropped on save.
+FINISHED_KEPT = 100
 
 
 @dataclass
@@ -124,9 +126,31 @@ class TriggerManager:
                     "created_year": record.created_year,
                     "last_event_seq": record.last_event_seq,
                 }
-                for rule_id, record in self._records.items()
+                for rule_id, record in self._kept()
             },
         }
+
+    def _kept(self) -> list[tuple[str, TriggerRecord]]:
+        """The records `rules.json` holds: every armed one and the newest finished ones.
+
+        A finished record (`fired`, `cancelled`, `expired`) stays only while it is
+        among the newest `FINISHED_KEPT` of its god, so the file cannot grow forever.
+        A fire that is still provisional keeps its slot for the rollback.
+        """
+        kept: list[tuple[str, TriggerRecord]] = []
+        finished: dict[str, list[tuple[str, TriggerRecord]]] = {}
+        for rule_id, record in self._records.items():
+            armed = record.rule.state == TriggerState.armed
+            if armed or rule_id in self._pending_terminal_fires:
+                kept.append((rule_id, record))
+            else:
+                finished.setdefault(record.rule.god_id, []).append((rule_id, record))
+        for rows in finished.values():
+            rows.sort(key=lambda row: _number(row[0]), reverse=True)
+            kept.extend(rows[:FINISHED_KEPT])
+        # Creation order in the file: `_load` rebuilds the records in this order.
+        kept.sort(key=lambda row: _number(row[0]))
+        return kept
 
     async def _save(self) -> None:
         self._state.set(RULE_KEY, self._dump())
@@ -214,14 +238,24 @@ class TriggerManager:
         offset: int,
         see_all: bool,
     ) -> tuple[list[TriggerRecord], bool]:
-        """A page of triggers: the caller's own, or all of them when `see_all`."""
+        """A page of triggers: the caller's own, or all of them when `see_all`.
+
+        The state is a read-time view: an armed trigger whose expiry has passed
+        lists as `expired`, before the year tick makes the transition real.
+        """
+        year = self._engine.year
         rows = [
             record
             for record in self._records.values()
             if (see_all or record.rule.god_id == identity.god_id)
-            and (state is None or record.rule.state == state)
+            and (state is None or _listed_state(record.rule, year) == state)
         ]
-        page = rows[offset : offset + limit]
+        page: list[TriggerRecord] = []
+        for record in rows[offset : offset + limit]:
+            listed = _listed_state(record.rule, year)
+            if listed != record.rule.state:
+                record = replace(record, rule=record.rule.model_copy(update={"state": listed}))
+            page.append(record)
         return page, offset + limit < len(rows)
 
     async def cancel(self, identity: GodIdentity, rule_id: str) -> TriggerRecord:
@@ -384,6 +418,21 @@ class TriggerManager:
 
 def _bad(message: str) -> HubError:
     return HubError(HubErrorCode.BAD_ARGS, message)
+
+
+def _listed_state(rule: TriggerRule, year: int | None) -> TriggerState:
+    """The state a reader sees: an armed trigger past its expiry has expired.
+
+    A read-time view only. The year tick makes the transition real and saves it.
+    """
+    expires = rule.expires_year
+    expired = (
+        rule.state == TriggerState.armed
+        and expires is not None
+        and year is not None
+        and year > expires
+    )
+    return TriggerState.expired if expired else rule.state
 
 
 def _without_intent(args: dict[str, Any]) -> dict[str, Any]:

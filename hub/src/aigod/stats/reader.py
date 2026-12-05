@@ -235,16 +235,18 @@ class StatsReader:
         `[from_timestamp, to_timestamp)` in game seconds. With
         `kingdom_id` only rows that name that kingdom count; a row whose
         `kingdom_id` is null never matches one. Every requested asset id
-        is a key of the result, 0 when no row matches. Blocking like
+        is a key of the result, 0 when no row matches; an empty
+        `asset_ids` is an empty result and reads no database. Blocking like
         every method here; async callers run it with `asyncio.to_thread`.
         """
         if isinstance(asset_ids, (str, bytes)) or not isinstance(asset_ids, Sequence):
             raise HubError(HubErrorCode.BAD_ARGS, "asset_ids must be a sequence of strings")
         ids = list(dict.fromkeys(asset_ids))
-        if not ids or not all(isinstance(asset, str) and asset for asset in ids):
-            raise HubError(
-                HubErrorCode.BAD_ARGS, "asset_ids must be a non-empty sequence of strings"
-            )
+        if not ids:
+            # No asset asked, no asset counted: an empty list reads no database.
+            return {}
+        if not all(isinstance(asset, str) and asset for asset in ids):
+            raise HubError(HubErrorCode.BAD_ARGS, "asset_ids must hold non-empty strings")
         for name, bound in (
             ("from_timestamp", from_timestamp),
             ("to_timestamp", to_timestamp),

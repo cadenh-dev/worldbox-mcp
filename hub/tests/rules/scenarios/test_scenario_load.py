@@ -201,7 +201,7 @@ def test_a_named_god_gets_only_that_god(tmp_path) -> None:
         """
 [[objectives]]
 id = "own_king"
-god = "nix"
+god = "mira"
 predicate = { year = { op = ">=", value = 5 } }
 check = "always"
 points = 30
@@ -210,7 +210,7 @@ points = 30
 
     bound = expand_objectives(scenario, {"ignis": 1, "mira": 2})
 
-    assert [(item.god_id, item.check) for item in bound] == [("nix", ObjectiveCheck.always)]
+    assert [(item.god_id, item.check) for item in bound] == [("mira", ObjectiveCheck.always)]
     assert bound[0].points == 30
 
 

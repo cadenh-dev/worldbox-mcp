@@ -174,6 +174,9 @@ class SnapshotCopier:
         The caller holds `_copy_lock`. A failed attempt removes its own temp
         file, so copies never pile up on failure.
         """
+        if self._cache_dir is not None:
+            # The folder can be deleted while the hub runs; a copy needs it back.
+            self._cache_dir.mkdir(parents=True, exist_ok=True)
         handle, name = tempfile.mkstemp(dir=self._cache_dir, prefix=COPY_PREFIX, suffix=COPY_SUFFIX)
         os.close(handle)
         target = Path(name)

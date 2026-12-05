@@ -180,7 +180,8 @@ async def test_branch_point_uses_the_next_slot_when_rotation_would_overwrite_sou
     result = await branch_from(ctx, BranchFromArgs(snapshot_id=source.snapshot_id, slug="what-if"))
 
     branch_point = read_snapshots(episode.path)[-1]
-    assert branch_point.snapshot_id == "snap-0002"
+    # The id follows the shifted slot, so it names the save that was written (x11 item 1).
+    assert branch_point.snapshot_id == "snap-0003"
     assert branch_point.save_name == other.save_name
     assert branch_point.year == 3
     assert result.data["branch_point"] == branch_point.model_dump(mode="json")

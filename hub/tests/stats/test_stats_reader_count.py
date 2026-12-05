@@ -106,9 +106,7 @@ def test_count_log_on_an_empty_log_table(empty_db: Path) -> None:
 
 
 def test_count_log_rejects_bad_arguments(reader: StatsReader) -> None:
-    with pytest.raises(HubError) as info:
-        reader.count_log([], 0, 100)
-    assert info.value.code == HubErrorCode.BAD_ARGS
+    # An empty list is not bad args: it counts nothing (x11 item 3).
     with pytest.raises(HubError) as info:
         reader.count_log("city_new", 0, 100)  # type: ignore[arg-type]
     assert info.value.code == HubErrorCode.BAD_ARGS
