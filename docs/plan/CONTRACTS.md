@@ -176,6 +176,17 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
 | `aigod_kingdom_set` | `kingdom_id`, `name?`, `color_index?:int` | `MetaSummary` |
 | `aigod_city_set` | `city_id`, `name?` | `MetaSummary` |
 
+### 2.14 Religion stats (g15)
+| Command | Args | Result |
+|---|---|---|
+| `aigod_religion_stats` | `religion_id?:int`, `limit:int=50 (1..200)`, `offset:int=0 (≥0)` | `{items:[ReligionStats], has_more}` |
+
+`ReligionStats = {religion_id:int, name:str, color_hex?:str, followers:int, cities:int, kingdoms:int, temples:int}`.
+
+- Items represent living religions and are sorted by `religion_id`. All counts are non-negative. `followers` equals `aigod_meta_get`'s `population` for the same religion.
+- `cities` and `kingdoms` count living cities and kingdoms with that religion. `temples` counts standing, finished temples in those cities.
+- With `religion_id` set, return that one item with `has_more: false` regardless of `limit` and `offset`, or `BAD_ARGS` with `"religion <id> not found"` if the religion is missing or dead.
+
 ## 3. Events
 
 ### 3.1 Event (normalized, hub)

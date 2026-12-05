@@ -119,6 +119,12 @@ Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/W
 - Rename (g09, g14): `NanoObject.setName(string, bool pTrack)` with `data.custom_name = true`, as `WindowMetaGeneric.onNameChange` does (`KingdomWindow.onNameChange`, `CityWindow.onNameChange` add their own refreshes). `isRekt()` (NanoObjectExtensions) guards dead objects. Kingdom rename also calls `Army.onKingdomNameChange()` for armies where `army.getKingdom() == kingdom` (`getKingdom()` does not throw in 0.51.2) and rewrites cached names: `WarData.started_by_kingdom_*`, `AllianceData.founder_kingdom_*`, `ReligionData`/`CultureData`/`LanguageData.creator_kingdom_*` and `creator_city_*`, `ClanData`/`FamilyData.founder_kingdom_*` and `founder_city_*`, `BookData.author_kingdom_*` and `author_city_*`, `ItemData.creator_kingdom_id` and `from`.
 - Kingdom color (g14, merged): `AssetManager.kingdom_colors_library` (`ColorLibrary.list`); `Kingdom.updateColor(ColorAsset)` returns bool (calls `MetaObject.updateColor`); `MetaObjectData.setColorID(int)` / `color_id`; redraw zones with `MapBox.zone_calculator` (internal) `.dirtyAndClear()`. Banners follow `BannerGeneric.updateColor`. `Kingdom.wild` and `Kingdom.isCiv()` separate wild kingdoms.
 
+### Religion and temples (g15)
+
+- In WorldBox 0.51.2, `BuildingLibrary` sets `Building.asset.type` to `"type_temple"` for `temple_human`. The orc, elf and dwarf temples inherit it.
+- Attribute each temple to the living religion returned by its living owner's `Building.getCity().getReligion()`. Cities store their own `City.religion`, and `ReligionManager.updateDirtyCities()` groups cities by that field. A city without a living religion adds no temples to any religion. Kingdom counts use `Kingdom.getReligion()` independently.
+- Require `Building.isAlive()`, `Building.isNormal()` (its `BuildingData.state` is `BuildingState.Normal`, which excludes ruins and removed buildings), and a false `Building.isUnderConstruction()` (the game's construction flag).
+
 ## 10. Camera (g10)
 
 - `MoveCamera.instance` (internal static). Instance methods: `focusOn(Vector3 pos)`, `focusOn(pos, Action reached, Action cancelled)`, `focusOnAndFollow(Actor, Action, Action)`, `forceZoom(float)`, `setTargetZoom(float)`, `getTargetZoom()`. Static: `setFocusUnit(Actor)`, `getFocusUnit()`, `clearFocusUnitOnly()`, `hasFocusUnit()`.
