@@ -14,6 +14,9 @@ LINE_CHARS = 42
 MAX_LINES = 2
 MIN_S = 1.0
 GAP_S = 0.05
+# A speaker prefix that leaves the first line fewer characters than this goes
+# on a line of its own instead of counting toward the 42.
+MIN_FIRST_LINE_CHARS = 10
 
 
 @dataclass(frozen=True)
@@ -37,6 +40,30 @@ class CueSubtitles:
     cue_id: str
     speaker: str | None
     subtitles: tuple[Subtitle, ...]
+
+
+def prefix_on_own_line(prefix: str) -> bool:
+    """True when `prefix` leaves under `MIN_FIRST_LINE_CHARS` for the first line."""
+    return LINE_CHARS - len(prefix) < MIN_FIRST_LINE_CHARS
+
+
+def enforce_gaps(subtitles: list[Subtitle]) -> list[Subtitle]:
+    """One global timing pass over subtitles already in display order.
+
+    Each start becomes `max(start, previous end + GAP_S)` and each end is
+    `start + max(MIN_S, original duration)`. Subtitles shift later, never drop.
+    """
+    result: list[Subtitle] = []
+    previous_end: float | None = None
+    for subtitle in subtitles:
+        start = subtitle.start
+        if previous_end is not None:
+            start = max(start, previous_end + GAP_S)
+        duration = max(MIN_S, subtitle.end - subtitle.start)
+        shifted = Subtitle(start=start, end=start + duration, lines=subtitle.lines)
+        result.append(shifted)
+        previous_end = shifted.end
+    return result
 
 
 def wrap_lines(text: str, first_line_prefix: str = "") -> list[str]:

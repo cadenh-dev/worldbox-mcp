@@ -83,3 +83,8 @@ def test_time_formats() -> None:
 
 def test_escape_vtt() -> None:
     assert escape_vtt("a&b<c>d") == "a&amp;b&lt;c&gt;d"
+
+
+def test_vtt_escapes_the_arrow_in_text() -> None:
+    entries = [CueSubtitles("c000001", None, (Subtitle(0.0, 1.0, ("a --> b",)),))]
+    assert "a --&gt; b" in render_vtt(entries)

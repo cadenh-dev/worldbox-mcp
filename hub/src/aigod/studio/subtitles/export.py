@@ -9,6 +9,7 @@ Only `speech` cues with non-empty text become subtitles, sorted by
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
@@ -21,7 +22,15 @@ from aigod.core.episode import Episode, JsonlReader
 from aigod.studio.characters.store import CharacterStore
 from aigod.studio.cues._files import atomic_write_text
 from aigod.studio.subtitles import srt, vtt
-from aigod.studio.subtitles.split import MIN_S, CueSubtitles, split_cue
+from aigod.studio.subtitles.split import (
+    MIN_S,
+    CueSubtitles,
+    enforce_gaps,
+    prefix_on_own_line,
+    split_cue,
+)
+
+logger = logging.getLogger(__name__)
 
 CUES_JSONL = "cues.jsonl"
 CUES_CLOSED_JSONL = "cues.closed.jsonl"
@@ -95,7 +104,13 @@ def speaker_name(store: CharacterStore, god_id: str | None) -> str | None:
     """The character sheet `name` for `god_id`, else `god_id`, else None."""
     if god_id is None:
         return None
-    sheet = store.get(god_id)
+    try:
+        sheet = store.get(god_id)
+    except HubError as exc:
+        if exc.code != HubErrorCode.BAD_ARGS:
+            raise
+        logger.warning("character sheet for %s is invalid, using the god id: %s", god_id, exc)
+        return god_id
     if sheet is not None:
         return sheet.name
     return god_id
@@ -108,13 +123,18 @@ def build_entries(
 
     With `count_speaker_prefix` the speaker's `Name: ` prefix shrinks the
     first line's wrap budget (SRT); without it the text wraps at the full
-    42 characters and the writer adds the prefix outside the text (VTT).
+    42 characters and the writer adds the prefix outside the text (VTT). A
+    prefix leaving under 10 characters is not counted: the SRT writer puts it
+    on its own line. Afterwards one global pass keeps every subtitle of the
+    episode `GAP_S` apart (later ones shift, none drop).
     """
     last_rec = last_rec_time(cues)
     entries: list[CueSubtitles] = []
     for cue in speech_cues(cues):
         speaker = speaker_name(store, cue.god_id)
         prefix = f"{speaker}: " if count_speaker_prefix and speaker is not None else ""
+        if prefix_on_own_line(prefix):
+            prefix = ""
         subtitles = split_cue(
             cue.text or "",
             cue.start_rec,
@@ -122,7 +142,20 @@ def build_entries(
             first_line_prefix=prefix,
         )
         entries.append(CueSubtitles(cue_id=cue.cue_id, speaker=speaker, subtitles=tuple(subtitles)))
-    return entries
+    flat = enforce_gaps([sub for entry in entries for sub in entry.subtitles])
+    result: list[CueSubtitles] = []
+    offset = 0
+    for entry in entries:
+        size = len(entry.subtitles)
+        result.append(
+            CueSubtitles(
+                cue_id=entry.cue_id,
+                speaker=entry.speaker,
+                subtitles=tuple(flat[offset : offset + size]),
+            )
+        )
+        offset += size
+    return result
 
 
 def export_episode(

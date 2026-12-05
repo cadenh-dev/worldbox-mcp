@@ -129,3 +129,110 @@ def test_read_cues_wraps_a_corrupt_log(episode: Episode) -> None:
     with pytest.raises(HubError) as exc_info:
         read_cues(episode.path)
     assert exc_info.value.code == HubErrorCode.INTERNAL
+
+
+def _flat(entries):  # type: ignore[no-untyped-def]
+    return [sub for entry in entries for sub in entry.subtitles]
+
+
+def _assert_gapped(subs) -> None:  # type: ignore[no-untyped-def]
+    for before, after in zip(subs, subs[1:], strict=False):
+        assert after.start >= before.end + 0.05 - 1e-9
+
+
+def test_five_close_speech_cues_do_not_overlap(tmp_path: Path, episode: Episode) -> None:
+    write_cues(
+        episode,
+        [
+            make_cue(f"c00000{i}", text=f"line {i}", start_rec=i * 0.3, end_rec=i * 0.3 + 0.2)
+            for i in range(1, 6)
+        ],
+    )
+    entries = build_entries(
+        read_cues(episode.path), CharacterStore(tmp_path / "data"), count_speaker_prefix=False
+    )
+    subs = _flat(entries)
+    assert len(subs) == 5
+    _assert_gapped(subs)
+    assert all(sub.end - sub.start >= 1.0 - 1e-9 for sub in subs)
+
+
+def test_long_cue_running_past_the_next_start_pushes_the_next(
+    tmp_path: Path, episode: Episode
+) -> None:
+    write_cues(
+        episode,
+        [
+            make_cue("c000001", text="long one", start_rec=0.0, end_rec=10.0),
+            make_cue("c000002", text="next one", start_rec=5.0, end_rec=5.5),
+        ],
+    )
+    subs = _flat(
+        build_entries(
+            read_cues(episode.path), CharacterStore(tmp_path / "data"), count_speaker_prefix=False
+        )
+    )
+    assert subs[1].start == pytest.approx(10.05)
+    assert subs[1].end == pytest.approx(11.05)
+
+
+def test_hard_split_word_shift_chain_over_three_subtitles(tmp_path: Path, episode: Episode) -> None:
+    write_cues(
+        episode,
+        [
+            make_cue("c000001", text="x" * 200, start_rec=0.0, end_rec=2.0),
+            make_cue("c000002", text="after", start_rec=1.0, end_rec=1.5),
+        ],
+    )
+    subs = _flat(
+        build_entries(
+            read_cues(episode.path), CharacterStore(tmp_path / "data"), count_speaker_prefix=False
+        )
+    )
+    assert len(subs) >= 4
+    _assert_gapped(subs)
+    assert subs[-1].lines == ("after",)
+    assert subs[2].start > 2.0  # the chain shifted past the cue's own end
+
+
+def test_twelve_blocks_over_a_three_second_cue_drift_by_the_gap_rule(
+    tmp_path: Path, episode: Episode
+) -> None:
+    text = " ".join(f"{'w' * 40}" for _ in range(24))  # 24 lines -> 12 blocks
+    write_cues(episode, [make_cue("c000001", text=text, start_rec=0.0, end_rec=3.0)])
+    subs = _flat(
+        build_entries(
+            read_cues(episode.path), CharacterStore(tmp_path / "data"), count_speaker_prefix=False
+        )
+    )
+    assert len(subs) == 12
+    assert [round(sub.start, 2) for sub in subs] == [round(i * 1.05, 2) for i in range(12)]
+    assert subs[-1].end == pytest.approx(11 * 1.05 + 1.0)
+
+
+def test_invalid_character_sheet_falls_back_to_the_god_id(
+    tmp_path: Path, episode: Episode, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = CharacterStore(tmp_path / "data")
+    write_sheet(store, "ignis", "Ignis")
+    store.sheet_path("ignis").write_text("{not valid json", encoding="utf-8")
+    write_cues(episode, [make_cue("c000001", god_id="ignis", text="hi", start_rec=0, end_rec=2)])
+    with caplog.at_level("WARNING"):
+        result = export_episode(episode, store)
+    assert "ignis: hi" in result.paths[0].read_text(encoding="utf-8")
+    assert any(r.levelname == "WARNING" for r in caplog.records)
+
+
+def test_long_speaker_name_goes_on_its_own_srt_line(tmp_path: Path) -> None:
+    # The store caps names at 24 characters, so a stub store reaches the 40-char case.
+    from types import SimpleNamespace
+
+    from aigod.studio.subtitles import srt
+
+    name = "N" * 40
+    stub = SimpleNamespace(get=lambda god_id: SimpleNamespace(name=name))
+    cues = [make_cue("c000001", god_id="ignis", text="a" * 38 + " tail", start_rec=0, end_rec=2)]
+    entries = build_entries(cues, stub, count_speaker_prefix=True)  # type: ignore[arg-type]
+    assert entries[0].subtitles[0].lines == ("a" * 38, "tail")  # prefix not counted
+    expected = f"1\n00:00:00,000 --> 00:00:02,000\n{name}:\n{'a' * 38}\ntail\n"
+    assert srt.render_srt(entries) == expected

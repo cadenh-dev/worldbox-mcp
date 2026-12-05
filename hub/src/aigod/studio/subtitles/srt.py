@@ -3,12 +3,13 @@
 Format: numbered blocks, `HH:MM:SS,mmm --> HH:MM:SS,mmm`, blocks separated
 by one blank line. The speaker is a `Name: ` prefix at the start of the
 first line of each cue's first subtitle (the prefix was already counted in
-the 42 characters when the text was wrapped).
+the 42 characters when the text was wrapped). A prefix that would leave
+fewer than 10 characters for the text goes on its own line instead.
 """
 
 from __future__ import annotations
 
-from aigod.studio.subtitles.split import CueSubtitles
+from aigod.studio.subtitles.split import CueSubtitles, prefix_on_own_line
 
 
 def format_srt_time(seconds: float) -> str:
@@ -27,7 +28,10 @@ def render_srt(entries: list[CueSubtitles]) -> str:
         for position, subtitle in enumerate(entry.subtitles):
             lines = list(subtitle.lines)
             if entry.speaker is not None and position == 0:
-                lines[0] = f"{entry.speaker}: {lines[0]}"
+                if prefix_on_own_line(f"{entry.speaker}: "):
+                    lines.insert(0, f"{entry.speaker}:")
+                else:
+                    lines[0] = f"{entry.speaker}: {lines[0]}"
             blocks.append(
                 f"{len(blocks) + 1}\n"
                 f"{format_srt_time(subtitle.start)} --> {format_srt_time(subtitle.end)}\n"
