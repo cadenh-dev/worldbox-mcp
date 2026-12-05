@@ -5,11 +5,13 @@ from __future__ import annotations
 import json
 import logging
 import os
+import socket
 import tomllib
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
 
+import httpx
 from pydantic import Field, PrivateAttr
 
 from aigod.contracts.common import ContractModel
@@ -38,18 +40,17 @@ class ModelConfig(ModelPrice):
     api_key_env: Literal[
         "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"
     ]
-    adapter: Literal["openai_compatible", "anthropic"] = "openai_compatible"
+    adapter: Literal["openai", "anthropic"] = "openai"
     output_token_parameter: Literal["max_tokens", "max_completion_tokens"] = "max_tokens"
     disable_thinking: bool = False
 
 
-class Models(ContractModel):
-    models: dict[str, ModelConfig]
-
-    @classmethod
-    def load(cls, path: Path) -> Models:
-        with path.open("rb") as stream:
-            return cls.model_validate(tomllib.load(stream, parse_float=Decimal))
+def load_model_tables(path: Path) -> dict[str, Any]:
+    with path.open("rb") as stream:
+        models = tomllib.load(stream, parse_float=Decimal).get("models")
+    if not isinstance(models, dict):
+        raise ValueError("models_file needs a [models] table")
+    return models
 
 
 class LlmRequestError(Exception):
@@ -68,11 +69,19 @@ class LlmRequestError(Exception):
     def retryable(self) -> bool:
         return self.status == 429 or (self.status is not None and 500 <= self.status < 600)
 
+    @property
+    def stop_reason(self) -> Literal["auth", "config"] | None:
+        if self.status in {401, 403}:
+            return "auth"
+        if self.status == 404:
+            return "config"
+        return None
 
-def _api_key(env: str) -> str:
+
+def api_key(env: str) -> str:
     key = os.environ.get(env, "").strip()
     if not key:
-        raise LlmRequestError(f"{env} is unset")
+        raise LlmRequestError(f"{env} is unset", 401)
     return key
 
 
@@ -80,9 +89,25 @@ def _provider_error(exc: Exception) -> LlmRequestError:
     status = getattr(exc, "status_code", None)
     if isinstance(status, int):
         return LlmRequestError(f"LLM provider returned HTTP {status}", status)
+    # Both SDKs wrap transport errors. Connect and pool failures occur before a send.
+    cause: BaseException | None = exc
+    while cause is not None:
+        if isinstance(
+            cause,
+            (
+                httpx.ConnectError,
+                httpx.ConnectTimeout,
+                httpx.PoolTimeout,
+                ConnectionRefusedError,
+                socket.gaierror,
+                ImportError,
+            ),
+        ):
+            return LlmRequestError(f"LLM request failed ({type(cause).__name__})")
+        cause = cause.__cause__
     return LlmRequestError(
         f"LLM request failed ({type(exc).__name__})",
-        uncertain_charge=not isinstance(exc, ImportError),
+        uncertain_charge=True,
     )
 
 
@@ -153,7 +178,7 @@ class OpenAICompatClient:
 
     def _sdk(self) -> Any:
         if self._client is None:
-            key = _api_key(self.api_key_env)
+            key = api_key(self.api_key_env)
             from openai import AsyncOpenAI
 
             self._client = AsyncOpenAI(
@@ -176,6 +201,10 @@ class OpenAICompatClient:
             usage = reply.usage
             if usage is None:
                 raise LlmRequestError("LLM provider omitted token usage", uncertain_charge=True)
+            total = getattr(usage, "total_tokens", None)
+            tokens_out = usage.completion_tokens
+            if total is not None:
+                tokens_out = max(tokens_out, total - usage.prompt_tokens)
             message = reply.choices[0].message if reply.choices else None
             response = _response(
                 model,
@@ -183,7 +212,7 @@ class OpenAICompatClient:
                 message.content if message is not None else None,
                 _openai_calls(message) if message is not None else [],
                 usage.prompt_tokens,
-                usage.completion_tokens,
+                tokens_out,
             )
             if message is not None:
                 response._reasoning = getattr(message, "reasoning_content", None)
@@ -259,7 +288,7 @@ class AnthropicClient:
 
     def _sdk(self) -> Any:
         if self._client is None:
-            key = _api_key(self.api_key_env)
+            key = api_key(self.api_key_env)
             from anthropic import AsyncAnthropic
 
             self._client = AsyncAnthropic(

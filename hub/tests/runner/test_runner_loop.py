@@ -10,13 +10,15 @@ import pytest
 from fakes.scripted_llm import ScriptedLlm
 
 from aigod.contracts.config import HubRunnerConfig, RunnerConfig
+from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.ports import LlmResponse, LlmToolCall
 from aigod.core.app import build_app
 from aigod.core.config import load_hub_config
 from aigod.core.testing import TEST_GOD_TOKEN_ENV, FixedClock, make_test_config_dir
-from aigod.events.subscriptions import read_recent
+from aigod.events.subscriptions import SubscriptionStore, read_recent
+from aigod.runner import service
 from aigod.runner.budget import Budget
-from aigod.runner.llm import LlmRequestError, ModelPrice
+from aigod.runner.llm import LlmRequestError, ModelPrice, OpenAICompatClient
 from aigod.runner.loop import GodLoop
 
 ROUTINE = "test:routine"
@@ -80,6 +82,10 @@ def events(app):
     return read_recent(path, after_seq=None, limit=50, min_importance=0)
 
 
+def stopped_events(app):
+    return [event for event in events(app) if event.type == "runner_stopped"]
+
+
 async def test_cast_wait_speak_and_record_usage(runner_app, fake_world):
     waiting = LlmToolCall(id="wait-1", name="wait_events", args={"timeout_s": 0})
     speaking = LlmToolCall(id="speak-1", name="speak", args={"text": "The blessing is done."})
@@ -92,6 +98,8 @@ async def test_cast_wait_speak_and_record_usage(runner_app, fake_world):
             reply(),
         ],
     )
+    # A god can opt into low-importance events with a separate tool subscription.
+    await loop._call(identity, "subscribe", {})
     async with asyncio.TaskGroup() as tasks:
         queue = runner_app.container.get("speech_queue")
         worker = tasks.create_task(queue.run())
@@ -120,14 +128,39 @@ async def test_cast_wait_speak_and_record_usage(runner_app, fake_world):
     assert "intent" in tools["cast"]["parameters"]["properties"]
 
 
-async def test_importance_routes_to_major(runner_app):
+@pytest.mark.parametrize(
+    ("event_type", "importance"),
+    [("king_killed", 70), ("diplomacy_war_ended", 30), ("prophecy_declared", 30)],
+)
+async def test_major_events_route_to_major(runner_app, event_type, importance):
     loop, fake, identity = make_loop(runner_app, [reply(), reply()])
     await loop.turn(identity)
-    await runner_app.container.get("event_bus").publish_hub("king_killed", importance=70)
+    await runner_app.container.get("event_bus").publish_hub(event_type, importance=importance)
     await loop.turn(identity)
     assert [request.model for request in fake.requests] == [ROUTINE, MAJOR]
     context = json.loads(fake.requests[-1].messages[1]["content"])
-    assert context["new_events"][0]["type"] == "king_killed"
+    assert context["new_events"][0]["type"] == event_type
+
+
+async def test_filtered_event_pages_and_drop_note(runner_app):
+    container = runner_app.container
+    bus = container.get("event_bus")
+    container.set("event_subscriptions", SubscriptionStore(bus, buffer_size=205))
+    loop, fake, identity = make_loop(runner_app, [reply(), reply(), reply()])
+    await loop.turn(identity)
+    for index in range(207):
+        await bus.publish_hub("visible", text=str(index), importance=40)
+    await bus.publish_hub("filtered", importance=39)
+    await loop.turn(identity)
+    await loop.turn(identity)
+    context = json.loads(fake.requests[1].messages[1]["content"])
+    assert [event["text"] for event in context["new_events"]] == [str(i) for i in range(2, 202)]
+    assert context["event_note"] == "2 events were dropped from the buffer."
+    next_context = json.loads(fake.requests[2].messages[1]["content"])
+    assert [event["text"] for event in next_context["new_events"]] == [
+        str(i) for i in range(202, 207)
+    ]
+    assert "event_note" not in next_context
 
 
 @pytest.mark.parametrize("decision", ["start_war", "prophesy"])
@@ -137,6 +170,23 @@ async def test_major_proposals_are_reviewed_before_actions(runner_app, decision)
     await loop.turn(identity)
     assert [request.model for request in fake.requests] == [ROUTINE, MAJOR]
     assert runner_app.container.get("decision_log").query() == []
+
+
+async def test_major_follow_up_executes_after_discarding_routine_proposal(runner_app):
+    observe = LlmToolCall(id="reused", name="whoami", args={})
+    war = LlmToolCall(
+        id="reused",
+        name="start_war",
+        args={"attacker_kingdom_id": 1, "defender_kingdom_id": 3},
+    )
+    loop, fake, identity = make_loop(
+        runner_app, [reply(observe), reply(cast_call(), war), reply(war), reply()]
+    )
+    await loop.turn(identity)
+    assert [request.model for request in fake.requests] == [ROUTINE, ROUTINE, MAJOR, MAJOR]
+    assert "completed_tools" in fake.requests[2].messages[1]["content"]
+    [record] = runner_app.container.get("decision_log").query()
+    assert (record.ok, record.tool, record.model) == (True, "start_war", MAJOR)
 
 
 @pytest.mark.parametrize(
@@ -159,9 +209,11 @@ async def test_warn_at_eighty_and_stop_at_budget(runner_app, caplog, god_cap, ep
     assert delays == [RUNNER.think_every_s]
     assert [request.max_tokens for request in fake.requests] == [100, 20]
     assert "at least 80%" in caplog.text
-    [stopped] = [event for event in events(runner_app) if event.type == "BUDGET_EXCEEDED"]
+    [stopped] = stopped_events(runner_app)
     assert stopped.caused_by == "ignis"
-    assert stopped.params == {"code": "BUDGET_EXCEEDED", "scope": scope}
+    assert stopped.source == "hub"
+    assert stopped.params["god_id"] == "ignis"
+    assert stopped.params["reason"] == f"{scope}_budget"
     restarted, _, _ = make_loop(runner_app, [], god_cap=god_cap, episode_cap=episode_cap)
     assert restarted.budget.exhausted("ignis") == scope
 
@@ -180,7 +232,7 @@ async def test_retry_backs_off_and_does_not_repeat_tools(runner_app, fake_world)
             reply(cast_call()),
             LlmRequestError("429", 429),
             LlmRequestError("503", 503),
-            reply(cast_call()),
+            reply(),
         ],
         sleep=sleep,
     )
@@ -188,6 +240,7 @@ async def test_retry_backs_off_and_does_not_repeat_tools(runner_app, fake_world)
     assert delays == [1, 2]
     assert (clock.now_wall() - START).total_seconds() == 3
     assert fake.requests[1].messages == fake.requests[2].messages == fake.requests[3].messages
+    assert json.loads(fake.requests[3].messages[-1]["content"])["ok"]
     assert [entry["name"] for entry in fake_world.power_log] == ["invoke_power"]
     assert len(runner_app.container.get("decision_log").query()) == 1
 
@@ -222,10 +275,10 @@ async def test_context_renders_persona_journal_and_character_prompt(runner_app):
 async def test_resubscribes_when_subscription_is_lost(runner_app):
     loop, fake, identity = make_loop(runner_app, [reply(), reply()])
     await loop.turn(identity)
-    previous = loop.subscription_id
+    previous = loop._subscriptions["important"]
     runner_app.container.get("event_subscriptions").unsubscribe("ignis", previous)
     await loop.turn(identity)
-    assert loop.subscription_id != previous
+    assert loop._subscriptions["important"] != previous
     assert len(fake.requests) == 2
 
 
@@ -271,8 +324,9 @@ def test_service_refuses_missing_budget_or_placeholder(
     assert fresh.container.contains("tool_pipeline")
 
 
-def test_service_installs_one_loop_and_client_shutdown(runner_app):
+def test_service_installs_one_loop_and_client_shutdown(runner_app, monkeypatch):
     app = runner_app
+    stub_sdk(monkeypatch)
     configure_runner(app, RUNNER)
     app.config.runner = HubRunnerConfig(episode_budget_usd=4, models_file="custom.toml")
     path = app.container.config_dir / "custom.toml"
@@ -295,3 +349,198 @@ def test_service_installs_one_loop_and_client_shutdown(runner_app):
     ]
     assert loop.god_id == "ignis"
     assert all(client.aclose in fresh.container.shutdown_hooks for client in loop.clients.values())
+
+
+def stub_sdk(monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "stub-key")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "stub-key")
+
+    def import_adapter(name):
+        if name == "anthropic":
+            raise ImportError("stub missing dependency")
+
+    monkeypatch.setattr(service, "import_module", import_adapter)
+
+
+def add_second_god(app, monkeypatch):
+    monkeypatch.setenv("AIGOD_RUNNER_SECOND_TEST", "stub-second-god")
+    gods_file = app.container.config_dir / "gods.toml"
+    with gods_file.open("a", encoding="utf-8") as stream:
+        stream.write(
+            '\n[[god]]\nid = "aqua"\nrole = "god"\npersona = "benevolent_gardener"\n'
+            'token_env = "AIGOD_RUNNER_SECOND_TEST"\n'
+        )
+
+
+def model_table(model, *, adapter="openai", key="OPENAI_API_KEY", input_price=0.01):
+    return (
+        f'[models."{model}"]\n'
+        f'adapter = "{adapter}"\n'
+        f'api_key_env = "{key}"\n'
+        f"input_usd_per_million = {input_price}\n"
+        "output_usd_per_million = 0.02\n"
+        "max_input_tokens = 10000\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [
+        ("table", "no table for test:bad"),
+        ("key", "ANTHROPIC_API_KEY is unset"),
+        ("sdk", "install the llm extra"),
+        ("input_budget", "cannot cover the maximum input cost"),
+    ],
+)
+def test_startup_checks_skip_only_the_failing_god(
+    runner_app, monkeypatch, caplog, failure, message
+):
+    app = runner_app
+    stub_sdk(monkeypatch)
+    configure_runner(app, RUNNER)
+    add_second_god(app, monkeypatch)
+    configure_runner(app, RUNNER.model_copy(update={"major_model": "test:bad"}))
+    app.config.runner = HubRunnerConfig(episode_budget_usd=4)
+    models = model_table(ROUTINE) + model_table(MAJOR)
+    if failure == "key":
+        monkeypatch.delenv("ANTHROPIC_API_KEY")
+        models += model_table("test:bad", adapter="anthropic", key="ANTHROPIC_API_KEY")
+    elif failure == "sdk":
+        models += model_table("test:bad", adapter="anthropic", key="ANTHROPIC_API_KEY")
+    elif failure == "input_budget":
+        models += model_table("test:bad", input_price=1000)
+    (app.container.config_dir / "models.toml").write_text(models, encoding="utf-8")
+    fresh = build_app(app.config, config_dir=app.container.config_dir, episode_slug="preflight")
+    loops = [
+        task.__self__.god_id
+        for task in fresh.container.task_factories
+        if isinstance(getattr(task, "__self__", None), GodLoop)
+    ]
+    assert loops == ["ignis"]
+    assert any(
+        record.message.startswith("Runner aqua disabled:") and message in record.message
+        for record in caplog.records
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "attempts", "backoffs"),
+    [
+        (LlmRequestError("HTTP 503", 503), 4, [1, 2, 4]),
+        (LlmRequestError("HTTP 408", 408), 1, []),
+        (LlmRequestError("read timed out", uncertain_charge=True), 1, []),
+        (LlmRequestError("connection refused"), 1, []),
+        (LlmRequestError("HTTP 400", 400), 1, []),
+    ],
+)
+async def test_transient_provider_failure_skips_turn(runner_app, error, attempts, backoffs):
+    delays = []
+
+    async def sleep(seconds):
+        delays.append(seconds)
+        if delays.count(RUNNER.think_every_s) == 2:
+            runner_app.container.get("god_registry").disable("ignis")
+
+    loop, fake, _ = make_loop(runner_app, [error] * attempts + [reply()], sleep=sleep)
+    await loop.run()
+    assert len(fake.requests) == attempts + 1
+    assert delays == [*backoffs, RUNNER.think_every_s, RUNNER.think_every_s]
+    assert stopped_events(runner_app) == []
+
+
+@pytest.mark.parametrize(
+    ("tool", "code"),
+    [
+        ("whoami", HubErrorCode.UNAUTHORIZED),
+        ("wait_events", HubErrorCode.INTERNAL),
+        ("subscribe", HubErrorCode.BUDGET_EXCEEDED),
+    ],
+)
+async def test_one_off_context_tool_failure_skips_turn(runner_app, monkeypatch, tool, code):
+    delays = []
+
+    async def sleep(seconds):
+        delays.append(seconds)
+        if len(delays) == 2:
+            runner_app.container.get("god_registry").disable("ignis")
+
+    loop, fake, _ = make_loop(runner_app, [reply()], sleep=sleep)
+    call = loop._call
+
+    async def fail_once(identity, name, args, **kwargs):
+        if name == tool:
+            monkeypatch.setattr(loop, "_call", call)
+            raise HubError(code, "one-off context failure")
+        return await call(identity, name, args, **kwargs)
+
+    monkeypatch.setattr(loop, "_call", fail_once)
+    await loop.run()
+    assert len(fake.requests) == 1
+    assert delays == [RUNNER.think_every_s] * 2
+    assert stopped_events(runner_app) == []
+
+
+@pytest.mark.parametrize(
+    ("failure", "reason"),
+    [
+        (401, "auth"),
+        (403, "auth"),
+        ("key_unset", "auth"),
+        (404, "config"),
+        ("unknown", "config"),
+        ("unwritable", "accounting"),
+        ("token_bounds", "accounting"),
+    ],
+)
+async def test_permanent_failures_publish_stop_once(runner_app, monkeypatch, failure, reason):
+    async def unexpected_sleep(_seconds):
+        pytest.fail("A permanently stopped god must not sleep and retry")
+
+    script = [LlmRequestError(f"HTTP {failure}", failure)] if isinstance(failure, int) else []
+    if failure == "token_bounds":
+        script = [reply(output_tokens=1025)]
+    loop, fake, _ = make_loop(runner_app, script, sleep=unexpected_sleep)
+    if failure == "unknown":
+        loop.clients = {}
+    elif failure == "key_unset":
+        monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+        loop.clients = {ROUTINE: OpenAICompatClient(None, "OPENAI_API_KEY", "test")}
+    elif failure == "unwritable":
+        loop.budget.path.mkdir()
+    await loop.run()
+    [stopped] = stopped_events(runner_app)
+    assert stopped.source == "hub"
+    assert stopped.caused_by == stopped.params["god_id"] == "ignis"
+    assert stopped.params["reason"] == reason
+    assert stopped.params["detail"]
+    assert len(fake.requests) == len(script)
+
+
+async def test_one_god_can_continue_after_another_reaches_its_cap(runner_app, monkeypatch):
+    app = runner_app
+    add_second_god(app, monkeypatch)
+    fresh = build_app(app.config, config_dir=app.container.config_dir, episode_slug="two-gods")
+    container = fresh.container
+    container.set("bridge_port", app.container.get("bridge_port"))
+    budget = Budget(
+        0.006,
+        {"ignis": 0.002, "aqua": 1},
+        {ROUTINE: PRICE},
+        container.get("episode").path / "runner_usage.jsonl",
+    )
+    ignis = ScriptedLlm([reply()])
+    aqua = ScriptedLlm([reply(), reply()])
+    await GodLoop(container, "ignis", RUNNER, {ROUTINE: ignis}, budget).run()
+    [first_stop] = stopped_events(fresh)
+    assert first_stop.params["reason"] == "god_budget"
+    assert budget.exhausted("aqua") is None
+
+    async def next_turn(_seconds):
+        assert budget.exhausted("aqua") is None
+
+    await GodLoop(container, "aqua", RUNNER, {ROUTINE: aqua}, budget, sleep=next_turn).run()
+    assert [request.max_tokens for request in aqua.requests] == [4, 2]
+    assert [(event.caused_by, event.params["reason"]) for event in stopped_events(fresh)] == [
+        ("ignis", "god_budget"),
+        ("aqua", "episode_budget"),
+    ]

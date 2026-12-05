@@ -3,6 +3,7 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from aigod.runner.llm import AnthropicClient, LlmRequestError, OpenAICompatClient
@@ -29,7 +30,8 @@ ASSISTANT = {
 RESULTS = [{"role": "tool", "tool_call_id": call_id, "content": "{}"} for call_id in ["one", "two"]]
 
 
-async def test_openai_compatible_preserves_continuation_fields():
+@pytest.mark.parametrize(("total", "output"), [(None, 4), (83, 4), (95, 15)])
+async def test_openai_compatible_preserves_continuation_fields_and_bills_total(total, output):
     extra = {"google": {"thought_signature": "stub"}}
     create = AsyncMock(
         return_value=SimpleNamespace(
@@ -47,7 +49,7 @@ async def test_openai_compatible_preserves_continuation_fields():
                     )
                 )
             ],
-            usage=SimpleNamespace(prompt_tokens=80, completion_tokens=4),
+            usage=SimpleNamespace(prompt_tokens=80, completion_tokens=4, total_tokens=total),
         )
     )
     client = OpenAICompatClient(
@@ -61,7 +63,7 @@ async def test_openai_compatible_preserves_continuation_fields():
     assert (response.model, response.tokens_in, response.tokens_out, response.usd) == (
         "gemini:test",
         80,
-        4,
+        output,
         None,
     )
     [call] = response.tool_calls
@@ -124,3 +126,32 @@ async def test_provider_exception_reports_status_without_response_body():
         await client.chat(CONTEXT, TOOLS, "openai:test", 100)
     assert str(caught.value) == "LLM provider returned HTTP 503"
     assert caught.value.retryable and caught.value.uncertain_charge
+
+
+@pytest.mark.parametrize(
+    ("transport_error", "uncertain"),
+    [
+        (httpx.ConnectError, False),
+        (httpx.ConnectTimeout, False),
+        (httpx.PoolTimeout, False),
+        (httpx.ReadTimeout, True),
+        (httpx.WriteTimeout, True),
+    ],
+)
+async def test_wrapped_transport_failures_distinguish_pre_send_from_possible_charge(
+    transport_error, uncertain
+):
+    async def create(**_kwargs):
+        try:
+            raise transport_error("transport details")
+        except httpx.TransportError as exc:
+            raise RuntimeError("SDK error") from exc
+
+    client = OpenAICompatClient(None, "OPENAI_API_KEY", "test")
+    client._client = SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))
+    )
+    with pytest.raises(LlmRequestError) as caught:
+        await client.chat(CONTEXT, TOOLS, "openai:test", 100)
+    assert caught.value.uncertain_charge is uncertain
+    assert "transport details" not in str(caught.value)
