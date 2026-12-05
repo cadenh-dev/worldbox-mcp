@@ -121,6 +121,18 @@ Goal: a recording that a viewer can follow: smooth camera, clean UI, god portrai
 
 **Milestone M5:** A live stream where chat votes on a disaster, plus a benchmark report comparing 3 models on one scenario.
 
+## Phase 6 — Pantheon depth (`tasks/E8-pantheon-depth.md`; added 2026-12-05 after the first live session)
+| WP | Title | Depends on |
+|---|---|---|
+| g15-religion-reads | Religion followers, cities and temples (bridge read) | g08, f03 |
+| r08-patron-religion | Gods follow a religion and gain mana from it | g15, h02, h06, r03 |
+| o08-overlay-upgrade | More facts on the god cards, pixel-art look | o02, x13 |
+| o09-religion-badge | Religion badge and frame tint on god cards | o08, r08 |
+
+Not planned (user, 2026-12-05): an in-game Unity UI overlay (would reopen D-06), and a "Supreme God" role (CONTRACTS.md §8). Revisit the role after a full episode test with the current `director` and god roles.
+
+**Milestone M6:** In a live episode, a god's mana grows with its religion's followers and temples, and the OBS overlay shows each god's kingdom, last actions, cooldowns and religion badge in the pixel-art look.
+
 ## Follow-ups (cross-cutting; `tasks/X-followups.md`)
 | WP | Title | Depends on |
 |---|---|---|
