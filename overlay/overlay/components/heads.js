@@ -1,6 +1,7 @@
 const MAX_GODS = 4;
 const MAX_RECENT_ACTIONS = 3;
 const NEUTRAL_RETURN_MS = 300;
+const RELIGION_FLASH_MS = 600;
 const PORTRAIT_RETRY_MS = 60000;
 const SINE_HZ = 3;
 const MAX_BOUNCE_PX = 8;
@@ -88,6 +89,68 @@ function createPixelIcon(kind, className) {
   return svg;
 }
 
+function createReligionShieldSvg() {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "god-religion-shield");
+  svg.setAttribute("viewBox", "0 0 12 12");
+  svg.setAttribute("width", "24");
+  svg.setAttribute("height", "24");
+  svg.setAttribute("shape-rendering", "crispEdges");
+  svg.setAttribute("aria-hidden", "true");
+
+  const borderColor = readThemeColor("--stone-border-dark");
+  const highlightColor = readThemeColor("--pixel-highlight-frame");
+
+  const borderRects = [
+    [1, 0, 10, 7],
+    [2, 7, 8, 2],
+    [3, 9, 6, 1],
+    [4, 10, 4, 1],
+    [5, 11, 2, 1],
+  ];
+  for (const [x, y, w, h] of borderRects) {
+    const rect = document.createElementNS(SVG_NS, "rect");
+    rect.setAttribute("x", String(x));
+    rect.setAttribute("y", String(y));
+    rect.setAttribute("width", String(w));
+    rect.setAttribute("height", String(h));
+    rect.setAttribute("fill", borderColor);
+    svg.appendChild(rect);
+  }
+
+  const fillRects = [
+    [2, 1, 8, 6],
+    [3, 7, 6, 2],
+    [4, 9, 4, 1],
+    [5, 10, 2, 1],
+  ];
+  for (const [x, y, w, h] of fillRects) {
+    const rect = document.createElementNS(SVG_NS, "rect");
+    rect.setAttribute("class", "god-religion-shield-fill");
+    rect.setAttribute("x", String(x));
+    rect.setAttribute("y", String(y));
+    rect.setAttribute("width", String(w));
+    rect.setAttribute("height", String(h));
+    svg.appendChild(rect);
+  }
+
+  const highlightRects = [
+    [2, 1, 8, 1],
+    [2, 2, 1, 4],
+  ];
+  for (const [x, y, w, h] of highlightRects) {
+    const rect = document.createElementNS(SVG_NS, "rect");
+    rect.setAttribute("x", String(x));
+    rect.setAttribute("y", String(y));
+    rect.setAttribute("width", String(w));
+    rect.setAttribute("height", String(h));
+    rect.setAttribute("fill", highlightColor);
+    svg.appendChild(rect);
+  }
+
+  return svg;
+}
+
 function orderedCooldownEntries(raw) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return [];
@@ -164,6 +227,23 @@ function isValidColor(value) {
   return typeof value === "string" && /^#[0-9A-Fa-f]{6}$/.test(value);
 }
 
+function relativeLuminance(hex) {
+  if (!isValidColor(hex)) {
+    return 0;
+  }
+  const channels = [1, 3, 5].map((i) => {
+    const srgb = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function firstLetter(name) {
+  const c = Array.from(name)[0] ?? "";
+  const u = c.toUpperCase();
+  return Array.from(u).length === 1 ? u : c;
+}
+
 export function mount(layer, ws) {
   const dock = document.createElement("div");
   dock.className = "heads-dock";
@@ -203,7 +283,15 @@ export function mount(layer, ws) {
     discCircleEl.className = "god-disc-circle";
     discEl.appendChild(discCircleEl);
 
-    frameEl.append(imgEl, discEl);
+    const religionBadgeEl = document.createElement("div");
+    religionBadgeEl.className = "god-religion-badge";
+    religionBadgeEl.hidden = true;
+    const religionShieldEl = createReligionShieldSvg();
+    const religionLetterEl = document.createElement("span");
+    religionLetterEl.className = "god-religion-letter";
+    religionBadgeEl.append(religionShieldEl, religionLetterEl);
+
+    frameEl.append(imgEl, discEl, religionBadgeEl);
     bounceEl.appendChild(frameEl);
 
     const plateEl = document.createElement("div");
@@ -251,6 +339,10 @@ export function mount(layer, ws) {
       manaFillEl,
       cooldownsEl,
       actionsEl,
+      religionBadgeEl,
+      religionLetterEl,
+      religionId: undefined,
+      religionFlashTimer: null,
       currentSrc: "",
       failedUrls: new Map(),
       preloadedUrls: new Set(),
@@ -324,6 +416,60 @@ export function mount(layer, ws) {
     } else {
       card.patronTextEl.textContent = "";
       card.patronEl.hidden = true;
+    }
+
+    const religion =
+      god.patron_religion &&
+      typeof god.patron_religion === "object" &&
+      typeof god.patron_religion.id === "number" &&
+      Number.isFinite(god.patron_religion.id) &&
+      typeof god.patron_religion.name === "string" &&
+      god.patron_religion.name.trim()
+        ? god.patron_religion
+        : null;
+    const nextReligionId = religion ? religion.id : null;
+    const prevReligionId = card.religionId;
+    card.religionId = nextReligionId;
+
+    if (religion) {
+      const religionName = religion.name.trim();
+      const religionColor = isValidColor(religion.color_hex)
+        ? religion.color_hex
+        : readThemeColor("--religion-badge-fallback");
+      const religionInk = readThemeColor(
+        relativeLuminance(religionColor) > 0.179 ? "--stone-border-dark" : "--ink-primary",
+      );
+      card.root.classList.add("has-religion");
+      card.root.style.setProperty("--religion-color", religionColor);
+      card.religionBadgeEl.style.setProperty("--religion-ink", religionInk);
+      card.religionLetterEl.textContent = firstLetter(religionName);
+      card.religionBadgeEl.title = religionName;
+      card.religionBadgeEl.hidden = false;
+
+      if (prevReligionId !== undefined && prevReligionId !== nextReligionId) {
+        if (card.religionFlashTimer !== null) {
+          clearTimeout(card.religionFlashTimer);
+        }
+        card.religionBadgeEl.classList.remove("is-flashing");
+        void card.religionBadgeEl.offsetWidth;
+        card.religionBadgeEl.classList.add("is-flashing");
+        card.religionFlashTimer = setTimeout(() => {
+          card.religionBadgeEl.classList.remove("is-flashing");
+          card.religionFlashTimer = null;
+        }, RELIGION_FLASH_MS);
+      }
+    } else {
+      card.root.classList.remove("has-religion");
+      card.root.style.removeProperty("--religion-color");
+      card.religionBadgeEl.style.removeProperty("--religion-ink");
+      card.religionLetterEl.textContent = "";
+      card.religionBadgeEl.removeAttribute("title");
+      card.religionBadgeEl.hidden = true;
+      card.religionBadgeEl.classList.remove("is-flashing");
+      if (card.religionFlashTimer !== null) {
+        clearTimeout(card.religionFlashTimer);
+        card.religionFlashTimer = null;
+      }
     }
 
     const manaPct = clampManaPercent(god.mana, god.mana_max);
@@ -401,6 +547,10 @@ export function mount(layer, ws) {
     const activeSet = new Set(godsOrder);
     for (const [godId, card] of cardsById.entries()) {
       if (!activeSet.has(godId)) {
+        if (card.religionFlashTimer !== null) {
+          clearTimeout(card.religionFlashTimer);
+          card.religionFlashTimer = null;
+        }
         card.root.remove();
         cardsById.delete(godId);
       }

@@ -23,6 +23,40 @@
       "title": "TierName",
       "type": "string"
     },
+    "_PatronReligion": {
+      "additionalProperties": false,
+      "description": "Patron religion summary on a god card.",
+      "properties": {
+        "color_hex": {
+          "anyOf": [
+            {
+              "pattern": "^#[0-9A-Fa-f]{6}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Color Hex"
+        },
+        "id": {
+          "title": "Id",
+          "type": "integer"
+        },
+        "name": {
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "_PatronReligion",
+      "type": "object"
+    },
     "_RecentAction": {
       "additionalProperties": false,
       "description": "One recent acting-tool summary on a god card.",
@@ -126,6 +160,17 @@
       ],
       "default": null,
       "title": "Patron Kingdom Name"
+    },
+    "patron_religion": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/_PatronReligion"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "portrait_urls": {
       "additionalProperties": {

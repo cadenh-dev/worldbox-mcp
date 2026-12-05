@@ -50,6 +50,14 @@ class _RecentAction(ContractModel):
     cost: int = Field(ge=0)
 
 
+class _PatronReligion(ContractModel):
+    """Patron religion summary on a god card."""
+
+    id: int
+    name: str = Field(min_length=1)
+    color_hex: ColorHex | None = None
+
+
 class OverlayGod(ContractModel):
     """One god on the overlay.
 
@@ -65,6 +73,7 @@ class OverlayGod(ContractModel):
     mana_max: int = Field(ge=0)
     patron_kingdom_id: int | None = Field(default=None, ge=1)
     patron_kingdom_name: str | None = None
+    patron_religion: _PatronReligion | None = None
     portrait_urls: dict[Emotion, str]
     cooldowns: dict[TierName, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
     recent_actions: list[_RecentAction] = Field(default_factory=list, max_length=3)
