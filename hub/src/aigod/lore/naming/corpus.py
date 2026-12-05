@@ -19,6 +19,7 @@ The bridge rejects an unknown kingdom with `BAD_ARGS "kingdom N not found"`
 
 from __future__ import annotations
 
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -27,6 +28,8 @@ from typing import Any
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.ports import BridgePort
 from aigod.lore.naming.markov import clean_name
+
+logger = logging.getLogger(__name__)
 
 KINGDOM_LIST_CAP = 200
 KINGDOM_READ_CAP = 60
@@ -124,8 +127,10 @@ async def _gather(
             continue
         if reads >= KINGDOM_READ_CAP:
             break
-        detail = await bridge.call("aigod_meta_get", {"type": "kingdom", "id": kingdom_id})
+        detail = await _read_scanned_meta(bridge, "kingdom", kingdom_id)
         reads += 1
+        if detail is None:
+            continue
         if _optional_id(_extra(detail).get("language_id")) != language:
             continue
         same_language.add(kingdom_id)
@@ -141,13 +146,28 @@ async def _gather(
         if reads >= CITY_READ_CAP:
             break
         city_id = _optional_id(city.get("id"))
-        detail = await bridge.call("aigod_meta_get", {"type": "city", "id": city_id})
+        detail = await _read_scanned_meta(bridge, "city", city_id)
         reads += 1
+        if detail is None:
+            continue
         if _optional_id(_extra(detail).get("kingdom_id")) not in same_language:
             continue
         add(detail.get("name"))
         await _add_actor_name(bridge, _extra(detail).get("leader_id"), add)
     return tuple(names[:MAX_NAMES])
+
+
+async def _read_scanned_meta(
+    bridge: BridgePort, meta_type: str, meta_id: int | None
+) -> dict[str, Any] | None:
+    """One meta row of the scan; a failed read is skipped, so one row loses only its names."""
+    try:
+        return await bridge.call("aigod_meta_get", {"type": meta_type, "id": meta_id})
+    except HubError as error:
+        logger.debug(
+            "meta_get failed for %s %s while scanning names: %s", meta_type, meta_id, error
+        )
+        return None
 
 
 def _adder(names: list[str], seen: set[str]) -> Callable[[object], None]:

@@ -14,6 +14,10 @@ logger = logging.getLogger(__name__)
 
 MAX_LINE_CHARS = 140
 MAX_LINES = 2
+# One `SpeechRequest` holds 1..280 characters (CONTRACTS.md 5.2); the lines are
+# spoken as one text joined by LINE_SEPARATOR, so the whole must fit.
+MAX_SPOKEN_CHARS = 280
+LINE_SEPARATOR = " "
 
 EventFamily = Literal["war", "disaster", "ruler_death", "new_settlement", "other"]
 InterviewSubject = ActorDetail | IdlessUnit
@@ -155,7 +159,7 @@ def build_interview_lines(
     """Run `writer` if given, falling back to `TemplateInterviewWriter` on error or empty."""
     template_writer = TemplateInterviewWriter()
     if writer is None:
-        return template_writer.write(actor, kingdom_name, event)
+        return _fit_spoken_text(template_writer.write(actor, kingdom_name, event))
 
     try:
         raw_lines = writer.write(actor, kingdom_name, event)
@@ -165,7 +169,7 @@ def build_interview_lines(
             event.seq,
             exc_info=True,
         )
-        return template_writer.write(actor, kingdom_name, event)
+        return _fit_spoken_text(template_writer.write(actor, kingdom_name, event))
 
     cleaned = [_clamp_line(line) for line in raw_lines if _clean_line(line)]
     if not cleaned:
@@ -173,8 +177,23 @@ def build_interview_lines(
             "custom interview writer returned no lines for event %s; falling back to template",
             event.seq,
         )
-        return template_writer.write(actor, kingdom_name, event)
-    return cleaned[:MAX_LINES]
+        return _fit_spoken_text(template_writer.write(actor, kingdom_name, event))
+    return _fit_spoken_text(cleaned[:MAX_LINES])
+
+
+def _fit_spoken_text(lines: list[str]) -> list[str]:
+    """Trim from the last line while the joined text is over `MAX_SPOKEN_CHARS`."""
+    fitted = list(lines)
+    while fitted:
+        overflow = len(LINE_SEPARATOR.join(fitted)) - MAX_SPOKEN_CHARS
+        if overflow <= 0:
+            break
+        keep = len(fitted[-1]) - overflow
+        if keep > 3:
+            fitted[-1] = _clamp_line(fitted[-1], keep)
+        else:
+            fitted.pop()
+    return fitted
 
 
 def _seed_for(event_seq: int, actor: InterviewSubject) -> str:

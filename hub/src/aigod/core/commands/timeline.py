@@ -37,6 +37,13 @@ def _timeline(args: argparse.Namespace) -> int:
             if args.format in ("all", extension):
                 path = exports / f"{stem}.{extension}"
                 if write(model, path) is False:
+                    message = (
+                        f"the video extra (opentimelineio) is unavailable: .{extension} not written"
+                    )
+                    if args.format == extension:
+                        # The format was asked for by name: a skip is a failure.
+                        print(message, file=sys.stderr)
+                        return 1
                     print("Skipping .otio because the video extra (opentimelineio) is unavailable.")
                 else:
                     print(path)

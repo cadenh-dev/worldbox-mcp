@@ -144,6 +144,11 @@ class SpeechQueue:
         """True after `warmup()` has succeeded."""
         return self._warmed_up
 
+    @property
+    def rate_limit_s(self) -> float:
+        """How long one god waits between lines, in seconds."""
+        return self._rate_limit_s
+
     async def warmup(self) -> None:
         """Warm up the configured TTS engine once at startup."""
         if self._warmed_up:
@@ -209,14 +214,19 @@ class SpeechQueue:
         )
 
     def clear(self) -> int:
-        """Drop all waiting lines from the queue and return how many were dropped."""
+        """Drop all waiting lines from the queue and return how many were dropped.
+
+        A dropped line never played, so its god gets its rate-limit stamp back
+        and may speak again at once.
+        """
         dropped = 0
         while True:
             try:
-                self._queue.get_nowait()
+                item = self._queue.get_nowait()
             except asyncio.QueueEmpty:
                 break
             self._queue.task_done()
+            self._refund_rate_limit(item)
             dropped += 1
         return dropped
 

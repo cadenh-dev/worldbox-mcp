@@ -24,7 +24,7 @@ from aigod.core.episode import Episode
 from aigod.events.subscriptions import read_recent
 from aigod.studio.cues.log import CueLog
 from aigod.studio.interviews.pick import pick_event, pick_unit
-from aigod.studio.interviews.writer import InterviewWriter, build_interview_lines
+from aigod.studio.interviews.writer import LINE_SEPARATOR, InterviewWriter, build_interview_lines
 from aigod.studio.tts import default_voice, wav_duration
 
 logger = logging.getLogger(__name__)
@@ -143,7 +143,7 @@ class InterviewService:
             unit = await pick_unit(bridge, event)
             kingdom_name = await _lookup_kingdom_name(bridge, unit.kingdom_id)
             lines = build_interview_lines(unit, kingdom_name, event, writer=self._writer)
-            joined_text = " ".join(lines)
+            joined_text = LINE_SEPARATOR.join(lines)
 
             voice_id = default_voice(self._engine_name)
             wav_path = await _synthesize(tts_engine, joined_text, voice_id)

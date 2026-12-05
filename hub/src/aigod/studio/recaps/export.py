@@ -145,6 +145,9 @@ async def export_recap(
         else:
             wav_path, timings = await render_audio(lines, engine, voice, wav_target)
         duration_s = wav_duration(wav_path)
+    else:
+        # An old WAV would not match this recap, so a later edit must not use it.
+        wav_target.unlink(missing_ok=True)
 
     _atomic_write_text(md_path, _render_markdown(lines))
     _atomic_write_text(
