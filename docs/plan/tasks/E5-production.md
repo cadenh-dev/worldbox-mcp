@@ -90,12 +90,37 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 **From g11 (2026-12-04)**: camera follow clears the clean plate; re-apply `main_hidden` after a follow when it was set (CONTRACTS 2.10). Re-apply it through g11's `UiState.SetMainHidden(true)` (C#) or `aigod_ui_set {main_hidden: true}` (hub), never by writing `Config.ui_main_hidden` directly: g11's clean-plate flag would stay off and the unhide button would come back.
 
-## p03-subtitles — SRT/VTT export (needs-refine)
+## p03-subtitles — SRT/VTT export
 
-| Phase 3 · implementation · 2 · Mistral Vibe Mistral Large 4 (high) · depends on p01 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 3 |
+| Role · depth | implementation · 2 |
+| Target | Mistral Vibe · Mistral Large 4 (thinking=high) |
+| Depends on | p01-cue-clock (c04 writes the speech cues; c01 has the names) |
+| Read | CONTRACTS.md §5.1, §5.3 (Cue), §10 (episode folder) |
 
-**Objective.** Export speech cues as `.srt` and `.vtt`, with speaker names, split at 42 chars × 2 lines, min 1 s per subtitle. Write scope `studio/subtitles/**`. CLI `aigod export <episode> --subtitles`.
+**Objective.** Export speech cues as `.srt` and `.vtt`, with speaker names, split at 42 chars × 2 lines, min 1 s per subtitle.
+
+**Write scope**: `hub/src/aigod/studio/subtitles/**` (`__init__.py` exists), `hub/src/aigod/core/commands/subtitles.py`, `hub/tests/studio/subtitles/**`. (Decision: each exporter has its own CLI command so WPs do not share one file: `aigod subtitles` here; p04 and p06 add their own.)
+
+**Spec**
+1. Input: `cues.closed.jsonl` when it exists, else `cues.jsonl` (read with `aigod.core.episode.JsonlReader`). Only `kind == speech` cues with non-empty `text`, sorted by `start_rec` then `cue_id`. A cue without `end_rec` lasts `max(MIN_S, 0.06 s × len(text))`. Times are `rec_time` seconds = video time (0 = recording start).
+2. Speaker: the character sheet `name` (c01 `CharacterStore` in `data_dir`), else the `god_id`, else none.
+3. Splitting (pure functions in `split.py`): words wrap to lines of at most `LINE_CHARS = 42`, at most `MAX_LINES = 2` per subtitle; a longer text becomes several subtitles that share the cue's time in proportion to their characters; a single word longer than 42 is hard-split. Each subtitle lasts at least `MIN_S = 1.0`; when that would overlap the next subtitle, the next one starts later (shift, never drop), and no subtitle ends after the next one starts (keep a 0.05 s gap).
+4. Writers (`srt.py`, `vtt.py`): SRT `HH:MM:SS,mmm --> HH:MM:SS,mmm`, the speaker as `Name: ` at the start of the first line of each cue's first subtitle (counted in the 42); VTT `WEBVTT` header, `HH:MM:SS.mmm`, speaker as a `<v Name>` voice tag (not counted), text escaped (`&`, `<`, `>`). UTF-8, LF line endings, written atomically to `exports/subtitles.srt` and `exports/subtitles.vtt`.
+5. CLI `aigod subtitles <episode> [--format srt|vtt|both]` (default both; episode by id or folder like `aigod episode show`); prints the paths; exit 1 with a clear message on `HubError`; an episode with no speech writes valid empty files and says so.
+
+**Acceptance** (each a test; synthetic episode folders)
+- Wrap at 42 × 2; long text split across subtitles with proportional times; overlong word hard-split.
+- Minimum 1 s and no overlap (shift rule, 0.05 s gap); a missing end_rec.
+- SRT and VTT exact output for a fixed input (golden strings), incl. speaker prefix / voice tag and escaping.
+- Speaker names from character sheets with the god_id fallback.
+- `cues.closed.jsonl` preferred over `cues.jsonl`; non-speech cues ignored.
+- CLI writes both files; `--format`; empty episode; unknown episode exit 1.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/subtitles`; `make check`.
 
 ---
 
