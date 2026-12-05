@@ -368,6 +368,26 @@ def test_require_game_dir_missing_auto_raises_not_found(tmp_path: Path) -> None:
     assert exc.value.message == "WorldBox folder not found; set game.dir in hub.toml"
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+def test_load_gods_with_minimal_runner(tmp_path: Path, enabled: bool) -> None:
+    gods_file = tmp_path / "gods.toml"
+    gods_file.write_text(
+        '[[god]]\nid = "ignis"\nrole = "god"\n'
+        'token_env = "AIGOD_TOKEN_IGNIS"\npersona = "chaotic_trickster"\n'
+        f"runner = {{ enabled = {str(enabled).lower()} }}\n",
+        encoding="utf-8",
+    )
+    if enabled:
+        message = "enabled runner requires routine_model, major_model, budget_usd, think_every_s"
+        with pytest.raises(HubError, match=message) as exc:
+            config.load_gods(gods_file, environ={})
+        assert exc.value.code == HubErrorCode.BAD_ARGS
+    else:
+        runner = config.load_gods(gods_file, environ={}).god[0].runner
+        assert runner is not None
+        assert runner.enabled is False
+
+
 def test_other_config_files_load(tmp_path: Path) -> None:
     gods = config.load_gods(REPO / "config" / "gods.example.toml", environ={})
     assert [god.id for god in gods.god] == ["ignis", "mira", "director"]

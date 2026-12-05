@@ -238,10 +238,22 @@ class RunnerConfig(ContractModel):
     """Optional model loop for any role."""
 
     enabled: bool
-    routine_model: str = Field(min_length=1)
-    major_model: str = Field(min_length=1)
-    budget_usd: float = Field(ge=0)
-    think_every_s: float = Field(gt=0, allow_inf_nan=False)
+    routine_model: str | None = Field(default=None, min_length=1)
+    major_model: str | None = Field(default=None, min_length=1)
+    budget_usd: float = Field(default=0.0, ge=0)
+    think_every_s: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def enabled_requires_settings(self) -> RunnerConfig:
+        if self.enabled:
+            missing = [
+                name
+                for name in ("routine_model", "major_model", "budget_usd", "think_every_s")
+                if name not in self.model_fields_set or getattr(self, name) is None
+            ]
+            if missing:
+                raise ValueError(f"enabled runner requires {', '.join(missing)}")
+        return self
 
 
 class GodConfig(ContractModel):
