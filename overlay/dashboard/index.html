@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AI God — Control Dashboard</title>
+    <link rel="stylesheet" href="./dashboard.css">
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-brand">
+        <h1>AI God Control Dashboard</h1>
+        <span id="episode-badge" class="badge badge-muted">No episode</span>
+        <span id="ws-badge" class="badge badge-muted">WS: disconnected</span>
+      </div>
+
+      <section class="time-bar" aria-label="Simulation time controls">
+        <div class="time-readout">
+          <span id="time-year" class="time-year">Year —</span>
+          <span id="time-age" class="badge badge-muted" hidden></span>
+          <span id="time-paused" class="badge badge-running">Running</span>
+        </div>
+        <div class="time-actions">
+          <button id="btn-pause" type="button" class="btn btn-secondary">Pause</button>
+          <button id="btn-resume" type="button" class="btn btn-secondary">Resume</button>
+          <label class="speed-label" for="speed-select">Speed</label>
+          <select id="speed-select" class="select">
+            <option value="">—</option>
+            <option value="slow_mo">slow_mo</option>
+            <option value="x1">x1</option>
+            <option value="x2">x2</option>
+            <option value="x3">x3</option>
+            <option value="x4">x4</option>
+            <option value="x5">x5</option>
+            <option value="x10">x10</option>
+            <option value="x15">x15</option>
+            <option value="x20">x20</option>
+            <option value="x40">x40</option>
+          </select>
+          <button id="btn-token" type="button" class="btn btn-ghost">Token</button>
+        </div>
+      </section>
+    </header>
+
+    <div id="status-banner" class="status-banner" role="alert" hidden></div>
+
+    <main class="dashboard-grid">
+      <section class="panel panel-gods" aria-labelledby="heading-gods">
+        <div class="panel-header">
+          <h2 id="heading-gods">Gods</h2>
+          <span id="gods-count" class="panel-meta">0</span>
+        </div>
+        <div id="gods-list" class="gods-grid"></div>
+      </section>
+
+      <aside class="sidebar">
+        <section class="panel panel-requests" aria-labelledby="heading-requests">
+          <div class="panel-header">
+            <h2 id="heading-requests">Time Requests</h2>
+            <span id="requests-count" class="panel-meta">0</span>
+          </div>
+          <div id="requests-list" class="requests-list"></div>
+        </section>
+
+        <section class="panel panel-costs" aria-labelledby="heading-costs">
+          <div class="panel-header">
+            <h2 id="heading-costs">Costs &amp; Budgets</h2>
+            <span id="costs-total" class="panel-meta">$0.00</span>
+          </div>
+          <div class="table-wrap">
+            <table class="costs-table">
+              <thead>
+                <tr>
+                  <th>God</th>
+                  <th class="num">In</th>
+                  <th class="num">Out</th>
+                  <th class="num">Spend</th>
+                  <th>Budget</th>
+                </tr>
+              </thead>
+              <tbody id="costs-body"></tbody>
+            </table>
+          </div>
+        </section>
+      </aside>
+
+      <section class="panel panel-events" aria-labelledby="heading-events">
+        <div class="panel-header">
+          <h2 id="heading-events">Live Event Feed</h2>
+          <div class="event-filters">
+            <label class="filter-field">
+              <span>Min Imp</span>
+              <input id="filter-importance" type="number" min="0" max="100" value="0" class="input input-sm">
+            </label>
+            <label class="filter-field">
+              <span>Type</span>
+              <input id="filter-type" type="search" placeholder="substring..." class="input">
+            </label>
+            <label class="filter-field">
+              <span>God</span>
+              <select id="filter-god" class="select">
+                <option value="">All</option>
+                <option value="nature">nature</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div id="events-list" class="events-list"></div>
+      </section>
+    </main>
+
+    <div id="token-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="token-modal-title" hidden>
+      <form id="token-form" class="modal-card">
+        <h3 id="token-modal-title">Dashboard Authentication</h3>
+        <p id="token-modal-message" class="modal-text">Enter the dashboard bearer token (`AIGOD_DASHBOARD_TOKEN`).</p>
+        <input
+          id="token-input"
+          type="password"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="Dashboard token"
+          class="input input-full"
+          required
+        >
+        <div class="modal-actions">
+          <button id="token-cancel" type="button" class="btn btn-ghost">Cancel</button>
+          <button type="submit" class="btn btn-primary">Save Token</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="confirm-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" hidden>
+      <div class="modal-card">
+        <h3 id="confirm-modal-title">Confirm Action</h3>
+        <p id="confirm-modal-message" class="modal-text"></p>
+        <div class="modal-actions">
+          <button id="confirm-cancel" type="button" class="btn btn-ghost">Cancel</button>
+          <button id="confirm-ok" type="button" class="btn btn-danger">Confirm</button>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="./dashboard.js"></script>
+  </body>
+</html>

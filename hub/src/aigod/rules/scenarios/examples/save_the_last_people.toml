@@ -1,0 +1,22 @@
+# Two objectives: an achievement that is awarded once, and a survival check at the end.
+id = "save_the_last_people"
+title = "Save the Last People"
+world = { mode = "load", save = "save1" }
+speed = "x1"
+max_years = 150
+gods = ["ignis", "mira"]
+director = "director"
+
+[[objectives]]
+id = "ten_cities"
+god = "*"
+predicate = { stat = { meta = "kingdom", id = "$patron", field = "cities", op = ">=", value = 10 } }
+check = "always"
+points = 50
+
+[[objectives]]
+id = "anyone_left"
+god = "*"
+predicate = { exists = { meta = "kingdom", id = "$patron" } }
+check = "at_end"
+points = 100
