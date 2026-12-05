@@ -4,9 +4,8 @@
 this when it polls, so those stamps are poll time, not the moment the game
 wrote the chronicle line.
 
-The bridge asset `aigod_world_loaded` becomes hub type `world_loaded` (source
-still game). The template key and the importance score use that hub type.
-`params["raw_asset_id"]` keeps the bridge asset id.
+The synthetic bridge assets for world loads and age changes use the hub
+type for the template key and importance score. The source remains game.
 """
 
 from __future__ import annotations
@@ -21,6 +20,8 @@ from aigod.events.templates import render_text
 
 _WORLD_LOADED_RAW = "aigod_world_loaded"
 _WORLD_LOADED = "world_loaded"
+_AGE_CHANGED_RAW = "aigod_age_changed"
+_AGE_CHANGED = "age_changed"
 
 
 def importance_score(event_type: str, config: ImportanceConfig) -> int:
@@ -63,11 +64,19 @@ def normalize(raw: RawEvent, clock: Clock, importance: ImportanceConfig) -> Even
 def _hub_type(asset_id: str) -> str:
     if asset_id == _WORLD_LOADED_RAW:
         return _WORLD_LOADED
+    if asset_id == _AGE_CHANGED_RAW:
+        return _AGE_CHANGED
     return asset_id
 
 
 def _params(raw: RawEvent) -> dict[str, str]:
     params: dict[str, str] = {}
+    if raw.asset_id == _AGE_CHANGED_RAW:
+        if raw.special1 is not None:
+            params["age_id"] = raw.special1
+        if raw.special2 is not None:
+            params["previous_age_id"] = raw.special2
+        return params
     if raw.special1 is not None:
         params["special1"] = raw.special1
     if raw.special2 is not None:

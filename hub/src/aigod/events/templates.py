@@ -93,6 +93,7 @@ _TEMPLATES: dict[str, str] = {
     ),
     "worldlog_disaster_mad_thoughts": "Mad thoughts spread near {special1}",
     "world_loaded": "A world was loaded",
+    "age_changed": "World age changed to {special1}",
 }
 
 

@@ -12,6 +12,7 @@ internal sealed class ChronicleStartup : IAiGodStartup
         ChronicleState.Log = ctx.Log;
         InstallPatch(typeof(WorldLogPatch));
         InstallPatch(typeof(WorldLoadedPatch));
+        InstallPatch(typeof(WorldAgePatch));
 
         void InstallPatch(Type patch)
         {

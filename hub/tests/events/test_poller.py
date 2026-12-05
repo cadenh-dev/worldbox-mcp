@@ -19,11 +19,13 @@ from aigod.contracts.bridge import RawEvent
 from aigod.contracts.config import ImportanceConfig
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Event, EventSource
+from aigod.contracts.overlay import TitleCardMessage, TitleStyle
 from aigod.core.episode import Episode, JsonlReader
 from aigod.core.testing import FixedClock
 from aigod.events.bus import InMemoryEventBus
 from aigod.events.cursor import read_chronicle_cursor
 from aigod.events.poller import PAGE_LIMIT, ChroniclePoller
+from aigod.overlay.titles import build_title_card
 from aigod.studio.cues.clock import EpisodeClock
 
 IMPORTANCE = ImportanceConfig(importance={}, attribution={})
@@ -184,6 +186,29 @@ async def test_open_and_start_recording_keep_the_cursor(tmp_path, fake_world: Fa
         again = Episode.open(stack.episode.path)
         assert again.record.state["chronicle_cursor"] == saved
         assert again.record.recording.started_wall == WALL
+
+
+async def test_age_change_from_the_chronicle_produces_an_era_title(
+    tmp_path, fake_world: FakeWorld
+) -> None:
+    async with _stack(tmp_path, fake_world) as stack:
+        await stack.poller.poll_once()
+        raw = fake_world.add_event("aigod_age_changed", special1="age_dark", special2="age_hope")
+
+        await stack.poller.poll_once()
+        await stack.poller.poll_once()
+
+        [event] = [row for row in _lines(stack.episode) if row.type == "age_changed"]
+        assert event.source == EventSource.game
+        assert event.params == {"age_id": "age_dark", "previous_age_id": "age_hope"}
+        assert (event.year, event.game_time) == (raw.year, raw.game_time)
+        assert _cursor(stack.episode) == raw.seq
+        message = build_title_card(event)
+        assert message is not None
+        card = message.root
+        assert isinstance(card, TitleCardMessage)
+        assert card.style == TitleStyle.era
+        assert card.title == "The Age of Dark begins"
 
 
 async def test_loading_an_older_save_publishes_only_the_new_line(

@@ -122,6 +122,22 @@ def test_world_loaded_uses_the_hub_type() -> None:
     assert event.rec_time == 1.5
 
 
+def test_age_change_can_omit_the_previous_age() -> None:
+    event = normalize(
+        _raw("aigod_age_changed", special1="age_dark"),
+        FixedClock(WALL, rec=None),
+        ImportanceConfig(
+            importance={"age_changed": 45, "aigod_age_changed": 99},
+            attribution={},
+        ),
+    )
+    assert event.type == "age_changed"
+    assert event.source == EventSource.game
+    assert event.text == "World age changed to age_dark"
+    assert event.params == {"age_id": "age_dark"}
+    assert event.importance == 45
+
+
 def test_unknown_id_uses_the_generic_sentence_and_default_score() -> None:
     importance = ImportanceConfig(importance={"king_killed": 70}, attribution={})
     event = normalize(
