@@ -8,9 +8,8 @@ generated or played back here; the editor (p04 track A3) reads the cues.
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 
 from aigod.contracts.config import HubConfig
@@ -93,63 +92,78 @@ class MusicCueService:
         self._library = library
         self._now = now
         self._tick_interval_s = tick_interval_s
-        self._machine = MoodMachine(now())
+        self._lock = asyncio.Lock()
+        self._last_rec = now()
+        self._machine = MoodMachine(self._last_rec)
         self._open_music_id: str | None = None
         self._counts: dict[Mood, int] = {}
         self._last_track: dict[Mood, str | None] = {}
 
     async def follow(self, bus: EventBus) -> None:
-        """Add the first cue, then follow all events and tick every 5 s."""
-        if not await self.start():
-            return
+        """Subscribe before the first cue, then process events and ticks."""
         stream = bus.subscribe(None)
         aclose = getattr(stream, "aclose", None)
-        ticker = asyncio.create_task(self._tick_loop())
         try:
-            async for event in stream:
-                if not await self.handle_event(event):
-                    return
+            if not await self.start():
+                return
+            reader = asyncio.create_task(self._follow_events(stream))
+            ticker = asyncio.create_task(self._tick_loop())
+            try:
+                done, _ = await asyncio.wait((reader, ticker), return_when=asyncio.FIRST_COMPLETED)
+                for task in done:
+                    task.result()
+            finally:
+                reader.cancel()
+                ticker.cancel()
+                await asyncio.gather(reader, ticker, return_exceptions=True)
         finally:
-            ticker.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await ticker
             if callable(aclose):
                 await aclose()
 
+    async def _follow_events(self, stream: AsyncIterator[Event]) -> None:
+        async for event in stream:
+            if not await self.handle_event(event):
+                return
+
     async def start(self) -> bool:
         """Add the first `music` cue (peace). False when the log is finished."""
-        try:
-            await self._add_music(Mood.peace, self._now(), reason_seq=None)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            return self._recover("initial music cue")
+        async with self._lock:
+            try:
+                self._last_rec = max(self._now(), self._last_rec)
+                await self._add_music(Mood.peace, self._last_rec, reason_seq=None)
+            except Exception:
+                return self._recover("initial music cue")
         return True
 
     async def handle_event(self, event: Event) -> bool:
         """Feed one event. False when the cue log is finished (stop the task)."""
-        rec = event.rec_time if event.rec_time is not None else self._now()
-        try:
-            for output in self._machine.feed(event, rec):
-                if isinstance(output, Change):
-                    await self._on_change(output)
-                else:
-                    await self._on_stinger(output)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            return self._recover(f"music cue for event seq={event.seq}")
+        async with self._lock:
+            if self._log.finished:
+                return self._recover(f"music cue for event seq={event.seq}")
+            rec = event.rec_time if event.rec_time is not None else self._now()
+            # A queued event can predate a tick that already opened a cue.
+            self._last_rec = max(rec, self._last_rec)
+            try:
+                for output in self._machine.feed(event, self._last_rec):
+                    if isinstance(output, Change):
+                        await self._on_change(output)
+                    else:
+                        await self._on_stinger(output)
+            except Exception:
+                return self._recover(f"music cue for event seq={event.seq}")
         return True
 
     async def tick_once(self) -> bool:
         """One `tick` at the current rec time. False when the log is finished."""
-        try:
-            for change in self._machine.tick(self._now()):
-                await self._on_change(change)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            return self._recover("music tick")
+        async with self._lock:
+            if self._log.finished:
+                return self._recover("music tick")
+            try:
+                self._last_rec = max(self._now(), self._last_rec)
+                for change in self._machine.tick(self._last_rec):
+                    await self._on_change(change)
+            except Exception:
+                return self._recover("music tick")
         return True
 
     async def _tick_loop(self) -> None:
@@ -159,7 +173,7 @@ class MusicCueService:
                 return
 
     def _recover(self, what: str) -> bool:
-        """Log a cue failure; False when the cue log is finished, to stop the task."""
+        """Log a cue failure or a finished cue log, which stops the task."""
         if self._log.finished:
             logger.info("cue log is finished; the music task stops (%s)", what)
             return False

@@ -44,7 +44,7 @@ def cue_audio_path(track: Path, episode_path: Path) -> str:
                 track,
             )
             _warned_absolute = True
-        return str(track)
+        return os.path.abspath(track)
     return Path(relative).as_posix()
 
 

@@ -118,7 +118,6 @@ def test_cue_audio_path_is_relative_to_the_episode_folder(tmp_path: Path, data_d
 
 def test_cue_audio_path_absolute_fallback_warns_once(
     tmp_path: Path,
-    data_dir: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -127,12 +126,12 @@ def test_cue_audio_path_absolute_fallback_warns_once(
 
     monkeypatch.setattr(os.path, "relpath", boom)
     monkeypatch.setattr(library_module, "_warned_absolute", False)
-    library = MusicLibrary(data_dir)
-    track = library.tracks(Mood.peace)[0]
+    monkeypatch.chdir(tmp_path)
+    track = Path("data/music/peace/calm-01.ogg")
     with caplog.at_level(logging.WARNING, logger="aigod.studio.music.library"):
         first = cue_audio_path(track, tmp_path / "episodes" / "x")
         second = cue_audio_path(track, tmp_path / "episodes" / "x")
-    assert first == str(track)
-    assert second == str(track)
+    assert first == str(tmp_path / track)
+    assert second == first
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1

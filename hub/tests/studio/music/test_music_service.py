@@ -7,6 +7,7 @@ import contextlib
 import logging
 import os
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from music_support import (
@@ -20,10 +21,12 @@ from music_support import (
     make_library,
 )
 
+from aigod.contracts.config import ImportanceConfig
 from aigod.contracts.studio import Cue, CueKind
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode, JsonlReader
 from aigod.core.testing import FixedClock
+from aigod.events.bus import InMemoryEventBus
 from aigod.studio.cues.log import CueLog
 from aigod.studio.music.library import MusicLibrary
 from aigod.studio.music.service import PRIORITY, MusicCueService, provide, run_music
@@ -49,6 +52,15 @@ def _make_service(
 
 def _read_cues(episode: Episode) -> list[Cue]:
     return list(JsonlReader(episode.path / "cues.jsonl", Cue))
+
+
+@pytest.fixture
+def event_bus(episode: Episode) -> InMemoryEventBus:
+    return InMemoryEventBus(
+        episode,
+        ImportanceConfig(importance={}, attribution={}),
+        clock_of=lambda: FixedClock(WALL, rec=0.0),
+    )
 
 
 def _read_closed(episode: Episode) -> list[Cue]:
@@ -186,6 +198,66 @@ async def test_event_sequence_produces_expected_cues(episode: Episode, tmp_path:
     assert by_id["c000007"].audio_path is None
 
 
+async def test_event_older_than_tick_still_changes_mood_and_logs_stinger(
+    episode: Episode, tmp_path: Path
+) -> None:
+    service, log, now = _make_service(episode, tmp_path)
+    assert await service.start()
+    assert await service.handle_event(make_event(1, "diplomacy_war_started", rec_time=10.0))
+    assert await service.handle_event(make_event(2, "kingdom_destroyed", rec_time=20.0))
+    now.set(100.0)
+    assert await service.tick_once()
+
+    assert await service.handle_event(make_event(3, "kingdom_destroyed", rec_time=99.9))
+
+    music = [cue for cue in log._cues if cue.kind == CueKind.music]
+    assert [cue.params["mood"] for cue in music] == ["peace", "war", "disaster", "war", "disaster"]
+    assert [cue.end_rec for cue in music] == [10.0, 20.0, 100.0, 100.0, None]
+    assert music[-1].start_rec == 100.0
+    [stinger] = [
+        cue for cue in log._cues if cue.kind == CueKind.sfx and cue.params["reason_seq"] == 3
+    ]
+    assert stinger.params["stinger"] == "bass_drop"
+    assert (stinger.start_rec, stinger.end_rec) == (100.0, 103.0)
+
+
+async def test_tick_and_event_serialize_music_cue_changes(
+    episode: Episode, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, log, now = _make_service(episode, tmp_path)
+    assert await service.start()
+    assert await service.handle_event(make_event(1, "kingdom_destroyed", rec_time=0.0))
+    now.set(100.0)
+
+    tick_writing = asyncio.Event()
+    release_tick = asyncio.Event()
+    event_started = asyncio.Event()
+    add = log.add
+
+    async def pause_tick_add(kind: CueKind, **fields: object) -> Cue:
+        if kind == CueKind.music and fields["start_rec"] == 100.0:
+            tick_writing.set()
+            await release_tick.wait()
+        return await add(kind, **fields)
+
+    async def trigger_war() -> bool:
+        event_started.set()
+        return await service.handle_event(make_event(2, "diplomacy_war_started", rec_time=101.0))
+
+    monkeypatch.setattr(log, "add", pause_tick_add)
+    async with asyncio.TaskGroup() as group:
+        tick = group.create_task(service.tick_once())
+        await asyncio.wait_for(tick_writing.wait(), timeout=2.0)
+        event = group.create_task(trigger_war())
+        await asyncio.wait_for(event_started.wait(), timeout=2.0)
+        release_tick.set()
+
+    assert tick.result() and event.result()
+    music = [cue for cue in log._cues if cue.kind == CueKind.music]
+    assert [cue.params["mood"] for cue in music] == ["peace", "disaster", "peace", "war"]
+    assert [cue.end_rec for cue in music] == [0.0, 100.0, 101.0, None]
+
+
 async def test_cue_log_error_is_logged_and_the_loop_continues(
     episode: Episode, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -208,7 +280,11 @@ async def test_cue_log_error_is_logged_and_the_loop_continues(
 
 
 async def test_finished_cue_log_stops_the_task(
-    episode: Episode, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    episode: Episode,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+    event_bus: InMemoryEventBus,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service, log, _now = _make_service(episode, tmp_path)
     assert await service.start() is True
@@ -221,10 +297,45 @@ async def test_finished_cue_log_stops_the_task(
     assert keep is False
     assert any("cue log is finished" in r.getMessage() for r in caplog.records)
 
-    # A follow on the same finished log returns at once, without subscribing.
-    bus = ListBus([make_event(1, "king_killed", importance=70, rec_time=1.0)])
-    await service.follow(bus)
-    assert bus.subscribed is False
+    subscribe = Mock(wraps=event_bus.subscribe)
+    monkeypatch.setattr(event_bus, "subscribe", subscribe)
+    await service.follow(event_bus)
+    subscribe.assert_called_once_with(None)
+    assert event_bus._subscribers == []
+
+
+async def test_follow_queues_events_during_initial_cue_write(
+    episode: Episode,
+    tmp_path: Path,
+    event_bus: InMemoryEventBus,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, log, _now = _make_service(episode, tmp_path)
+    stinger_written = asyncio.Event()
+    add = log.add
+
+    async def publish_during_initial_add(kind: CueKind, **fields: object) -> Cue:
+        if kind == CueKind.music and fields["start_rec"] == 0.0:
+            await event_bus.publish(make_event(1, "diplomacy_war_started", rec_time=1.0))
+        cue = await add(kind, **fields)
+        if kind == CueKind.sfx:
+            stinger_written.set()
+        return cue
+
+    monkeypatch.setattr(log, "add", publish_during_initial_add)
+    task = asyncio.create_task(service.follow(event_bus))
+    try:
+        await asyncio.wait_for(stinger_written.wait(), timeout=2.0)
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+    assert event_bus._subscribers == []
+    assert [cue.params.get("mood", cue.params.get("stinger")) for cue in log._cues] == [
+        "peace",
+        "war",
+        "war_horn",
+    ]
 
 
 async def test_follow_stops_mid_stream_when_the_log_finishes(
@@ -240,6 +351,24 @@ async def test_follow_stops_mid_stream_when_the_log_finishes(
     await bus.publish(make_event(2, "diplomacy_war_started", importance=65, rec_time=2.0))
     await asyncio.wait_for(task, timeout=2.0)  # the task ends instead of raising
     assert task.done() and not task.cancelled()
+    assert bus._queues == []
+
+
+async def test_ticker_stops_following_finished_log_without_new_events(
+    episode: Episode, tmp_path: Path
+) -> None:
+    service, log, _now = _make_service(episode, tmp_path, tick_interval_s=0.01)
+    bus = FakeEventBus()
+    task = asyncio.create_task(service.follow(bus))
+    try:
+        await asyncio.wait_for(bus.subscriber_registered.wait(), timeout=2.0)
+        await log.finish()
+        await asyncio.wait_for(task, timeout=2.0)
+    finally:
+        if not task.done():
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
     assert bus._queues == []
 
 
