@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
+from functools import partial
+from unittest.mock import AsyncMock
 
 import pytest
 from fakes.scripted_llm import ScriptedLlm
@@ -19,7 +21,7 @@ from aigod.events.subscriptions import SubscriptionStore, read_recent
 from aigod.runner import service
 from aigod.runner.budget import Budget
 from aigod.runner.llm import LlmRequestError, ModelPrice, OpenAICompatClient
-from aigod.runner.loop import GodLoop
+from aigod.runner.loop import GodLoop, publish_stop
 
 ROUTINE = "test:routine"
 MAJOR = "test:major"
@@ -275,11 +277,117 @@ async def test_context_renders_persona_journal_and_character_prompt(runner_app):
 async def test_resubscribes_when_subscription_is_lost(runner_app):
     loop, fake, identity = make_loop(runner_app, [reply(), reply()])
     await loop.turn(identity)
-    previous = loop._subscriptions["important"]
+    previous = loop._subscription_id
     runner_app.container.get("event_subscriptions").unsubscribe("ignis", previous)
     await loop.turn(identity)
-    assert loop._subscriptions["important"] != previous
+    assert loop._subscription_id != previous
     assert len(fake.requests) == 2
+
+
+@pytest.mark.parametrize("outcome", ["recovers", "stops", "handled_between", "cancelled"])
+async def test_unexpected_turn_failure_recovery_and_stop(runner_app, monkeypatch, caplog, outcome):
+    loop, _, _ = make_loop(runner_app, [])
+    delays = []
+
+    async def sleep(seconds):
+        delays.append(seconds)
+        if len(delays) == 4 and outcome == "recovers":
+            runner_app.container.get("god_registry").disable("ignis")
+
+    error = RuntimeError("private prompt and key")
+    script = {
+        "recovers": [error, None, error, None],
+        "stops": [error] * 5,
+        # A handled failure between unexpected ones does not reset the count.
+        "handled_between": [error, HubError(HubErrorCode.BAD_ARGS, "handled"), *[error] * 4],
+        "cancelled": [asyncio.CancelledError()],
+    }[outcome]
+    turn = AsyncMock(side_effect=script)
+    monkeypatch.setattr(loop, "turn", turn)
+    monkeypatch.setattr(loop, "sleep", sleep)
+    if outcome == "cancelled":
+        with pytest.raises(asyncio.CancelledError):
+            await loop.run()
+        assert delays == []
+    else:
+        await loop.run()
+        assert "RuntimeError" in caplog.text
+        assert "Traceback" in caplog.text
+        assert "private prompt and key" not in caplog.text
+    assert turn.await_count == len(script)
+    stopped = stopped_events(runner_app)
+    if outcome == "handled_between":
+        assert delays == [5, RUNNER.think_every_s, 10, 20, 40]
+    if outcome in {"stops", "handled_between"}:
+        if outcome == "stops":
+            assert delays == [5, 10, 20, 40]
+        assert [event.params for event in stopped] == [
+            {"god_id": "ignis", "reason": "error", "detail": "RuntimeError"}
+        ]
+    else:
+        assert stopped == []
+        if outcome == "recovers":
+            assert delays == [5, RUNNER.think_every_s, 5, RUNNER.think_every_s]
+
+
+async def test_skipped_turn_retains_newest_drained_events(runner_app, monkeypatch):
+    loop, fake, identity = make_loop(runner_app, [reply(), reply(), reply()])
+    await loop.turn(identity)
+    bus = runner_app.container.get("event_bus")
+    for index in range(200):
+        await bus.publish_hub("visible", text=str(index), importance=40)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            loop.budget,
+            "request",
+            AsyncMock(side_effect=HubError(HubErrorCode.RATE_LIMITED, "reserved by active calls")),
+        )
+        with pytest.raises(HubError) as caught:
+            await loop.turn(identity)
+        assert caught.value.code == HubErrorCode.RATE_LIMITED
+
+    for index in range(200, 205):
+        await bus.publish_hub("visible", text=str(index), importance=40)
+    await loop.turn(identity)
+    await loop.turn(identity)
+    context = json.loads(fake.requests[1].messages[1]["content"])
+    assert [event["text"] for event in context["new_events"]] == [str(i) for i in range(5, 205)]
+    assert context["event_note"] == "5 events were dropped from the buffer."
+    next_context = json.loads(fake.requests[2].messages[1]["content"])
+    assert next_context["new_events"] == []
+    assert "event_note" not in next_context
+
+
+async def test_six_resubscriptions_at_the_real_subscription_cap(runner_app, monkeypatch):
+    loop, fake, identity = make_loop(runner_app, [reply()] * 7)
+    store = SubscriptionStore(runner_app.container.get("event_bus"))
+    runner_app.container.set("event_subscriptions", store)
+    for _ in range(4):
+        await loop._call(identity, "subscribe", {})
+
+    wait = store.wait
+    stale = False
+    replaced = []
+
+    async def wait_after_restart(god_id, subscription_id, **kwargs):
+        nonlocal stale
+        if stale:
+            stale = False
+            replaced.append(subscription_id)
+            # A stale wait can report NOT_FOUND before the old slot is cleared.
+            raise HubError(HubErrorCode.NOT_FOUND, "stale subscription")
+        return await wait(god_id, subscription_id, **kwargs)
+
+    monkeypatch.setattr(store, "wait", wait_after_restart)
+    await loop.turn(identity)
+    assert store.count("ignis") == 5
+    for _ in range(6):
+        stale = True
+        await loop.turn(identity)
+        assert store.count("ignis") == 5
+    assert len(set(replaced)) == 6
+    assert len(fake.requests) == 7
 
 
 def configure_runner(app, runner):
@@ -383,13 +491,43 @@ def model_table(model, *, adapter="openai", key="OPENAI_API_KEY", input_price=0.
     )
 
 
+@pytest.mark.parametrize("scope", ["god", "episode"])
+@pytest.mark.parametrize("fits", [False, True])
+async def test_startup_checks_worst_case_turn_against_both_caps(
+    runner_app, monkeypatch, scope, fits
+):
+    app = runner_app
+    stub_sdk(monkeypatch)
+    # The major model costs $0.01002048 for its maximum input and output.
+    cap = 0.010021 if fits else 0.010020
+    configure_runner(app, RUNNER.model_copy(update={"budget_usd": cap if scope == "god" else 1}))
+    app.config.runner = HubRunnerConfig(episode_budget_usd=cap if scope == "episode" else 1)
+    (app.container.config_dir / "models.toml").write_text(
+        model_table(ROUTINE) + model_table(MAJOR, input_price=1), encoding="utf-8"
+    )
+    fresh = build_app(app.config, config_dir=app.container.config_dir, episode_slug="worst-case")
+    tasks = fresh.container.task_factories
+    loops = [task for task in tasks if isinstance(getattr(task, "__self__", None), GodLoop)]
+    if fits:
+        assert len(loops) == 1
+    else:
+        assert loops == []
+        [notify] = [
+            task for task in tasks if isinstance(task, partial) and task.func is publish_stop
+        ]
+        await notify()
+        [stopped] = stopped_events(fresh)
+        assert stopped.params["reason"] == "config"
+        assert stopped.caused_by == "ignis"
+
+
 @pytest.mark.parametrize(
     ("failure", "message"),
     [
         ("table", "no table for test:bad"),
         ("key", "ANTHROPIC_API_KEY is unset"),
         ("sdk", "install the llm extra"),
-        ("input_budget", "cannot cover the maximum input cost"),
+        ("input_budget", "cannot cover one worst-case turn"),
     ],
 )
 def test_startup_checks_skip_only_the_failing_god(
@@ -441,7 +579,9 @@ async def test_transient_provider_failure_skips_turn(runner_app, error, attempts
         if delays.count(RUNNER.think_every_s) == 2:
             runner_app.container.get("god_registry").disable("ignis")
 
-    loop, fake, _ = make_loop(runner_app, [error] * attempts + [reply()], sleep=sleep)
+    loop, fake, _ = make_loop(
+        runner_app, [error] * attempts + [reply()], god_cap=5, episode_cap=5, sleep=sleep
+    )
     await loop.run()
     assert len(fake.requests) == attempts + 1
     assert delays == [*backoffs, RUNNER.think_every_s, RUNNER.think_every_s]
@@ -473,7 +613,18 @@ async def test_one_off_context_tool_failure_skips_turn(runner_app, monkeypatch, 
             raise HubError(code, "one-off context failure")
         return await call(identity, name, args, **kwargs)
 
-    monkeypatch.setattr(loop, "_call", fail_once)
+    if tool == "subscribe":
+        store = SubscriptionStore(runner_app.container.get("event_bus"))
+        runner_app.container.set("event_subscriptions", store)
+        subscribe = store.subscribe
+
+        def fail_to_subscribe_once(god_id, event_filter):
+            monkeypatch.setattr(store, "subscribe", subscribe)
+            raise HubError(code, "one-off context failure")
+
+        monkeypatch.setattr(store, "subscribe", fail_to_subscribe_once)
+    else:
+        monkeypatch.setattr(loop, "_call", fail_once)
     await loop.run()
     assert len(fake.requests) == 1
     assert delays == [RUNNER.think_every_s] * 2

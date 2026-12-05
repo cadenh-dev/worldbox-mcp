@@ -15,8 +15,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
-from typing import BinaryIO, Literal, Protocol
+from typing import BinaryIO, ClassVar, Literal, Protocol
 from uuid import uuid4
+
+from pydantic import TypeAdapter
 
 from aigod.bench.config import BenchConfig
 from aigod.bench.plan import BenchPlan, RunPlan, rewrite_gods, toml_fields
@@ -55,6 +57,17 @@ class RunRecord(RunPlan):
     ended_wall: datetime
     exit_reason: ExitReason
     finished: bool
+
+
+class LaunchedRun(RunPlan):
+    state: Literal["launched"] = "launched"
+    slug: str
+    started_wall: datetime
+    exit_reason: ClassVar[Literal["launched"]] = "launched"
+
+
+type RecordedRun = RunRecord | LaunchedRun
+RECORDED_RUN = TypeAdapter(RecordedRun)
 
 
 def launch_process(cmd: list[str], cwd: Path, env: dict[str, str], log: BinaryIO) -> Process:
@@ -116,7 +129,7 @@ class BenchRunner:
 
     def run(
         self, *, confirmed: bool = False, resume: Path | None = None
-    ) -> tuple[Path, list[RunRecord]]:
+    ) -> tuple[Path, list[RecordedRun]]:
         if not confirmed:
             raise HubError(HubErrorCode.BAD_ARGS, "bench run requires --yes")
 
@@ -129,9 +142,11 @@ class BenchRunner:
             folder = directory / str(run.n)
             marker = folder / "run.json"
             if resume is not None and marker.is_file():
-                record = RunRecord.model_validate_json(marker.read_bytes())
+                record = RECORDED_RUN.validate_json(marker.read_bytes())
                 if record.n != run.n or record.seats != run.seats:
                     raise HubError(HubErrorCode.BAD_ARGS, f"resume record differs for run {run.n}")
+                if isinstance(record, LaunchedRun):
+                    logger.warning("Skipping benchmark run %s: launched with unknown result", run.n)
             else:
                 folder.mkdir(exist_ok=True)
                 record = self._run_one(run, folder, rewrite_gods(gods, run.seats))
@@ -177,12 +192,15 @@ class BenchRunner:
             deadline = self.clock() + self.manifest.max_wall_s
             reason: ExitReason = "exited"
             with (folder / "hub.log").open("wb") as log:
+                marker = folder / "run.json"
+                launched = LaunchedRun(n=run.n, seats=run.seats, slug=slug, started_wall=started)
+                write_json(marker, launched.model_dump_json(indent=2))
                 try:
-                    try:
-                        process = self.launch(cmd, Path.cwd(), dict(os.environ), log)
-                    except OSError:
-                        pass
-                    else:
+                    process = self.launch(cmd, Path.cwd(), dict(os.environ), log)
+                except OSError:
+                    process = None
+                try:
+                    if process is not None:
                         try:
                             try:
                                 reason = self._poll(process, episodes, slug, deadline)
@@ -208,7 +226,7 @@ class BenchRunner:
                     try:
                         _copy_outputs(episode, folder)
                     finally:
-                        write_json(folder / "run.json", record.model_dump_json(indent=2))
+                        write_json(marker, record.model_dump_json(indent=2))
         return record
 
     def _rebase_hub(self, config: Path) -> None:

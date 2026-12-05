@@ -252,6 +252,55 @@ def test_interrupted_run_is_recorded_and_skipped_on_resume(configured, monkeypat
     assert [Path(log.name).parent.name for log in resumed_fake.logs] == ["2", "3", "4"]
 
 
+@pytest.mark.parametrize("phase", ["launch", "record-build", "record-replace"])
+def test_resume_skips_provisional_record_after_launch_interrupt(
+    configured, monkeypatch, caplog, phase
+):
+    bench, fake = new_runner(configured, ["crash"])
+    with monkeypatch.context() as patch:
+        if phase == "launch":
+
+            def interrupt_launch(*args):
+                fake.launch(*args)
+                raise KeyboardInterrupt
+
+            patch.setattr(bench, "launch", interrupt_launch)
+        elif phase == "record-build":
+
+            def interrupt_wall():
+                if fake.processes:
+                    raise KeyboardInterrupt
+                return fake.wall()
+
+            patch.setattr(bench, "wall", interrupt_wall)
+        else:
+            replace = Path.replace
+
+            def interrupt_replace(source, target):
+                if target.name == "run.json" and fake.processes:
+                    raise KeyboardInterrupt
+                return replace(source, target)
+
+            patch.setattr(Path, "replace", interrupt_replace)
+        with pytest.raises(KeyboardInterrupt):
+            bench.run(confirmed=True)
+
+    (destination,) = (Path(configured[2].hub.data_dir) / "bench").iterdir()
+    marker = destination / "1" / "run.json"
+    provisional = json.loads(marker.read_bytes())
+    assert provisional["state"] == "launched"
+    assert datetime.fromisoformat(provisional["started_wall"]) == START
+    assert provisional["seats"] == configured[0].plan.runs[0].model_dump(mode="json")["seats"]
+
+    resumed, resumed_fake = new_runner(configured, ["finish", "crash", "crash"])
+    _, records = resumed.run(confirmed=True, resume=destination)
+    assert records[0].exit_reason == "launched"
+    assert [Path(log.name).parent.name for log in resumed_fake.logs] == ["2", "3", "4"]
+    assert json.loads(marker.read_bytes()) == provisional
+    assert "unknown result" in caplog.text
+    assert write_report(destination)["excluded_runs"][0]["exit_reason"] == "launched"
+
+
 def test_launch_error_closes_log_records_exit_and_continues(configured):
     bench, fake = new_runner(configured, ["launch-error", "finish", "crash", "crash"])
     destination, records = bench.run(confirmed=True)

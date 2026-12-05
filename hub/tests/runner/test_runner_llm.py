@@ -125,7 +125,7 @@ async def test_provider_exception_reports_status_without_response_body():
     with pytest.raises(LlmRequestError) as caught:
         await client.chat(CONTEXT, TOOLS, "openai:test", 100)
     assert str(caught.value) == "LLM provider returned HTTP 503"
-    assert caught.value.retryable and caught.value.uncertain_charge
+    assert caught.value.retryable and not caught.value.uncertain_charge
 
 
 @pytest.mark.parametrize(

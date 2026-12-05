@@ -61,9 +61,9 @@ class LlmRequestError(Exception):
     ) -> None:
         super().__init__(message)
         self.status = status
-        self.uncertain_charge = (
-            uncertain_charge or status == 408 or (status is not None and 500 <= status < 600)
-        )
+        # A 5xx answer means the provider did not finish the request: providers do not
+        # bill it, so it settles at 0 like a failure before sending. 408 stays uncertain.
+        self.uncertain_charge = uncertain_charge or status == 408
 
     @property
     def retryable(self) -> bool:

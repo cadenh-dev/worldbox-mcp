@@ -9,7 +9,7 @@ from statistics import mean, pstdev
 from pydantic import Field
 
 from aigod.bench.charts import render_html
-from aigod.bench.runner import Manifest, RunRecord, write_json
+from aigod.bench.runner import RECORDED_RUN, Manifest, RecordedRun, write_json
 from aigod.contracts.common import ContractModel, GodId
 from aigod.contracts.config import BalanceConfig
 from aigod.contracts.errors import HubError, HubErrorCode
@@ -96,7 +96,7 @@ def spread(samples: list[int]) -> dict:
     }
 
 
-def aggregate(runs: list[tuple[RunRecord, dict[str, SeatStats]]]) -> dict:
+def aggregate(runs: list[tuple[RecordedRun, dict[str, SeatStats]]]) -> dict:
     models: dict[str, SeatStats] = {}
     by_seat: dict[str, dict[str, SeatStats]] = {}
     excluded = []
@@ -123,7 +123,7 @@ def _records[M: ContractModel](path: Path, model: type[M]):
         yield from JsonlReader(path, model)
 
 
-def read_run(folder: Path, run: RunRecord, balance: BalanceConfig) -> dict[str, SeatStats]:
+def read_run(folder: Path, run: RecordedRun, balance: BalanceConfig) -> dict[str, SeatStats]:
     stats = {god: SeatStats() for god in run.seats}
     if run.exit_reason == "finished":
         board = Scoreboard.model_validate_json((folder / "scoreboard.json").read_bytes())
@@ -168,7 +168,7 @@ def write_report(directory: Path) -> dict:
             folder = directory / str(planned.n)
             marker = folder / "run.json"
             if marker.is_file():
-                run = RunRecord.model_validate_json(marker.read_bytes())
+                run = RECORDED_RUN.validate_json(marker.read_bytes())
                 if run.n != planned.n or run.seats != planned.seats:
                     raise ValueError(f"run {planned.n} does not match bench.json")
                 runs.append((run, read_run(folder, run, manifest.plan.balance)))
