@@ -147,6 +147,8 @@ Naming (orchestrator, 2026-12-05): folders and namespaces are plural (`AiGodBrid
 
 Scope note (orchestrator, 2026-12-05, after the builder's question): the replay format gains one line kind, a `{"type":"god_state","gods":[...]}` overlay message, sent as is at its `rec_time` (or 0). Any other overlay message type stays `BAD_ARGS`. The committed JSON schemas follow `contracts/overlay.py` through `make schemas`.
 
+Kingdom names (orchestrator, 2026-12-05, after Sonnet Gate 2): read only the distinct patron kingdoms (`aigod_meta_get`, at most one per god), at most once every 10 s, in a background refresh guarded by a short timeout; `god_state` never waits on the bridge and keeps the last good names on a failure or timeout. This replaces "cached per god_state interval" (a 500-row list read every 2 s on the game thread).
+
 **Spec**
 1. **Contract (§11 `god_state`).** Add optional fields to each god:
    - `patron_kingdom_name?` (string);
