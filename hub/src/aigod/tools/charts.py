@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from itertools import count
 from typing import Any
 
@@ -19,10 +20,13 @@ from aigod.overlay.charts.core import (
     MAX_IDS,
     MAX_TITLE_CHARS,
     MIN_DURATION_S,
+    SERIES_COLORS,
     build_chart,
     resolve_series_names,
 )
 from aigod.tools._registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
+
+logger = logging.getLogger(__name__)
 
 STATS_PORT = "stats_reader"
 OVERLAY_SINK_PORT = "overlay_sink"
@@ -121,7 +125,6 @@ async def show_chart(ctx: ToolContext, args: ShowChartArgs) -> ToolResult:
     reader = _require_port(ctx.container, STATS_PORT, "stats database not available")
     sink = _require_port(ctx.container, OVERLAY_SINK_PORT, "overlay not available")
 
-    names = await resolve_series_names(ctx.bridge, args.meta, args.ids)
     chart = await asyncio.to_thread(
         build_chart,
         reader,
@@ -130,11 +133,21 @@ async def show_chart(ctx: ToolContext, args: ShowChartArgs) -> ToolResult:
         args.field,
         args.from_year,
         args.to_year,
-        names,
+        None,
         title=args.title,
         duration_s=args.duration_s,
     )
-    chart = chart.model_copy(update={"chart_id": _next_chart_id(ctx.container)})
+    names = await resolve_series_names(ctx.bridge, args.meta, args.ids)
+    color_to_id = dict(zip(SERIES_COLORS, args.ids, strict=False))
+    named_series = [
+        item.model_copy(update={"name": names.get(color_to_id[item.color_hex], item.name)})
+        if item.color_hex in color_to_id
+        else item
+        for item in chart.series
+    ]
+    chart = chart.model_copy(
+        update={"chart_id": _next_chart_id(ctx.container), "series": named_series}
+    )
 
     await sink.send(OverlayMessage(chart))
 
@@ -143,18 +156,21 @@ async def show_chart(ctx: ToolContext, args: ShowChartArgs) -> ToolResult:
         if not getattr(cue_log, "finished", False):
             rec_time = ctx.clock.rec_time()
             if rec_time is not None:
-                await cue_log.add(
-                    CueKind.overlay,
-                    start_rec=rec_time,
-                    end_rec=rec_time + args.duration_s,
-                    text=chart.title,
-                    params={
-                        "chart_id": chart.chart_id,
-                        "meta": args.meta,
-                        "field": args.field,
-                        "ids": list(args.ids),
-                    },
-                )
+                try:
+                    await cue_log.add(
+                        CueKind.overlay,
+                        start_rec=rec_time,
+                        end_rec=rec_time + args.duration_s,
+                        text=chart.title,
+                        params={
+                            "chart_id": chart.chart_id,
+                            "meta": args.meta,
+                            "field": args.field,
+                            "ids": list(args.ids),
+                        },
+                    )
+                except Exception:
+                    logger.exception("failed to record chart cue")
 
     return ToolResult(
         {

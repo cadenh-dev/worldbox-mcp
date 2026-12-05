@@ -1,5 +1,6 @@
 const MAX_GODS = 4;
 const NEUTRAL_RETURN_MS = 300;
+const PORTRAIT_RETRY_MS = 60000;
 const SINE_HZ = 3;
 const MAX_BOUNCE_PX = 8;
 const RMS_FULL_SCALE = 0.2;
@@ -21,10 +22,23 @@ function defaultPortraitUrls(godId) {
   return urls;
 }
 
+function isUrlFailed(failedUrls, url, now = Date.now()) {
+  const failedAt = failedUrls.get(url);
+  if (failedAt === undefined) {
+    return false;
+  }
+  if (now - failedAt >= PORTRAIT_RETRY_MS) {
+    failedUrls.delete(url);
+    return false;
+  }
+  return true;
+}
+
 function resolvePortraitUrl(god, emotion, failedUrls) {
   const urls = god?.portrait_urls;
+  const now = Date.now();
   return [urls?.[emotion], urls?.neutral].find(
-    url => typeof url === "string" && url && !failedUrls.has(url)
+    url => typeof url === "string" && url && !isUrlFailed(failedUrls, url, now)
   ) || "";
 }
 
@@ -116,7 +130,7 @@ export function mount(layer, ws) {
       titleEl,
       manaFillEl,
       currentSrc: "",
-      failedUrls: new Set(),
+      failedUrls: new Map(),
       preloadedUrls: new Set(),
       details: "",
     };
@@ -125,13 +139,14 @@ export function mount(layer, ws) {
       if (!card.currentSrc) {
         return;
       }
+      card.failedUrls.delete(card.currentSrc);
       imgEl.hidden = false;
       discEl.hidden = true;
     });
 
     imgEl.addEventListener("error", () => {
       if (!card.currentSrc) return;
-      card.failedUrls.add(card.currentSrc);
+      card.failedUrls.set(card.currentSrc, Date.now());
       imgEl.hidden = true;
       discEl.hidden = false;
       const emotion = activeSpeech?.godId === godId ? activeSpeech.emotion : "neutral";
@@ -220,13 +235,24 @@ export function mount(layer, ws) {
       const details = JSON.stringify(god);
       if (card.details !== details) {
         card.details = details;
+        const nextUrls = new Set(
+          EMOTIONS.map(emotion => god.portrait_urls?.[emotion]).filter(
+            url => typeof url === "string" && url
+          )
+        );
+        for (const failedUrl of Array.from(card.failedUrls.keys())) {
+          if (!nextUrls.has(failedUrl)) {
+            card.failedUrls.delete(failedUrl);
+          }
+        }
         updateCardDetails(card, god);
         for (const emotion of EMOTIONS) {
           const url = god.portrait_urls?.[emotion];
           if (typeof url !== "string" || !url || card.preloadedUrls.has(url)) continue;
           card.preloadedUrls.add(url);
           const image = new Image();
-          image.onerror = () => card.failedUrls.add(url);
+          image.onload = () => card.failedUrls.delete(url);
+          image.onerror = () => card.failedUrls.set(url, Date.now());
           image.src = url;
         }
       }

@@ -2,6 +2,7 @@ const VALID_STYLES = ["era", "chapter", "ending"];
 const VALID_STYLE_SET = new Set(VALID_STYLES);
 const DEFAULT_DURATION_S = 4.0;
 const FADE_OUT_MS = 600;
+const MAX_QUEUED_PER_STYLE = 5;
 
 function createSlot(layer, style) {
   const card = document.createElement("div");
@@ -109,6 +110,10 @@ export function mount(layer, ws) {
       return;
     }
     if (slot.showing || slot.fadingOut) {
+      if (slot.queue.length >= MAX_QUEUED_PER_STYLE) {
+        slot.queue.shift();
+        console.warn(`title_card queue full for style "${style}"; dropped oldest queued card`);
+      }
       slot.queue.push(message);
       return;
     }
