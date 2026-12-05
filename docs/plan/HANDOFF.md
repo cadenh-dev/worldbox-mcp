@@ -226,24 +226,26 @@ Later-phase WPs (Phase 3+) have shorter sections. Before their wave launches, Op
 - Each WP works on `wp/<id>`. The parent merges it into `ai-god-plan` with a merge commit and pushes `ai-god-plan` to `origin` when the user asks. Never push to `main`.
 - When the user picks a final branch, replace `ai-god-plan` here, in the brief, and in `plan.wave*.json`.
 
-## 8. Live state at handoff (2026-12-04, about 23:20 Arizona time)
+## 8. Live state at handoff (refreshed 2026-12-05; first written 2026-12-04 23:20 Arizona time)
 
 Snapshot for the next orchestrator. STATUS.md stays the tracker. Delete this section (keep §9) once its queue is done.
 
 **Repository.** `ai-god-plan` at or after `9b446a7` (r05 merge), clean. Nothing pushed (the user has not asked). Last green `make check`: 3521 py, 557 C# (after the r05 merge). AiGodBridge last deployed 21:02 with g03; no C# merged since. Before `make deploy`, check WorldBox is not running. Known flaky test: a World Bible history test (`hub/tests/memory/bible/test_bible_service.py`) failed once under load and passed on rerun; and WinError 10055 (socket buffers) can hit `test_images_backends.py` when several suites run at once; rerun alone.
 
-**Progress.** 83 WPs: 71 merged (53 Python/web accepted, 18 C# accepted-build), 4 in flight (below), 8 not started. Nothing is live-verified: the game has never been started with our mods; f05 and every LIVE_TESTS row are open.
+**Progress.** 83 WPs: 71 merged (53 Python/web accepted, 18 C# accepted-build), 4 built and in review (below), 8 not started. About 86% merged; with the 4 in review, about 90%. Nothing is live-verified: the game has never been started with our mods; f05 and every LIVE_TESTS row are open.
 
 **User rules (standing).** Max parallelism with pipelining. Cursor and Grok are out: Cursor-targeted WPs build on `acpRegistry_mistral_vibe:deepseek-v4-1-flash-1017` (thinking max, mode auto-approve) after the off-peak gate (`python ~/.config/opencode/skills/offpeak-scheduler/scripts/offpeak.py gate --target acpRegistry_mistral_vibe:deepseek-v4-1-flash-1017`). GLM 5.3 only on Mistral Vibe. Codex only gpt-6.2-sol/astra, for fix rounds and tier A only (ask before other builds). Claude subtasks only on `claudePersonal` (Claude Zach), never `claudeAgent`. Caps: Codex 2, Mistral 4, Antigravity 2 (Kiro and Sonnet reviews do not count). Never push or open PRs unless asked; never push to main. Never start WorldBox, Steam or OBS; never read the real WorldBoxBridge.cfg or stats.s3db. Never touch Parsec, RustDesk, Tailscale. Leave worktree `t3/89ae1c73` alone. At handoff time the user asked to **wind down: no new builds** until they say otherwise.
 
-**In flight** (completions only wake the thread that launched them: read each thread with `t3_thread_read`, newest message = report; do not relaunch a unit that is still running). Thread ids are `thread:delegated-task:command%3Amcp%3Accec8100-389b-4847-84f1-d4cb8235d84d%3Adelegate-task%3A<id>`:
+**Queue: nothing is running.** All four units below finished and were reviewed by the orchestrator on 2026-12-05; their next steps are not launched (wind-down). Old unit threads, if you need the full reports, are `thread:delegated-task:command%3Amcp%3Accec8100-389b-4847-84f1-d4cb8235d84d%3Adelegate-task%3A<id>`. WP worktrees live under `~/.t3/worktrees/worldbox-mcp/`; find each with `git worktree list | grep <branch>`.
 
-| WP | Unit | id | Branch | Next step |
+| WP | State | Last unit id | Branch (head, base) | Next step |
 |---|---|---|---|---|
-| r03-prayers | Kiro Gate 1 (builder done, a060d54, 102 tests) | `9daae875-1529-47d1-8dd1-21aa822ce3ce` | wp/r03-prayers | Sonnet Gate 2 with the r03 money-safety checklist (reference `rules/bets/manager.py`) and the builder's 5 calls: inner via = mcp; disaster severity 1+events; expiry skips prayers being answered; prayer caused_by null; a crash between the answered save and the grant loses the rebate (decide: accept or ask for a pending-payout flush like bets). Then merge |
-| l01-books-authoring | Kiro Gate 1 (builder done, d582bc3, only 9 tests) | `6baf685d-aea4-4eaf-8e30-6801f7d31877` | wp/l01-books-authoring | If K3 fails on coverage: Codex fix round for the missing tests. Then Sonnet, merge |
-| p05-timelapse | build (Mistral DeepSeek) | `5ac93bb3-496b-4c3b-9976-b50d605ff788` | wp/p05-timelapse | Kiro, Sonnet, merge |
-| r06-champions | build (Mistral DeepSeek) | `7044c665-5682-4314-a62d-0779966fc24b` | wp/r06-champions | Kiro, Sonnet with the money-safety check (pipeline pricing only), merge |
+| r03-prayers | Kiro PASS; Sonnet **changes** (money-safety holds line by line) | `9daae875-1529-47d1-8dd1-21aa822ce3ce` (Kiro) | wp/r03-prayers (a060d54) | Codex sol fix round on `wp/r03-prayers-r2` (merge ai-god-plan first): **MEDIUM** `answer_prayer` must be `acting=False` (`hub/src/aigod/tools/rules_prayers.py:91`), update the assertion at `hub/tests/rules/prayers/test_prayers.py:60`, add a test through `RoundRobinGate`. **LOW** wrap `manager.py` lines ~465-483 in try/finally with `self._answering.discard(args.prayer_id)`. **Optional LOW** use `ledger.quote` not `ledger.price` (`manager.py:521`; then patch `quote` in `test_the_rebate_uses_the_price_taken_just_before_the_action`). Small enough for the orchestrator to apply itself (precedent §9). Then mechanical check, Sonnet re-review (medium), merge. Accepted builder calls: inner via = mcp; disaster events in memory only; the rebate is lost on a crash between the answered save and the grant |
+| l01-books-authoring | Kiro **PASS** (9 tests cover all acceptance items) | `6baf685d-aea4-4eaf-8e30-6801f7d31877` (Kiro) | wp/l01-books-authoring (d582bc3, base d9deb98) | Sonnet Gate 2 on `d9deb98...d582bc3`. Tell Sonnet the Kiro gaps: text edge values 200/4000 not asserted; narrator/director reads tested only via `can_use`; atomic-write retry untested. Then merge |
+| p05-timelapse | **built** (50 tests, real ffmpeg ran, make check green) | `5ac93bb3-496b-4c3b-9976-b50d605ff788` (build) | wp/p05-timelapse (10b4f02, base e916098) | Kiro Gate 1, Sonnet, merge. Builder notes for review: an OBS `record_status` failure is reported as skip reason `scene_switch_failed`; `frames.jsonl` paths are episode-relative POSIX; duplicate-year lines keep the first PNG that exists |
+| r06-champions | **built** (56 tests, make check green) | `7044c665-5682-4314-a62d-0779966fc24b` (build) | wp/r06-champions (828e676, base e91fb97) | Kiro Gate 1, then Sonnet with the money-safety check (pipeline pricing only), merge. Builder notes: `champion_fell` is published by name (HubEventType has no member; consider adding one); refusals are GAME_REJECTED; `champion_named.traits` = traits_added; a refused first order still starts the re-issue task; `champions()` includes a state "none" row |
+
+These are reviews and fix rounds, not new builds, so they may run during the wind-down. Codex caps: 2; Kiro and Sonnet do not count.
 
 **Not started (needs-refine unless noted).** r07 human-god panel (o06 merged: ready to spec; Mistral GLM). l03 wiki export (needs l01). v01 benchmark (r05 merged: ready to spec; tier A Codex; also needs O-03 models). a01-a04 audience: a design unit finished; its full proposal is in thread `thread:delegated-task:command%3Amcp%3Accec8100-389b-4847-84f1-d4cb8235d84d%3Adelegate-task%3Ab5a17115-5ebe-4435-a64e-e4e405b817ae` (WP sections, CONTRACTS additions, dependency findings) and is blocked on the user decisions below. x03 GPU packaging (dependency change: user). f05 (human).
 
@@ -264,8 +266,11 @@ Read, in order: AGENTS.md; docs/plan/HANDOFF.md (all of it, especially §2 routi
 Standing user rules are in HANDOFF §8 (models, caps, off-peak gate, Claude Zach only, no pushes, no game/Steam/OBS, wind-down state). Follow them.
 
 Start with the §8 queue:
-- r03, l01: read their Kiro threads (ids in §8); continue Gate 2 / fix rounds / merge as §8 says. r03 needs the money-safety review.
-- p05, r06: read their builder threads; when done, Kiro Gate 1, Sonnet Gate 2, merge.
+- Nothing is running. The §8 table gives each WP's exact next step:
+  - r03: apply Sonnet's MEDIUM (answer_prayer acting=False + a RoundRobinGate test) and the try/finally LOW, yourself or via a Codex sol fix round on wp/r03-prayers-r2; Sonnet re-review; merge.
+  - l01: Sonnet Gate 2 (pass on the Kiro gaps listed in §8); merge.
+  - p05, r06: Kiro Gate 1, Sonnet Gate 2 (r06 with the money-safety check), merge. Launch these gates in parallel.
+- After each merge run make check (background, then t3_background_wait).
 - Do not start new builds unless the user lifts the wind-down. If they do: spec r07 and v01 (ready), then the audience WPs once the user answers the decisions in §8.
 - Leave the t3/89ae1c73 worktree alone.
 
