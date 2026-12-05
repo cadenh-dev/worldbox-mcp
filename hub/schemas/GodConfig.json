@@ -138,6 +138,24 @@
       "default": null,
       "title": "Patron Kingdom"
     },
+    "patron_religion": {
+      "anyOf": [
+        {
+          "enum": [
+            "auto",
+            "none"
+          ],
+          "type": "string"
+        },
+        {
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "title": "Patron Religion"
+    },
     "persona": {
       "minLength": 1,
       "title": "Persona",

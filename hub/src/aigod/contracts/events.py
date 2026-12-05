@@ -37,6 +37,7 @@ class HubEventType(StrEnum):
     god_action = "god_action"
     god_spoke = "god_spoke"
     mana_changed = "mana_changed"
+    religion_adopted = "religion_adopted"
     time_changed = "time_changed"
     age_changed = "age_changed"
     snapshot_taken = "snapshot_taken"

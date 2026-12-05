@@ -28,7 +28,7 @@ import asyncio
 import logging
 import time
 from collections import OrderedDict, deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from math import ceil
@@ -140,6 +140,8 @@ class ManaLedger:
         self._quotes: dict[tuple[str, str, int], deque[TierName]] = {}
         self._next_id = 1
         self._year: int | None = None
+        self._regen_lock = asyncio.Lock()
+        self._regen_hook: Callable[[int, int], Awaitable[None]] | None = None
         for identity in registry.identities():
             pool = identity.config.mana
             if pool is not None:
@@ -309,31 +311,34 @@ class ManaLedger:
 
     # Regeneration.
 
+    def set_regen_hook(self, hook: Callable[[int, int], Awaitable[None]]) -> None:
+        """Register a hook for the baseline and each paid yearly tick."""
+        self._regen_hook = hook
+
     async def observe_year(self, year: int) -> int:
         """Note the in-game year and pay regen for each year that passed.
 
         Returns the number of years paid: 0 before the first observation, for a
         repeated year, and for a new world that went back in time.
         """
-        async with self._lock:
-            if self._year is None:
+        async with self._regen_lock:
+            async with self._lock:
+                previous = self._year
                 self._year = year
-                return 0
-            if year <= self._year:
-                if year < self._year:
-                    self._year = year
-                return 0
-            years = year - self._year
-            self._year = year
-            for god_id, pool in self._pools.items():
-                if pool.regen_per_year <= 0 or not self._enabled(god_id):
-                    continue
-                before = self._balances.get(god_id, 0)
-                after = min(pool.max, before + pool.regen_per_year * years)
-                if after == before:
-                    continue
-                self._balances[god_id] = after
-                await self._record(god_id, ManaKind.regen, after - before, None)
+                if previous is not None and year <= previous:
+                    return 0
+                years = 0 if previous is None else year - previous
+                for god_id, pool in self._pools.items():
+                    if pool.regen_per_year <= 0 or not self._enabled(god_id):
+                        continue
+                    before = self._balances.get(god_id, 0)
+                    after = min(pool.max, before + pool.regen_per_year * years)
+                    if after == before:
+                        continue
+                    self._balances[god_id] = after
+                    await self._record(god_id, ManaKind.regen, after - before, None)
+            if self._regen_hook is not None:
+                await self._regen_hook(year, years)
             return years
 
     # Internals.
