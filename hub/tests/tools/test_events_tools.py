@@ -103,7 +103,7 @@ def test_the_four_tools_are_free_and_open_to_every_role(registry) -> None:
         assert spec.acting is False
         assert spec.roles is None
         assert spec.price_key is None
-        assert all(can_use(role, spec) for role in Role)
+        assert all(can_use(role, spec) is (role != Role.audience) for role in Role)
 
 
 def test_no_event_tool_takes_an_intent(registry) -> None:

@@ -12,15 +12,16 @@ from aigod.gods.permissions import ROLE_GROUPS, can_use
 # Roles for each group when the tool does not set `roles`.
 # `time` is D-11 (pause, resume, set_speed). `rules` is the acting tools.
 # The human role is in every row (CONTRACTS 8.2).
+CONFIGURED_ROLES = frozenset({Role.god, Role.director, Role.narrator, Role.observer, Role.human})
 GROUP_ROLES: dict[str, frozenset[Role]] = {
-    "observe": frozenset(Role),
-    "act": frozenset({Role.god, Role.human}),
+    "observe": CONFIGURED_ROLES,
+    "act": frozenset({Role.god, Role.human, Role.audience}),
     "time": frozenset({Role.director, Role.human}),
-    "mana": frozenset(Role),
-    "events": frozenset(Role),
-    "history": frozenset(Role),
+    "mana": CONFIGURED_ROLES,
+    "events": CONFIGURED_ROLES,
+    "history": CONFIGURED_ROLES,
     "speech": frozenset({Role.god, Role.narrator, Role.director, Role.human}),
-    "memory": frozenset(Role),
+    "memory": CONFIGURED_ROLES,
     "rules": frozenset({Role.god, Role.human}),
     "camera": frozenset({Role.director, Role.human}),
     "snapshots": frozenset({Role.director, Role.human}),
@@ -68,10 +69,10 @@ def test_request_time_change_uses_the_other_roles() -> None:
     "tool",
     ["trigger_list", "prophecies", "prayers", "bets", "objectives"],
 )
-def test_rules_list_tools_are_open_to_every_role(tool: str) -> None:
+def test_rules_list_tools_are_open_to_configured_roles(tool: str) -> None:
     spec = _Spec(group="rules", roles=RULES_LIST_ROLES)
     for role in Role:
-        assert can_use(role, spec) is True, tool
+        assert can_use(role, spec) is (role in CONFIGURED_ROLES), tool
 
 
 def test_tool_roles_win_over_the_group() -> None:

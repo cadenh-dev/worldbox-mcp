@@ -19,11 +19,12 @@ logger = logging.getLogger(__name__)
 
 DASHBOARD_TOKEN_ENV = "AIGOD_DASHBOARD_TOKEN"
 HUMAN_GOD_ID = "human"
+AUDIENCE_GOD_ID = "audience"
 
 
 @dataclass(frozen=True, slots=True)
 class GodIdentity:
-    """One caller. `config` is the `gods.toml` entry, or the synthetic human."""
+    """One caller with a configured or synthetic `GodConfig`."""
 
     god_id: str
     role: Role
@@ -77,6 +78,17 @@ class GodRegistry:
         dashboard = _present(env.get(DASHBOARD_TOKEN_ENV))
         self._dashboard: bytes | None = None if dashboard is None else dashboard.encode("utf-8")
         self._human = _human_identity()
+        self._audience = GodIdentity(
+            god_id=AUDIENCE_GOD_ID,
+            role=Role.audience,
+            patron_kingdom_id=None,
+            config=GodConfig(
+                id=AUDIENCE_GOD_ID,
+                role=Role.audience,
+                token_env="UNUSED_AUDIENCE_TOKEN",
+                persona="audience",
+            ),
+        )
         self._reject_equal_tokens()
 
     def __repr__(self) -> str:
@@ -159,6 +171,10 @@ class GodRegistry:
         compare with `is`, never `==`, to tell it from a copy.
         """
         return None if self._dashboard is None else self._human
+
+    def audience_identity(self) -> GodIdentity:
+        """Return the tokenless audience identity for in-process poll calls."""
+        return self._audience
 
     async def resolve_patrons(self, bridge: BridgePort) -> None:
         """Assign `auto` patrons from `list_kingdoms`.
@@ -246,6 +262,11 @@ class GodRegistry:
             raise HubError(
                 HubErrorCode.BAD_ARGS,
                 f"god id {HUMAN_GOD_ID!r} is reserved for the dashboard identity",
+            )
+        if entry.id == AUDIENCE_GOD_ID or entry.role == Role.audience:
+            raise HubError(
+                HubErrorCode.BAD_ARGS,
+                "god id and role 'audience' are reserved for the poll identity",
             )
         token = _present(env.get(entry.token_env))
         patron = entry.patron_kingdom if isinstance(entry.patron_kingdom, int) else None

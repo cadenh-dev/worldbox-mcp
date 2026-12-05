@@ -35,7 +35,8 @@
         "director",
         "narrator",
         "observer",
-        "human"
+        "human",
+        "audience"
       ],
       "title": "Role",
       "type": "string"

@@ -24,7 +24,7 @@ from aigod.contracts.ports import DecisionLog, ManaLedger, TurnGate
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
 from aigod.gods.permissions import can_use
-from aigod.gods.registry import HUMAN_GOD_ID, GodIdentity
+from aigod.gods.registry import AUDIENCE_GOD_ID, HUMAN_GOD_ID, GodIdentity
 from aigod.tools._registry import ActionIntent, ToolContext, ToolResult, ToolSpec
 
 logger = logging.getLogger(__name__)
@@ -89,6 +89,9 @@ class ToolPipeline:
             if identity.god_id == HUMAN_GOD_ID:
                 # by_token() issues this exact object for the dashboard bearer.
                 if identity is registry.human_identity():
+                    return identity
+            elif identity.god_id == AUDIENCE_GOD_ID:
+                if identity is registry.audience_identity():
                     return identity
             else:
                 try:
@@ -209,7 +212,7 @@ class ToolPipeline:
                 await gate.check(ctx.god, spec)
                 gate_passed = True
             if ledger is not None:
-                # The ledger handles the synthetic human before looking up a god in h06.
+                # The ledger handles synthetic callers before looking up a god.
                 units = spec.cost_units(args) if spec.cost_units is not None else 1
                 cost = ledger.price(
                     god_id, spec.name, arguments, price_key=spec.price_key, units=units
