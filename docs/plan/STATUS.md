@@ -106,7 +106,7 @@ Last update: 2026-12-05 HANDOFF 8 queue done. 74 of 83 merged (56 accepted, 18 a
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| r07-human-god | 2 | needs-refine | Mistral Vibe GLM 5.3 (high) | o06 | – | – |  |
+| r07-human-god | 2 | ready | Antigravity Hydrogen (high; was Mistral GLM 5.3) | o06 | – | – | Expanded by Opus 2026-12-05: backend /api/human/tools + /api/human/act through the pipeline (via dashboard), plus the dashboard panel o06 did not build (hence depth 3 and Antigravity). CONTRACTS §12 rows. |
 | p09-recaps | 2 | accepted | Antigravity Hydrogen (medium, antigravity_zach) | h13, c05 | wp/p09-recaps-r2 (fce8c96) | – | Merged after fix round 1 (Codex sol): engine temp WAVs in a TemporaryDirectory, writer sorts highlights, narrator comment. Kiro PASS; Sonnet approve. Lows: --no-audio leaves an old recap.wav. Needs real TTS |
 | p10-news | 2 | accepted | Antigravity Hydrogen (medium) | h08, o05 | wp/p10-news (06581e4) | – | Merged. Kiro PASS (3107 py, 557 C#); Sonnet approve. Lows (follow-ups): no test that the bus subscription closes on cancel; a boundary during a running bulletin is deferred and labelled with the earlier decade; reads SpeechQueue._rate_limit_s (needs a public accessor); the 500-event buffer keeps excluded types. Needs a live episode |
 | p11-interviews | 2 | accepted | Antigravity Hydrogen (medium) | g02, c03, g12 | wp/p11-interviews (ebada02) | – | Merged. Kiro PASS; Sonnet approve (LOW only). make check 3414 py, 557 C#. Follow-ups: after a restart the recent-event buffer only has live events (seed it from events.jsonl in a thread); tests for failure/cancel lock reset, temp cleanup, bubble 20 s cap, rect bounds; two 140-char lines exceed 280 by one; no live playback or end_rec coordination with the speech queue. Needs the live game |
@@ -116,8 +116,8 @@ Last update: 2026-12-05 HANDOFF 8 queue done. 74 of 83 merged (56 accepted, 18 a
 | a02-youtube | 3 | needs-refine | Antigravity Hydrogen (high) | h08 | – | – | Design unit done (E7 audience design thread): full a01-a04 sections and contract additions proposed; waiting on user decisions (Twitch auth vs twitchio 3.3.2; YouTube backend default; !favor; voice command mode; new audience role touching pipeline/ledger/registry for a03) |
 | a03-voting | 3 | needs-refine | Antigravity Hydrogen (high) | a01 or a02, o01, h05 | – | – | Design unit done (E7 audience design thread): full a01-a04 sections and contract additions proposed; waiting on user decisions (Twitch auth vs twitchio 3.3.2; YouTube backend default; !favor; voice command mode; new audience role touching pipeline/ledger/registry for a03) |
 | a04-voice-commands | 3 | needs-refine | Antigravity Hydrogen (high) | c04 | – | – | Design unit done (E7 audience design thread): full a01-a04 sections and contract additions proposed; waiting on user decisions (Twitch auth vs twitchio 3.3.2; YouTube backend default; !favor; voice command mode; new audience role touching pipeline/ledger/registry for a03) |
-| l03-wiki-export | 3 | needs-refine | Antigravity Hydrogen (high) | g08, l01, h12, c06 | – | – |  |
-| v01-benchmark | 4 | needs-refine | Codex sol (high) | h14, r05 | – | – |  |
+| l03-wiki-export | 3 | ready | Antigravity Hydrogen (high) | g08, l01, h12, c06 | – | – | Expanded by Opus 2026-12-05: world_final.json snapshot at hub shutdown or `aigod wiki snapshot`; `aigod wiki build`; static HTML + inline SVG; limits. CONTRACTS §10. |
+| v01-benchmark | 4 | ready | Codex sol (high) | h14, r05 | – | – | Expanded by Opus 2026-12-05: one `aigod scenario run` subprocess per run, per-run gods.toml with seated models, stop on scoreboard finished/timeout, report.html; `--yes` cost gate. CONTRACTS §9.6, §10. Live use needs O-03. |
 
 ## Open decisions that block work
 

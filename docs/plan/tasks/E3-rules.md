@@ -246,11 +246,39 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ---
 
-## r07-human-god — Human god panel backend (needs-refine)
+## r07-human-god — Human god panel
 
-| Phase 5 · implementation · 2 · Mistral Vibe GLM 5.3 (high) · depends on o06 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (high) (was Mistral GLM 5.3; the refine added the dashboard panel, which o06 did not build) |
+| Depends on | o06-dashboard |
+| Read | CONTRACTS.md §4.1 (ActionRecord, `via: dashboard`), §8 (roles; the `human` role), §9.3 (`human_uses_mana`), §12 (error JSON, the `/api/human/*` rows); `hub/src/aigod/api/routes.py` (`_check_auth`, `_STATUS_MAP`, `_error_json`, `_NO_STORE`; reuse by import, do not edit), `hub/src/aigod/overlay/tree/service.py` (drop-in route registration on `http_routes`), `aigod.mcp_server.pipeline.ToolPipeline.call` (port `tool_pipeline`), `aigod.tools._registry.ToolRegistry.list_for` / `ToolSpec.input_schema` (port `tool_registry`), `aigod.gods.registry.GodRegistry.human_identity`; `overlay/dashboard/dashboard.js` (`apiFetch`, token handling, banner) |
 
-**Objective.** Let the user play as a god from the dashboard with the same tools and rules.
+**Objective.** Let the user play as a god from the dashboard, through the same pipeline, rules, prices and logs as the AI gods.
 
-**Scope sketch**: `api/human.py` (`POST /api/human/act`, `GET /api/human/tools`), uses identity `human`; respects `human_uses_mana`. UI lives in o06.
+**Write scope**: `hub/src/aigod/api/human/**` (new package: `__init__.py`, `routes.py`, `service.py`), `hub/tests/api/human/**`, `overlay/dashboard/human.js`, `overlay/dashboard/human.css`, and in `overlay/dashboard/index.html` only: one new `<section>` for the panel plus the `<link>` and `<script type="module">` tags for the two new files. Not `hub/src/aigod/api/routes.py`, not `dashboard.js` (if `human.js` needs `apiFetch`, copy the small fetch-with-bearer helper; the token is read the same way, from the same storage key).
+
+**Decisions (Opus refine; CONTRACTS §12 updated)**
+- The human acts only through `tool_pipeline.call(identity, tool, args, Via.dashboard)` with the identity from `GodRegistry.human_identity()` (never build a `GodIdentity` yourself). Pricing, `human_uses_mana`, cooldowns, the turn gate, the decision log and the `god_action` event all come from the pipeline. No `human_action` event is published (the `god_action` with `caused_by = "human"` covers it).
+- The human may call every tool `list_for(human)` returns, acting or not.
+- Results stay small: the response carries `data` and `image_count`, never image bytes.
+
+**Spec**
+1. `api/human/service.py` (`PRIORITY = 23`, after `api` (22)): append the two routes to `http_routes` when present (like `overlay/tree/service.py`).
+2. `GET /api/human/tools?group=` → `{tools:[{name, group, description, acting, price_key, input_schema}]}` for the human identity, sorted by group then name; `group` filters (unknown group → empty list). No human identity (no dashboard token) → the same 503 as `_check_auth`.
+3. `POST /api/human/act` body `{tool: str (1..64), args: object = {}}` (unknown keys → 400 BAD_ARGS; a non-object body → 400). Calls the pipeline. 200 → `{ok: true, tool, result: <ToolResult.data>, image_count: int}`. A `HubError` → `{error: {code, message}}` with `_STATUS_MAP` plus: `FORBIDDEN_ROLE` 403, `NOT_YOUR_TURN` 409, `INSUFFICIENT_MANA` 409, `COOLDOWN` 409, `RATE_LIMITED` 429, `BUDGET_EXCEEDED` 409; anything else 500 `INTERNAL` (logged). Auth exactly as the other `/api` routes.
+4. Dashboard panel ("Act as god"): a tool `<select>` grouped by `group` (from `/api/human/tools`, loaded once after the token is known); a short description; an args `<textarea>` prefilled with a JSON skeleton of the tool's required properties (`null` placeholders); an `intent` input shown for acting tools (sent as `args.intent` when non-empty); a Run button (disabled while a call is in flight); the result or error rendered as text in a `<pre>` (`textContent` only, never `innerHTML`), with the error code highlighted. Invalid JSON in the textarea shows an inline error and sends nothing. The panel follows the existing dashboard look (reuse its CSS variables) and works at 1280 px and phone width.
+
+**Acceptance** (each a test; Starlette `TestClient` or httpx ASGI transport; fake bridge; temp config folders with `write_test_importance`)
+- tools: lists only what the human may use (compare with `list_for`), sorted, `group` filter, each entry has `input_schema`; 401 without token; 503 without the dashboard token configured.
+- act: a free tool succeeds and logs an ActionRecord with `via = "dashboard"`, `god_id = "human"`; an acting tool runs through the pipeline (a `god_action` event with `caused_by = "human"`); with `human_uses_mana = false` no mana is charged, with `true` the human pool is charged at the tool price; error mapping for BAD_ARGS (bad args and bad body), NOT_FOUND (unknown tool), FORBIDDEN_ROLE, GAME_REJECTED, BRIDGE_UNAVAILABLE, INSUFFICIENT_MANA; an unexpected exception → 500 `INTERNAL` without a traceback in the body; images are counted, not returned.
+- `human.js`: no bundler; `node --check overlay/dashboard/human.js` passes if node is present (else note it); the page loads with the fake hub (`uv run aigod dev fake-hub`) without console errors (manual; note it in the report).
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/api/human`; `make check`.
+
+**Live check (human)**: open the dashboard during an episode, pick `cast` with a tile in a kingdom, run it, and see the power in the game, the decision row, and (with `human_uses_mana = true`) the human's mana drop.
+
+---

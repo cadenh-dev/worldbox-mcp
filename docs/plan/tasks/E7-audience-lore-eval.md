@@ -144,26 +144,91 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ---
 
-## l03-wiki-export — World wiki (needs-refine)
+## l03-wiki-export — World wiki
 
-| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on g08, l01, h12, c06 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (high) |
+| Depends on | g08-meta-reads, l01-books-authoring, h12-stats-reader, c06-world-bible |
+| Read | CONTRACTS.md §2.7 (`aigod_meta_list`, `MetaSummary`), §3.1 and §3.2 (Event, hub types), §5.1 (CharacterSheet), §10 (episode folder, `world_final.json`, `exports/wiki/`); `aigod.memory.bible.store.BibleStore` (`list_sections`, `read_section`), `aigod.lore.books.store.BookStore` (`list`, `read`), `aigod.stats.reader.StatsReader` (`series`, `latest`, `top`) and `aigod.stats.snapshot` (copy rules), `aigod.studio.characters.store.CharacterStore`, `aigod.core.episode.Episode`, `aigod.core.commands._support` and `core/commands/timelapse.py` (CLI pattern), `aigod.core.episode.JsonlReader` (JSONL reading rules, HANDOFF §9), `aigod.memory.journal.service` (shutdown hook pattern) |
 
-**Objective.** After an episode, build a static HTML wiki of the world: one page per kingdom, god, war, religion, notable unit and book, with a timeline and charts. It opens from a folder with no server.
+**Objective.** After an episode, build a static HTML wiki of the world that opens from a folder with no server: one page per kingdom, god, war, religion, notable unit and book, plus a timeline and charts.
 
-**Scope sketch**: `lore/wiki/**`, CLI `aigod export <episode> --wiki`. Output `episodes/<id>/exports/wiki/`. Plain HTML from string templates (no new dependencies). Data from the world bible, `events.jsonl`, the stats reader (h12) and a final `aigod_meta_list` snapshot taken at episode end. Charts are inline SVG made from h12 series. Follow the `dataviz` skill rules when refining. Cross-links between pages by id.
+**Write scope**: `hub/src/aigod/lore/wiki/**` (new package), `hub/src/aigod/core/commands/wiki.py`, `hub/tests/lore/wiki/**`. Not `hub/src/aigod/lore/__init__.py`.
 
-**Refine questions**: the end-of-episode snapshot (who takes it, and where it is stored); page list limits (top 50 units).
+**Decisions (Opus refine; CONTRACTS §10 updated)**
+- **End-of-episode snapshot.** The game state is read once, at the end, into `episodes/<id>/world_final.json` = `{taken_wall, year, metas: {<MetaType>: [MetaSummary]}}` (every `aigod_meta_list` type, paged with `limit=100`, at most 500 per type, `has_more` dropped; a failing type is logged and stored as `[]`). Two writers, one file (atomic write): (a) `lore/wiki/service.py` registers a shutdown hook that takes it best-effort (20 s total bound; skipped silently with a log line when the bridge is down); (b) `aigod wiki snapshot <episode>` takes it on demand from the live bridge. The build never calls the bridge.
+- **CLI**: `aigod wiki snapshot <episode>` and `aigod wiki build <episode> [--out DIR] [--dry-run]` (new `wiki` command; `aigod export` does not exist, so no `--wiki` flag). `<episode>` is an id or folder, resolved like the other episode commands. Default output `episodes/<id>/exports/wiki/` (replaced atomically: build into a temp sibling folder, then swap).
+- **Without `world_final.json`** the build still works: kingdom, religion and war pages come from events only, and the index shows "no world snapshot".
+- **Wars** are pairs of `diplomacy_war_started` / `diplomacy_war_ended` (and `total_war_started`) events, matched by their `kingdom_ids`; an unmatched start is "ongoing at year N". **Notable units**: actor ids from events with importance ≥ 60, plus champions (`champion_named`), book authors and kings (`king_new`); ranked by summed event importance; top 50.
+- **Limits**: at most 200 kingdom pages, 100 religion pages, 200 war pages, 50 unit pages, all books (books are already bounded), timeline at most 2000 events of importance ≥ 40 (newest kept, oldest dropped with a note).
+- **Charts**: inline SVG line charts from `StatsReader.series` on a snapshot copy (population and the chosen kingdom fields per kingdom page; a world population chart on the index). No JS, no external assets. Follow the `dataviz` skill rules: one hue per series, labelled axes, a text fallback table under each chart. When `stats.s3db` is missing or unreadable, charts are skipped with a note.
+- **HTML**: plain string templates with `html.escape` on every value from the game, the gods or the books; book text rendered as preformatted text (never as markup). One shared `wiki.css` file. Pages link to each other with relative links by id (`kingdom-12.html`, `god-ignis.html`, `war-3.html`, `religion-4.html`, `unit-5531.html`, `book-7.html`); an id with no page renders as plain text.
+
+**Spec**
+1. `lore/wiki/snapshot.py`: `async take_world_final(bridge, episode) -> Path` per the decision above.
+2. `lore/wiki/model.py`: load the episode (events via the JSONL rules, `episode.json`, `rules.json` champions and prophecies, `world_final.json` if present), the bible sections, the books, the character sheets; build a plain in-memory `WikiData` (no I/O after loading).
+3. `lore/wiki/render.py`: pure functions `WikiData -> {relative_path: html}`; `lore/wiki/charts.py`: pure SVG line chart builder.
+4. `lore/wiki/build.py`: `build_wiki(episode, out_dir, stats_path?) -> BuildReport {pages, skipped, warnings}`; writes atomically.
+5. `lore/wiki/service.py` (`PRIORITY = 80`): the shutdown hook.
+6. `core/commands/wiki.py`: the two subcommands; `--dry-run` prints the page list and counts and writes nothing; exit 0 on success, 1 on an unknown episode or a failed build (message on stderr).
+
+**Acceptance** (each a test; fixture episodes built in `tmp_path`; fake bridge; no game)
+- snapshot: pages through every type, caps at 500, a failing type stored as `[]`, atomic write, the shutdown hook's 20 s bound (patched clock), bridge down → logged, no file.
+- model: war pairing (ended, ongoing, total war), notable unit ranking and the cap of 50, limits and the timeline cap note, works without `world_final.json` and without `stats.s3db`.
+- render: golden HTML for one small kingdom page and the index (stable ordering); escaping (a name `<script>` and `&` render inert; book text with `<b>` shows literally); every internal link points to a generated page or is plain text (a link check over the whole output); charts are valid SVG (parse with `xml.etree`) with a fallback table.
+- CLI: `build --dry-run` writes nothing; `build` creates `index.html`, `wiki.css` and the pages; unknown episode exit 1; rebuild replaces the folder atomically.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/lore/wiki`; `make check`.
+
+**Live check (human)**: after a played episode, `uv run aigod wiki build <episode>`, open `exports/wiki/index.html` from the file system, follow links from a kingdom to its wars and its god, and check the charts look right.
 
 ---
 
-## v01-benchmark — Model benchmark (needs-refine)
+## v01-benchmark — Model benchmark
 
-| Phase 5 · implementation · 4 · Codex sol (high) · depends on h14, r05 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 4 |
+| Target | Codex · gpt-6.2-sol (high) |
+| Depends on | h14-runner, r05-scenarios (both merged; h11-snapshots indirectly through the scenario's `load_world`) |
+| Read | CONTRACTS.md §3.2 (`objective_progress`, `prophecy_resolved`, `runner_stopped`), §4.1 (ActionRecord), §4.2 (ManaEntry), §9.2 (`gods.toml`, `runner`), §9.3 (`[tool_tiers]`, power tiers), §9.5 (`models.toml`), §9.6 (`bench.toml`), §10 (episode folder, `scoreboard.json`, `runner_usage.jsonl`, `data/bench/`); `hub/src/aigod/core/commands/scenario.py` (`aigod scenario run`, `--slug`, `--dry-run`, `--config-dir`), `aigod.rules.scenarios.manager` (when `finished` turns true; the hub keeps running), `aigod.runner.service` (model checks, placeholders refused), `aigod.core.config` (config dir search, `load_gods`), `aigod.mana.pricing` (tier of a tool), `aigod.core.episode.JsonlReader` |
 
-**Objective.** Run the same scenario with different LLMs as the gods, and compare them on score, cost and behavior.
+**Objective.** Run the same scenario with different LLMs as the gods and compare them on score, cost and behavior.
 
-**Scope sketch**: `bench/**`, CLI `aigod bench run <bench.toml>` and `aigod bench report <run_dir>`. A bench file lists the scenario, the seat assignment (`god_id` → model), the repeat count and the seeds. Each run loads the same snapshot (h11), runs the scenario (r05) with runner gods (h14), and copies `scoreboard.json`, `decisions.jsonl`, `mana.jsonl` and the cost totals to `data/bench/<run>/<n>/`. The report is a static HTML page with a table and charts: objective score, cost in USD, tool calls, errors, actions per tier, and how often each god's prophecies came true.
+**Write scope**: `hub/src/aigod/bench/**` (`__init__.py` exists), `hub/src/aigod/core/commands/bench.py`, `hub/tests/bench/**`, `config/bench.example.toml`.
 
-**Refine questions**: how to make runs repeatable (WorldBox is not deterministic, so use more repeats and report the spread); seat rotation so each model plays each seat.
+**Decisions (Opus refine; CONTRACTS §9.6 and §10 updated)**
+- **One run = one `aigod scenario run` subprocess** (`sys.executable -m aigod scenario run <scenario> --config-dir <run_cfg> --slug <slug>`), so every run starts from a fresh hub and a fresh world built by the scenario (`generate_world` or `load_world` of a save). The bench never talks to the game itself.
+- **Per-run config dir**: a temp copy of the base config dir (`--config-dir` or the search order) with `gods.toml` rewritten so each seated god's `runner.routine_model` and `runner.major_model` are the assigned model (a seat value is a model id string, or `{routine, major}`), `runner.enabled = true`. Gods not in `[seats]` are copied unchanged. Every model must exist in `models.toml` and must not be a placeholder (`CHOOSE_MODEL`); checked before the first run (`BAD_ARGS`).
+- **End of a run**: poll `episodes/<slug>/exports/scoreboard.json` every 5 s; stop when `finished` is true, when `max_wall_s` passes, or when the subprocess exits on its own. Stop gracefully (Windows: start with `CREATE_NEW_PROCESS_GROUP` and send `CTRL_BREAK_EVENT`; POSIX: `SIGINT`), wait 30 s, then kill. `exit_reason`: `finished | timeout | exited | killed`.
+- **Repeatability**: WorldBox is not deterministic, so the bench repeats and reports the spread (mean, min, max, standard deviation; n shown). Seeds are recorded only (the game cannot apply one, see r05). **Seat rotation**: with `rotate = true` the model list is rotated across the seats so each model plays each seat once per round; `runs = repeats × seats` when rotating, else `repeats`.
+- **Copied per run** to `data/bench/<bench_id>-<UTC stamp>/<n>/`: `scoreboard.json`, `decisions.jsonl`, `mana.jsonl`, `runner_usage.jsonl`, the rules events from `events.jsonl` (`prophecy_*`, `objective_progress`, `runner_stopped`) as `events.jsonl`, and `run.json` = `{n, seats: {god_id: {routine, major}}, episode_id, slug, started_wall, ended_wall, exit_reason, finished}`. The bench folder also gets `bench.json` (the parsed bench file plus the run plan).
+- **Report** (`aigod bench report <run_dir>`): `summary.json` and a static `report.html` (inline SVG, no JS, no external assets; `dataviz` skill rules; a text table under each chart). Per model (pooled over seats) and per model × seat: objective points and rank (spread as above), USD (sum of `usd_delta` from `runner_usage.jsonl`), tool calls and errors (ActionRecords with `via = runner`; errors = `ok false`, broken down by `error_code`), actions per tier (each acting call's tool mapped to its tier via `[tool_tiers]` / power tiers in `balance.toml`; unknown → `other`), prophecy hit rate (`fulfilled / resolved`, n shown), `runner_stopped` reasons. Runs with `exit_reason` other than `finished` are listed and excluded from score stats (but their cost counts).
+- **Cost safety**: before launching, the plan prints the total worst-case spend (sum of `budget_usd` of the seated gods × runs) and the CLI requires `--yes` unless `--dry-run`. A run that exceeds `max_wall_s` is stopped; the per-god `budget_usd` and the episode cap stay enforced by h14.
+
+**Spec**
+1. `bench/config.py`: the `bench.toml` model (CONTRACTS §9.6) and validation.
+2. `bench/plan.py`: pure: seats × models × repeats → the ordered run list (rotation), per-run gods.toml text.
+3. `bench/runner.py`: `BenchRunner` with an injectable `launch(cmd, cwd, env) -> Process-like` and clock/sleep, so tests never start a real hub; the stop sequence; copying outputs; resuming: a run folder with `run.json` is skipped on rerun (`--resume`).
+4. `bench/report.py` + `bench/charts.py`: pure aggregation and HTML/SVG rendering.
+5. `core/commands/bench.py`: `aigod bench run <bench.toml> [--config-dir] [--dry-run] [--yes] [--resume DIR]` and `aigod bench report <run_dir>`; exit 0 on success, 1 on a validation error or when every run failed.
+6. `config/bench.example.toml`: two seats, two placeholder models, `repeats = 2`, `rotate = true`, `max_wall_s = 3600`.
+
+**Acceptance** (each a test; a fake launcher that writes a scoreboard after N polls; no game, no LLM)
+- config: bad model id / placeholder / missing models.toml / unknown seat god → `BAD_ARGS` before any launch.
+- plan: rotation gives each model each seat once per round; run count; gods.toml rewrite keeps unseated gods byte-identical.
+- runner: finish by scoreboard, by timeout (graceful stop then kill, patched clock), by early exit; outputs copied; `run.json` contents; `--resume` skips finished runs; a crashing run does not stop the bench; the graceful-stop call uses the right mechanism per OS (patched `os.name`).
+- report: golden `summary.json` for a fixture with 2 models × 2 seats × 2 repeats; excluded runs; tier mapping; prophecy hit rate with n; USD sums with decimal strings; `report.html` is valid (parse the SVG with `xml.etree`), escapes model ids.
+- CLI: `--dry-run` prints the plan and the worst-case spend and launches nothing; without `--yes` it refuses; `report` on an empty dir exits 1.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/bench`; `make check`.
+
+**Live check (human; needs DECISIONS O-03 real models and keys)**: a 2-seat bench with `repeats = 1`, `rotate = true` on a short scenario: both runs finish, `report.html` shows both models in both seats, and the costs match the provider dashboards.
+
+---

@@ -434,6 +434,20 @@ powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
 ### 9.5 `config/models.toml` (example: `hub/src/aigod/runner/models.example.toml`; h14)
 One table per model id used in gods.toml `runner` blocks: `[models."<provider>:<model>"]` with `adapter = "openai"|"anthropic"` (default `openai`, the OpenAI-compatible API), `api_key_env` (one of the §9.4 key names), `base_url?`, `output_token_parameter?`, `disable_thinking?`, `max_input_tokens` (int > 0), `input_usd_per_million`, `output_usd_per_million` (finite, >= 0). The runner refuses to start a god whose model has no table.
 
+### 9.6 `bench.toml` (v01; example `config/bench.example.toml`)
+```toml
+bench_id = "pantheon-2"          # slug: [a-z0-9-], 1..40
+scenario = "last_pantheon"        # scenario id, as for `aigod scenario run`
+repeats = 2                       # 1..50
+rotate = true                     # rotate models across seats each round
+max_wall_s = 3600                 # per run, 60..86400
+seeds = []                        # recorded only; the game cannot apply a seed
+[seats]                           # god_id -> model id, or {routine = "...", major = "..."}
+ignis = "openai:CHOOSE_MODEL"
+nix = { routine = "deepseek:CHOOSE_MODEL", major = "openai:CHOOSE_MODEL" }
+```
+Every seat names a `role = "god"` entry in `gods.toml`; every model exists in `models.toml` and is not a placeholder (else `BAD_ARGS` before any run).
+
 ## 10. Episode folder
 ```
 episodes/<episode_id>/
@@ -445,6 +459,7 @@ episodes/<episode_id>/
   audio/<cue_id>.wav  speech audio (c04); a speech cue's audio is found by this path, Cue.audio_path may be null
   snapshots.json      [Snapshot]
   rules.json          triggers, prophecies, bets, prayers (current state)
+  world_final.json    l03: {taken_wall, year, metas: {<MetaType>: [MetaSummary]}} (at most 500 per type), taken at hub shutdown or by `aigod wiki snapshot`
   runner_usage.jsonl  h14 spend log: {god_id, model, usd_delta} per line (usd_delta a decimal string; a reservation is positive, a settlement correction may be negative); replayed at start to restore budgets
   audio/<cue_id>.wav
   images/             timelapse frames, thumbnails
@@ -455,6 +470,7 @@ data/
   world_bible/<section>.md   (factions, gods, history, places, rules; c06)
   world_bible/proposals.json   c06 proposals: [{proposal_id, section, text, author, role, episode_id, year, wall_time, state: open|accepted|rejected, decided_by?, decided_wall?}]
   books/<book_id>.md
+  bench/<bench_id>-<UTC stamp>/   v01: bench.json, summary.json, report.html, <n>/{run.json, scoreboard.json, decisions.jsonl, mana.jsonl, runner_usage.jsonl, events.jsonl}
 ```
 
 ## 11. Overlay websocket messages (`/ws`, JSON, hub → page)
@@ -483,5 +499,6 @@ Errors are JSON `{error: {code, message}}` (400 BAD_ARGS, 401 UNAUTHORIZED, 404 
 | `GET /api/costs` | `{costs:[{god_id, usd, tokens_in, tokens_out, budget_usd?}]}` |
 | `POST /api/control` | a union on `action`: `{action: "pause"}`, `{action: "resume"}`, `{action: "speed", speed_id}`, `{action: "kill_god", god_id}`, `{action: "revive_god", god_id}`, `{action: "approve", request_id}`, `{action: "reject", request_id}`. `request_id` is a string naming a queued `request_time_change` (h07). |
 | `GET /api/time_requests` | o06. `{requests:[{request_id, god_id, action: pause\|resume\|speed, speed_id?, reason?, wall_time}]}`, oldest first (open `request_time_change` requests). |
-| `POST /api/human/act` | `{tool, args}`, run as the `human` role. |
+| `GET /api/human/tools?group=` | r07. `{tools:[{name, group, description, acting, price_key, input_schema}]}`: the tools the `human` identity may use, sorted by group then name. |
+| `POST /api/human/act` | r07. Body `{tool, args: object = {}}`, run through the tool pipeline as the `human` identity with `via = dashboard`. 200 `{ok: true, tool, result, image_count}` (`result` = the tool's data; image bytes are never returned). Errors as above plus 403 FORBIDDEN_ROLE, 409 NOT_YOUR_TURN / INSUFFICIENT_MANA / COOLDOWN / BUDGET_EXCEEDED, 429 RATE_LIMITED, 500 INTERNAL. |
 | `GET /api/family_tree?actor_id=\|kingdom_id=&up=3&down=2` | o07. Bearer = dashboard **or overlay** token (also `?token=`). Exactly one id; `kingdom_id` resolves to its king. `{root_id, kingdom_id?, nodes, edges}` as `aigod_family_tree`. Errors `{error: {code, message}}` with 400/401/404/502/503. |
