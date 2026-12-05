@@ -292,13 +292,12 @@ function wireEvents() {
   dom.form.addEventListener("submit", handleSubmit);
 
   if (dom.tokenForm) {
-    // Capture phase: dashboard.js clears the input in its own submit handler,
-    // which is registered first. Fall back to the token it just stored.
+    // Capture phase: this runs before dashboard.js's own submit handler,
+    // which stores the token and then clears the input.
     dom.tokenForm.addEventListener(
       "submit",
       () => {
-        const typed = dom.tokenInput ? dom.tokenInput.value.trim() : "";
-        const entered = typed || readStoredToken();
+        const entered = dom.tokenInput ? dom.tokenInput.value.trim() : "";
         if (entered && entered !== state.loadedToken) {
           loadTools(entered);
         }
