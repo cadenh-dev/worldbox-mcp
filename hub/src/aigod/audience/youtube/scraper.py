@@ -127,6 +127,12 @@ class PytchatSource:
 
             failures = 0
             backoff_s = _INITIAL_BACKOFF_S
+            # pytchat falls back to archived chat when the video is not live; old
+            # messages must never reach the hub as live chat (polls would count them).
+            is_replay = getattr(chat, "is_replay", None)
+            if callable(is_replay) and is_replay():
+                logger.info("youtube pytchat: %s is not live (replay); stopping", self._video_id)
+                return
             for item in items:
                 if self._closed:
                     return

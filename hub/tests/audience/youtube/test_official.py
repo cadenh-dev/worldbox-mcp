@@ -287,3 +287,24 @@ async def test_official_key_redacted_in_logs_exceptions_and_repr(
     assert SECRET_API_KEY not in caplog.text
     assert "key=<redacted>" in caplog.text
     await source.aclose()
+
+
+def test_httpx_request_log_is_redacted_and_filter_installed_once(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    import logging as _logging
+
+    import httpx as _httpx
+
+    from aigod.audience.youtube.official import KeyRedactionFilter, install_httpx_redaction
+
+    install_httpx_redaction()
+    install_httpx_redaction()
+    httpx_logger = _logging.getLogger("httpx")
+    filters = [f for f in httpx_logger.filters if isinstance(f, KeyRedactionFilter)]
+    assert len(filters) == 1
+    url = _httpx.URL(f"https://www.googleapis.com/youtube/v3/videos?id=x&key={SECRET_API_KEY}")
+    with caplog.at_level(_logging.INFO, logger="httpx"):
+        httpx_logger.info('HTTP Request: %s %s "%s"', "GET", url, "HTTP/1.1 200 OK")
+    assert SECRET_API_KEY not in caplog.text
+    assert "key=<redacted>" in caplog.text

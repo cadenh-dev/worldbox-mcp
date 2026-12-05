@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import threading
 from types import ModuleType, SimpleNamespace
 from typing import Any
 
@@ -26,8 +27,9 @@ def _install_fake_pytchat(
     polls: list[Any],
     *,
     alive_after_empty: bool = False,
+    replay: bool = False,
 ) -> dict[str, Any]:
-    state: dict[str, Any] = {"create_calls": [], "terminated": 0, "alive": True}
+    state: dict[str, Any] = {"create_calls": [], "terminated": 0, "alive": True, "threads": set()}
     queue = list(polls)
 
     class FakeChatData:
@@ -41,7 +43,11 @@ def _install_fake_pytchat(
         def is_alive(self) -> bool:
             return bool(state["alive"])
 
+        def is_replay(self) -> bool:
+            return replay
+
         def get(self) -> Any:
+            state["threads"].add(threading.get_ident())
             if not queue:
                 state["alive"] = alive_after_empty
                 return FakeChatData([])
@@ -57,6 +63,7 @@ def _install_fake_pytchat(
             state["alive"] = False
 
     def fake_create(**kwargs: Any) -> FakeChat:
+        state["threads"].add(threading.get_ident())
         state["create_calls"].append(kwargs)
         state["alive"] = True
         return FakeChat()
@@ -152,3 +159,37 @@ async def test_pytchat_missing_module_logs_error_and_stops(
     yielded = [msg async for msg in source.stream()]
     assert yielded == []
     assert "audience extra" in caplog.text
+
+
+async def test_pytchat_blocking_calls_run_off_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _install_fake_pytchat(monkeypatch, [[_make_item("yt-1", "A", "UC1", "hi")]])
+
+    async def fake_sleep(_seconds: float) -> None:
+        return None
+
+    source = PytchatSource("dQw4w9WgXcQ", poll_interval_s=5.0, sleep=fake_sleep)
+    [msg async for msg in source.stream()]
+    assert state["threads"]
+    assert threading.get_ident() not in state["threads"]
+
+
+async def test_pytchat_replay_mode_stops_without_publishing_old_chat(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    old_chat = [_make_item("yt-old", "Archive", "UC9", "!vote 1")]
+    _install_fake_pytchat(monkeypatch, [old_chat, old_chat], replay=True, alive_after_empty=True)
+    sleeps: list[float] = []
+
+    async def fake_sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        if len(sleeps) > 3:  # without the replay check the source would loop forever
+            raise AssertionError("replayed chat kept polling")
+
+    source = PytchatSource("dQw4w9WgXcQ", poll_interval_s=5.0, sleep=fake_sleep)
+    with caplog.at_level(logging.INFO):
+        yielded = [msg async for msg in source.stream()]
+    assert yielded == []
+    assert sleeps == []
+    assert "not live (replay)" in caplog.text

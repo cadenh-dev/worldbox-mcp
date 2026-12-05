@@ -60,11 +60,15 @@ def _redact_log_arg(arg: Any) -> Any:
 
 
 def install_httpx_redaction() -> None:
-    """Attach `KeyRedactionFilter` once to `httpx` and `httpcore` loggers."""
-    for name in ("httpx", "httpcore"):
-        target = logging.getLogger(name)
-        if not any(isinstance(existing, KeyRedactionFilter) for existing in target.filters):
-            target.addFilter(KeyRedactionFilter())
+    """Attach `KeyRedactionFilter` once to the `httpx` logger.
+
+    httpx logs the request URL (with the key) on the `httpx` logger itself. A logger
+    filter does not reach child loggers, and httpcore logs only on children
+    (`httpcore.http11`, `httpcore.connection`) without the URL, so it gets no filter.
+    """
+    target = logging.getLogger("httpx")
+    if not any(isinstance(existing, KeyRedactionFilter) for existing in target.filters):
+        target.addFilter(KeyRedactionFilter())
 
 
 class OfficialYouTubeSource:
