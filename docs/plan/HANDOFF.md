@@ -98,7 +98,7 @@ Rules:
 
 ### 2.2 Claude account preference
 
-Every Claude subtask (Sonnet 5.5, Haiku 5.5) runs on **Claude Zach** (`claudePersonal`). **User rule (2026-12-04): never use Claude Caden (`claudeAgent`) for subtasks**, also not as a fallback. When Claude Zach is rate-limited, Claude work waits or goes to the non-Claude overflow in §2.1 (Codex for fixes; Kiro for mechanical checks); reviews wait for the reset. The parent thread's own account is set in T3, not here: if the orchestrator thread runs on Claude Caden, say so to the user once.
+Every Claude subtask (Sonnet 5.5, Haiku 5.5) runs on **Claude Zach** (`claudePersonal`). **User rule (2026-12-04): never use Claude Caden (`claudeAgent`) for subtasks**, also not as a fallback. When Claude Zach is rate-limited, Claude work waits or goes to the non-Claude overflow in §2.1 (Codex for fixes; Kiro for mechanical checks); reviews wait for the reset. **User rule (2026-12-05, session 5): Claude Zach capacity is plentiful.** Use Sonnet 5.5 and Haiku 5.5 on Claude Zach freely (reviews and re-reviews never wait to save usage), and Opus 5.5 on Claude Zach at effort medium, high or xhigh (`claudePersonal:claude-opus-5-5#effort=high`) for second reviews of money-safety or shared-interface WPs and for escalations. Builders still follow §2 unless the user says otherwise. The parent thread's own account is set in T3, not here: if the orchestrator thread runs on Claude Caden, say so to the user once.
 
 ## 3. The brief
 
