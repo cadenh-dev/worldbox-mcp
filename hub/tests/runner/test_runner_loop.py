@@ -284,7 +284,7 @@ async def test_resubscribes_when_subscription_is_lost(runner_app):
     assert len(fake.requests) == 2
 
 
-@pytest.mark.parametrize("outcome", ["recovers", "stops", "cancelled"])
+@pytest.mark.parametrize("outcome", ["recovers", "stops", "handled_between", "cancelled"])
 async def test_unexpected_turn_failure_recovery_and_stop(runner_app, monkeypatch, caplog, outcome):
     loop, _, _ = make_loop(runner_app, [])
     delays = []
@@ -298,6 +298,8 @@ async def test_unexpected_turn_failure_recovery_and_stop(runner_app, monkeypatch
     script = {
         "recovers": [error, None, error, None],
         "stops": [error] * 5,
+        # A handled failure between unexpected ones does not reset the count.
+        "handled_between": [error, HubError(HubErrorCode.BAD_ARGS, "handled"), *[error] * 4],
         "cancelled": [asyncio.CancelledError()],
     }[outcome]
     turn = AsyncMock(side_effect=script)
@@ -314,8 +316,11 @@ async def test_unexpected_turn_failure_recovery_and_stop(runner_app, monkeypatch
         assert "private prompt and key" not in caplog.text
     assert turn.await_count == len(script)
     stopped = stopped_events(runner_app)
-    if outcome == "stops":
-        assert delays == [5, 10, 20, 40]
+    if outcome == "handled_between":
+        assert delays == [5, RUNNER.think_every_s, 10, 20, 40]
+    if outcome in {"stops", "handled_between"}:
+        if outcome == "stops":
+            assert delays == [5, 10, 20, 40]
         assert [event.params for event in stopped] == [
             {"god_id": "ignis", "reason": "error", "detail": "RuntimeError"}
         ]

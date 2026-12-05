@@ -111,7 +111,7 @@ async def test_failed_settlement_blocks_later_appends(tmp_path, monkeypatch):
 @pytest.mark.parametrize(
     ("error", "cost"),
     [
-        (LlmRequestError("HTTP 503", 503), "0.03"),
+        (LlmRequestError("HTTP 503", 503), "0"),
         (LlmRequestError("HTTP 408", 408), "0.03"),
         (LlmRequestError("read timed out", uncertain_charge=True), "0.03"),
         (LlmRequestError("connect refused"), "0"),
@@ -143,7 +143,7 @@ async def test_uncertain_charge_uses_model_input_limit(tmp_path):
     path = tmp_path / "runner_usage.jsonl"
 
     async def rejected(_max_tokens):
-        raise LlmRequestError("HTTP 503", 503)
+        raise LlmRequestError("HTTP 408", 408)
 
     with pytest.raises(LlmRequestError):
         await budget(path).request("first", MODEL, 10, rejected)

@@ -105,7 +105,9 @@ class GodLoop:
                         return
                     await self.sleep(min(60, 5 * 2 ** (unexpected_failures - 1)))
                     continue
-                unexpected_failures = 0
+                else:
+                    # Only a successful turn resets the count; handled failures do not.
+                    unexpected_failures = 0
                 await self.sleep(self.config.think_every_s)
         finally:
             try:
