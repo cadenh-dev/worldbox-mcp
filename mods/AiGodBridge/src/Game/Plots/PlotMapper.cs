@@ -15,9 +15,10 @@ namespace AiGodBridge.Game.Plots;
 ///   the plots window shows as "started by".
 /// - `state`: `plot.getState()` (`PlotState` ordinal mapped by
 ///   `PlotStateNames`; the enum has no reference in `src/Core`).
-/// - `progress`: `plot.getProgress() / plot.getProgressMax()`, where
-///   `getProgress()` is `PlotData.progress_current` and `getProgressMax()` is
-///   `PlotAsset.progress_needed`. The contract field is a 0..1 share.
+/// - `progress`: the greater of `plot.progress_target` (earned by actors)
+///   and `data.progress_current` (the saved value), divided by
+///   `PlotAsset.progress_needed`. The display value catches up to the earned
+///   value over time. A loaded plot can already have saved progress.
 ///
 /// The manager can hand back a plot that is already disposed (`data` or the
 /// asset cleared) for a frame, so every read is guarded and a plot whose data
@@ -45,22 +46,9 @@ internal static class PlotMapper
             ["type_id"] = PlotTypeCatalog.TypeIdOf(asset?.id, data.plot_type_id),
             ["author_actor_id"] = Id(PlotAuthor.FromFounderId(data.founder_id)),
             ["state"] = SafeState(plot),
-            ["progress"] = Progress(plot),
+            ["progress"] = PlotProgress.Fraction(plot.progress_target, data.progress_current,
+                asset?.progress_needed ?? 0f),
         };
-    }
-
-    /// <summary>The 0..1 progress share, never NaN, infinity or above 1.</summary>
-    public static float Progress(global::Plot plot)
-    {
-        try
-        {
-            return PlotProgress.Fraction(plot.getProgress(), plot.getProgressMax());
-        }
-        catch (System.Exception)
-        {
-            // A disposed plot has no asset to take `progress_needed` from.
-            return 0f;
-        }
     }
 
     /// <summary>An id key: the number, or an explicit null for no value.</summary>
