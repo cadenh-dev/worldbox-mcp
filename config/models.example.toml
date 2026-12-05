@@ -1,0 +1,35 @@
+# Copy this file to the hub config folder as models.toml.
+# Choose real model IDs and replace the example prices before enabling any runner.
+# Prices are USD per million tokens. Use the provider's highest applicable rate.
+# max_input_tokens must cover the provider's full billable input token limit.
+# The runner reserves against that limit and caps requested output to fit both budgets.
+
+[models."openai:CHOOSE_MODEL"]
+api_key_env = "OPENAI_API_KEY"
+base_url = "https://api.openai.com/v1"
+output_token_parameter = "max_completion_tokens"
+max_input_tokens = 100000
+input_usd_per_million = 1.0
+output_usd_per_million = 5.0
+
+[models."deepseek:CHOOSE_MODEL"]
+api_key_env = "DEEPSEEK_API_KEY"
+base_url = "https://api.deepseek.com"
+disable_thinking = true
+max_input_tokens = 100000
+input_usd_per_million = 1.0
+output_usd_per_million = 5.0
+
+[models."gemini:CHOOSE_MODEL"]
+api_key_env = "GEMINI_API_KEY"
+base_url = "https://generativelanguage.googleapis.com/v1beta/openai/"
+max_input_tokens = 100000
+input_usd_per_million = 1.0
+output_usd_per_million = 5.0
+
+[models."anthropic:CHOOSE_MODEL"]
+adapter = "anthropic"
+api_key_env = "ANTHROPIC_API_KEY"
+max_input_tokens = 100000
+input_usd_per_million = 1.0
+output_usd_per_million = 5.0
