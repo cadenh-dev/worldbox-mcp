@@ -12,6 +12,7 @@ const MIN_VIEWBOX_WIDTH = 1280;
 const MIN_VIEWBOX_HEIGHT = 720;
 const DEFAULT_REFRESH_S = 30;
 const MIN_REFRESH_S = 5;
+const FETCH_TIMEOUT_MS = 15000;
 const ROW_STAGGER_MS = 150;
 const EXIT_DURATION_MS = 320;
 const MAX_NAME_CHARS = 17;
@@ -407,6 +408,8 @@ async function fetchAndRender(renderer, apiQuery, token) {
     response = await fetch(`/api/family_tree?${apiQuery}`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
+      // A hung request would keep refreshInFlight set and freeze the tree silently.
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch {
     renderer.showError("Unable to reach hub server.");
