@@ -364,3 +364,31 @@ def test_run_reports_an_unknown_scenario(config, capsys) -> None:
 
     assert code == 1
     assert "scenario atlantis not found" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_a_bad_slug_is_refused_before_any_bridge_call(config, monkeypatch, dry_run) -> None:
+    write_scenario(config, "small", SMALL_SCENARIO)
+    monkeypatch.setattr(scenario_command, "_make_client", no_bridge)
+    monkeypatch.setattr(scenario_command, "_run_server", no_bridge)
+    argv = ["scenario", "run", "small", "--slug", "My Run", "--config-dir", str(config)]
+    if dry_run:
+        argv.append("--dry-run")
+
+    assert cli.main(argv) == 1
+
+
+def test_a_hub_error_from_the_server_is_a_clean_exit(config, monkeypatch, capsys) -> None:
+    write_scenario(config, "small", SMALL_SCENARIO)
+    bridge = world_bridge()
+    monkeypatch.setattr(scenario_command, "_make_client", lambda _config: bridge)
+
+    def refuse(_config, _episode, _config_dir):
+        raise HubError(HubErrorCode.NOT_FOUND, "scenario file is gone")
+
+    monkeypatch.setattr(scenario_command, "_run_server", refuse)
+
+    code = cli.main(["scenario", "run", "small", "--config-dir", str(config)])
+
+    assert code == 1
+    assert "scenario file is gone" in capsys.readouterr().err

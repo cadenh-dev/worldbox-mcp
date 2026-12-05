@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -30,6 +31,9 @@ from aigod.rules.scenarios.load import find_scenario, list_scenarios, world_comm
 WORLD_TIMEOUT_S = 120.0
 POLL_INTERVAL_S = 2.0
 SEED_NOTE = "the game cannot apply a seed; it is recorded in episode.json"
+
+# Same rule as Episode.create (aigod.core.episode).
+_SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 def _scenario_help(args: argparse.Namespace) -> int:
@@ -55,6 +59,12 @@ def _run(args: argparse.Namespace) -> int:
         _check_gods(config_dir, scenario)
         command, world_args = world_command(scenario.world)
         slug = args.slug or _slug(scenario.id)
+        # Check the slug before any bridge call: a bad slug must not cost the user's world.
+        if _SLUG_RE.fullmatch(slug) is None:
+            raise HubError(
+                HubErrorCode.BAD_ARGS,
+                f"bad episode slug {slug!r}: use lowercase letters, digits and single hyphens",
+            )
     except HubError as exc:
         return fail(exc)
     if args.dry_run:
@@ -68,7 +78,10 @@ def _run(args: argparse.Namespace) -> int:
         return fail(exc)
     print(f"episode {episode.record.episode_id}")
     print(f"serving {config.hub.host}:{config.hub.port}")
-    _run_server(config, episode, config_dir)
+    try:
+        _run_server(config, episode, config_dir)
+    except HubError as exc:
+        return fail(exc)
     return 0
 
 
