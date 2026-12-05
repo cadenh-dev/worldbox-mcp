@@ -185,6 +185,7 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 - `hub/schemas/*.json` that `make schemas` changes because of that edit; `hub/tests/fixtures/contracts/valid/` files for the new models.
 - `hub/src/aigod/audience/voting/**`, `hub/src/aigod/tools/audience_polls.py`, `overlay/overlay/components/poll.js`, `overlay/overlay/components/poll.css`.
 - `hub/tests/audience/voting/**`, `hub/tests/tools/test_audience_polls.py`.
+- Builder question answered 2026-12-05: `hub/src/aigod/gods/permissions.py` (only: add `"audience"` to `ROLE_GROUPS[Role.director]` and `ROLE_GROUPS[Role.human]`; `ROLE_GROUPS[Role.audience]` stays `{"act"}`) and `hub/tests/gods/test_permissions.py` (only: `GROUP_ROLES["audience"] = {director, human}`). Reason: `ToolRegistry.add` accepts only groups that appear in `ROLE_GROUPS`, and §8.2 gives the group to director and human (the human holds every group). These edit a05 files on top of the a05 merge; nothing else in them changes.
 
 **Decisions (Opus refine; CONTRACTS §3.2, §8.2, §11 updated)**
 - No bypass: the winner runs as `tool_pipeline.call(registry.audience_identity(), tool, {**args, "intent": f"audience poll {poll_id}"}, via="runner")`. The poll manager never calls the ledger's `reserve`, `refund` or `grant`; mana, cooldowns, pre-action snapshots, `decisions.jsonl` and `god_action` all come from the pipeline (a05).
