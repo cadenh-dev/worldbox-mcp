@@ -163,9 +163,36 @@ Rules for pages:
 
 **From x04 (2026-12-04)**: get the human identity from `GodRegistry.by_token(dashboard token)` or `GodRegistry.human_identity()`; never build a `GodIdentity` for the human yourself (the pipeline compares by identity).
 
-## o07-family-tree — Dynasty tree page (needs-refine)
+## o07-family-tree — Dynasty tree page
 
-| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on g08, o01 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=high) |
+| Depends on | g08-meta-reads, o01-overlay-server |
+| Read | CONTRACTS.md §2.7 (`aigod_family_tree`, `aigod_meta_get` kingdom `extra.king_id`), §11 (hello `page: "tree"`), §12 (new `/api/family_tree` row); `hub/src/aigod/overlay/routes.py` (the `/tree` static mount), `overlay/tokens.py` (`accepted_token`), `core/service.py` (`http_routes`), `overlay/shared/ws.js`; the fake handler `hub/tests/fakes/handlers/aigod_metaobjects.py` |
 
-**Objective.** A page that draws a royal family tree (from `aigod_family_tree`) as an animated SVG layout (generations as rows), highlighting kings and living members, for use as a B-roll scene in OBS. Backend route `/api/family_tree?actor_id=` proxies the bridge.
+**Objective.** A page that draws a royal family tree as an animated SVG (generations as rows), highlighting kings and living members, for an OBS B-roll scene.
+
+**Write scope**: `hub/src/aigod/overlay/tree/**` (new package: route + service), `overlay/tree/**` (the page; the `/tree` static mount already exists), `hub/tests/overlay/tree/**`. Not `overlay/routes.py`, not `overlay/shared/**`.
+
+**Decisions (Opus refine; CONTRACTS §12 updated)**
+- Route `GET /api/family_tree?actor_id=&kingdom_id=&up=&down=`, bearer = dashboard token or overlay token (`Authorization: Bearer …`, or `?token=` for an OBS browser source). Exactly one of `actor_id` or `kingdom_id`; `kingdom_id` resolves to that kingdom's king (`aigod_meta_get` `extra.king_id`; no king → 404 with a JSON error). `up` 0..6 (default 3), `down` 0..4 (default 2). Returns the bridge's `{nodes, edges}` plus `{root_id, kingdom_id?}`. Bridge errors map to JSON `{error: {code, message}}` with 400 (`BAD_ARGS`, `OUT_OF_BOUNDS`), 404 (`NOT_FOUND`, unknown actor), 503 (bridge unavailable), 502 otherwise. Responses cached 10 s per query.
+- The page needs no websocket: it fetches once and refreshes every 30 s (`?refresh=` seconds, 0 = never).
+
+**Spec**
+1. `hub/src/aigod/overlay/tree/route.py` (route factory) and `service.py` (`PRIORITY = 21`, after the overlay service; appends the route to `http_routes`; needs the `bridge` port). Token check with `accepted_token` for page `tree` (dashboard or overlay token); missing or wrong token → 401 JSON. Arguments validated (types and ranges) → 400 JSON.
+2. `hub/src/aigod/overlay/tree/layout.py` (pure, mirrored in JS): generations from the edges (root = 0, parents negative, children positive); within a row order by parent position, then actor id; x spacing 220 px, y spacing 160 px; returns positions used by tests. The page has the same algorithm in `overlay/tree/layout.js` (an ES module). JS is not run in tests: the Python copy pins the rules, and the reviewer checks that the JS follows them.
+3. Page `overlay/tree/index.html` + `tree.js` + `tree.css` + `layout.js`: URL `?token=&actor_id=|kingdom_id=&up=&down=&refresh=`. 1920×1080, transparent background, scaled with CSS `transform` for other sizes. SVG: nodes as rounded cards (name; a crown mark for `is_king`; living members full color, dead greyed with a † mark), edges as elbow lines parent→child. Entry animation: rows fade in top to bottom (CSS keyframes, 150 ms stagger); on refresh, new nodes fade in and removed ones fade out. Fonts from `overlay/shared/fonts/` if present, else system sans-serif; no external requests. Error state: a small centered message (no token, 401, 404) that never shows the token.
+4. Up to 80 nodes drawn; beyond that, keep the nodes closest to the root by generation and show "+N more".
+
+**Acceptance** (each a test; fake bridge; Starlette test client)
+- Route: actor_id path; kingdom_id → king; kingdom without king → 404; both/neither id → 400; range errors; bridge error mapping; 401 without or with a wrong token, 200 with either token type and with `?token=`; cache hit within 10 s makes no second bridge call.
+- Layout: generations for a 3-generation fixture with two parents per child; row order; positions; the 80-node cut keeps the nearest generations.
+- Static: `GET /tree/` serves `index.html`, and `tree.js`, `layout.js`, `tree.css` exist (served 200).
+- `make check` passes (E2 tests rule for config folders).
+
+**Commands**: `cd hub && uv run pytest -q tests/overlay/tree`; `make check`.
+
+**Live check (human)**: open `http://127.0.0.1:8730/tree/?token=…&kingdom_id=<id>` in a browser or OBS: the tree draws, kings and the living are marked, and it animates in.

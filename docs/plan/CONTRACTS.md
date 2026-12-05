@@ -478,3 +478,4 @@ Pages subscribe with `{"type": "hello", "page": "overlay|dashboard|tree", "token
 | `GET /api/costs` | `{costs:[{god_id, usd, tokens_in, tokens_out, budget_usd?}]}` |
 | `POST /api/control` | a union on `action`: `{action: "pause"}`, `{action: "resume"}`, `{action: "speed", speed_id}`, `{action: "kill_god", god_id}`, `{action: "revive_god", god_id}`, `{action: "approve", request_id}`, `{action: "reject", request_id}`. `request_id` is a string naming a queued `request_time_change` (h07). |
 | `POST /api/human/act` | `{tool, args}`, run as the `human` role. |
+| `GET /api/family_tree?actor_id=\|kingdom_id=&up=3&down=2` | o07. Bearer = dashboard **or overlay** token (also `?token=`). Exactly one id; `kingdom_id` resolves to its king. `{root_id, kingdom_id?, nodes, edges}` as `aigod_family_tree`. Errors `{error: {code, message}}` with 400/401/404/502/503. |
