@@ -338,12 +338,36 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ---
 
-## p10-news — News segment writer (needs-refine)
+## p10-news — News segment writer
 
-| Phase 5 · implementation · 2 · Antigravity Hydrogen (medium) · depends on h08, o05 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 2 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=medium) |
+| Depends on | h08-event-bus, o05-ticker (also uses c04's speech queue and o03's title cards) |
+| Read | CONTRACTS.md §3.1, §3.2, §5.2 (SpeechRequest), §9.2 (roles), §11 (`title_card`); `aigod.studio.speech.queue.SpeechQueue.enqueue` (rate limit, `RATE_LIMITED`), `aigod.studio.speech.service` (port `speech_queue`, PRIORITY 35), `aigod.overlay.ticker.core.trim_ticker_text`, `aigod.studio.cues.service` (how a service follows the bus) |
 
-**Objective.** Every N in-game years, write a short "WorldBox Nightly News" bulletin from recent events, voice it with the narrator, and push headlines to the ticker.
+**Objective.** Every 10 in-game years, the narrator reads a short "WorldBox Nightly News" bulletin about the biggest recent events.
+
+**Write scope**: `hub/src/aigod/studio/news/**` (new package), `hub/tests/studio/news/**`.
+
+**Decisions (Opus refine)**
+- No ticker push: o05 owns the ticker and would overwrite it on its next update, and its items already come from important events. The bulletin shows as a `title_card` and the narrator's speech (c04 makes the audio, cue, subtitles and `god_spoke`).
+- No config section: `NEWS_EVERY_YEARS = 10`, `MIN_GAP_S = 120` (wall seconds), `MIN_IMPORTANCE = 50`, `MAX_HEADLINES = 3` are module constants. No LLM: a template behind a `NewsWriter` Protocol.
+
+**Spec**
+1. `bulletin.py` (pure): `pick_headlines(events, max=3)`: events with `importance >= 50`, a non-empty `text`, and `type` not in `{god_spoke, god_action, mana_changed, time_changed, snapshot_taken, character_needed, runner_stopped}`; order by importance desc, then newest (`seq` desc); one headline per `type` + first kingdom id (dedupe repeats). `TemplateNewsWriter.write(year, headlines) -> list[str]`: `"This is WorldBox Nightly News for year <year>."`, one line per headline (`trim_ticker_text(text, 200)`, ending with a period), `"Back to you, gods."`. Every line ≤ 280 characters. No headlines → no bulletin. A custom writer that raises or returns no lines falls back to the template (logged).
+2. `service.py` (`PRIORITY = 40`, after speech): needs `event_bus` and `speech_queue`, and a narrator (first enabled identity with role `narrator`); otherwise logs once and does nothing. A task follows the bus and keeps the events since the last bulletin (at most 500, oldest dropped). On an event whose `year > 0` crosses a boundary (`year // 10` greater than at the last bulletin; the first observed year only sets the baseline, so a start mid-decade waits), and when at least `MIN_GAP_S` passed since the last bulletin (`clock.now_wall()`), it runs one bulletin: send `title_card {title: "WorldBox Nightly News", subtitle: "Year <boundary year>", duration_s: 4, style: "chapter"}` through `overlay_sink` when that port exists, then enqueue the lines in order as the narrator (`SpeechRequest(text, emotion=neutral)`). `enqueue` has a per-speaker rate limit: wait it out (sleep for the queue's limit, from its `RATE_LIMITED` error or a constructor value; retry each line at most 3 times) so the whole bulletin is queued; a line that still fails, or any other `HubError`, stops the bulletin and is logged. Then reset the event buffer. One bulletin runs at a time; a boundary during a running bulletin is skipped.
+3. Nothing is written to disk by this WP (the speech queue writes cues and audio).
+
+**Acceptance** (each a test; fake bus, fake speech queue, fake sink, fake clock)
+- Headline filter, order, dedupe, max 3; template lines exact; 280-char bound; fallback writer.
+- Boundary rule: baseline on the first year, a bulletin at the next decade, none at year 0, none within `MIN_GAP_S`, a skipped year still triggers.
+- Service: title card then the narrator's lines in order; `RATE_LIMITED` retried; another error stops the bulletin; no narrator / no speech queue → no-op; no overlay sink → speech only; the buffer resets.
+- `make check` passes (E2 tests rule for config folders).
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/news`; `make check`.
 
 ---
 
