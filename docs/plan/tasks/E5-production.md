@@ -174,12 +174,42 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 **From p01 (2026-12-04)**: same crash fallback as p03: read `cues.jsonl` when `cues.closed.jsonl` is missing.
 
-## p05-timelapse — Political map timelapse (needs-refine)
+## p05-timelapse — Political map timelapse
 
-| Phase 3 · implementation · 3 · Cursor Grok 4.7 (high) · depends on g10, g11 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 3 |
+| Role · depth | implementation · 3 |
+| Target | Cursor · Grok 4.7 (high) → builds on Mistral Vibe DeepSeek V4.1 Flash (thinking=max) per the HANDOFF 2 user rule |
+| Depends on | g10-camera-director, g11-ui-layers (also p07's capture helper and p02's OBS controller) |
+| Read | CONTRACTS.md §2.9, §2.10, §3.1, §9.1 (`[obs.scenes]`), §10 (`images/`, `exports/`); `aigod.studio.thumbnails.capture.capture_atlas` (hide UI, fit world, kingdoms layer, full-size PNG, restore — reuse it, do not edit it); `aigod.studio.obs.controller` (`record_status`, `set_scene`, `current_scene`; container port `"obs_port"`); `aigod.studio.cues.service` (bus-follow pattern); p06's `studio/shorts/render.py` (ffmpeg run pattern: worker thread, cwd, timeout, UTF-8 decoding, no stdin) |
 
-**Objective.** Every N in-game years, briefly: hide UI, fit world, enable the kingdom layer, take a full-size screenshot, restore the view; then render frames to an MP4 with a year counter (ffmpeg drawtext). Frames in `images/timelapse/`. Must not disturb recording: only run while recording is paused or into a separate OBS scene, or when no recording is active (refine).
+**Objective.** Every 10 in-game years, capture the whole political map as a PNG frame; afterwards render the frames into an MP4 with a year counter.
+
+**Write scope**: `hub/src/aigod/studio/timelapse/**` (`__init__.py` exists), `hub/src/aigod/core/commands/timelapse.py`, `hub/tests/studio/timelapse/**`.
+
+**Decisions (Opus refine)**
+- Capturing changes the game view for about 1–2 s. While OBS is recording, the capture runs only behind the OBS scene preset `map` (switch to it, capture, switch back to the scene that was showing); without a `map` preset, or when the switch fails, the frame is skipped and counted. With OBS disabled or not recording, the capture runs directly.
+- The year counter is burned with an ASS subtitle file (like p06), not `drawtext`, so there are no font paths.
+- Constants, no config section: `EVERY_YEARS = 10`, `MIN_GAP_S = 20` wall seconds between captures.
+
+**Spec**
+1. `scheduler.py` (pure): boundary rule like p10 (first observed year > 0 sets the baseline; a capture when `year // 10` grows; year 0 never; a skipped decade still triggers on a later event).
+2. `service.py` (`PRIORITY = 42`): follows the bus; on a boundary (and `MIN_GAP_S` passed, one capture at a time) runs `capture_frame`: decide by OBS state (above); call `capture_atlas(bridge)`; write `images/timelapse/<year:05d>.png` atomically; append `{year, file, wall_time, mode: direct|map_scene}` to `images/timelapse/frames.jsonl`; on skip append `{year, skipped: "recording_without_map_scene"|"scene_switch_failed"|"capture_failed", error?}`. Errors are logged, never raised; the scene is switched back in a `finally`.
+3. `render.py`: `render_timelapse(episode, fps=4, hold_last_s=2.0) -> Path`: frames from `frames.jsonl` (non-skipped, files that exist, sorted by year); none → `HubError(NOT_FOUND)`. ffmpeg concat demuxer list (each frame `duration 1/fps`, the last repeated for `hold_last_s`), scaled to fit 1920×1080 with padding (`scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2`), an ASS file with one event per frame showing `Year <year>` bottom-right, `libx264 -pix_fmt yuv420p -crf 20`, output `exports/timelapse.mp4` (atomic: write to a temp name, then replace). Run like p06 (worker thread, cwd = temp folder, bare file names, timeout 600 s, UTF-8 replace decoding, stdin DEVNULL).
+4. CLI `aigod timelapse render <episode> [--fps N] [--dry-run]` (episode by id or folder like `aigod subtitles`): prints the output path and frame count; `--dry-run` prints the ffmpeg command and the frame list. Exit 1 on `HubError`.
+
+**Acceptance** (each a test; fake bridge, fake OBS controller, fake clock)
+- Scheduler boundary rule cases.
+- Capture modes: no OBS → direct; OBS not recording → direct; recording + `map` preset → scene switched and restored (also when the capture fails); recording without `map` → skipped and logged in `frames.jsonl`; scene switch failure → skipped.
+- Frame file and `frames.jsonl` contents; one capture at a time; `MIN_GAP_S`.
+- Render: concat list and ASS golden strings for 3 frames; ffmpeg args exact; no frames → NOT_FOUND; real ffmpeg end-to-end on 3 tiny generated PNGs, skipped without ffmpeg (output 1920×1080 by ffprobe).
+- CLI `--dry-run` and exit codes.
+- `make check` passes (E2 tests rule for config folders).
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/timelapse`; `make check`.
+
+**Live check (human)**: run an episode through two decades with OBS recording and a `map` scene: two frames appear in `images/timelapse/`, the recording shows the map scene for a moment; `aigod timelapse render` makes a playable MP4.
 
 ---
 
