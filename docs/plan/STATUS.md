@@ -4,7 +4,7 @@ Owned by the orchestrating agent. Delegated agents never edit this file. Update 
 
 States: `todo` (dependencies not accepted) · `ready` (can launch) · `needs-refine` (run a design unit first, HANDOFF.md §6) · `running` · `review` · `accepted-build` (C#: built and tested without the game) · `accepted-live` (C#: live checks passed) · `accepted` (Python/web) · `blocked`.
 
-Last update: 2026-12-04 21:05 (make check 3002 py, 557 C#; deployed 21:02 with g03). Running: Codex 2 of 2 (h11 fix, p04), Mistral 4 of 4 (h16, p08, c06, l02), Antigravity 1 of 2 (p06). Merged since HANDOFF 8: h04-r2, h15-r2, g03. Earlier: 2026-12-04 20:45 (handoff snapshot in HANDOFF 8; make check 2859 py, 546 C#; running: Mistral 3 of 4 (h04 fix, g03 fix, h11 resume); h15 approved, merges after h04-r2). Merged today: x02, h01, h12 parts 1 and 2, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03, c01, h07, g09, g14, g10, g12, g07, h08, h05, h06 (make check 1876 py, 517 C#; deployed incl. g07, g09, g10, g12, g14); Codex limited until 15:25; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Routing (10:40, user rule): Cursor is out for weeks and Grok is not used; every Cursor-targeted WP builds on Mistral Vibe DeepSeek V4.1 Flash (thinking max), Mistral cap 4 (HANDOFF 2). Claude and Codex limits reset at 10:00/10:03. User rule (11:00): never use Claude Caden for subtasks (HANDOFF 2.2).
+Last update: 2026-12-04 21:05 (make check 3002 py, 557 C#; deployed 21:02 with g03). Running: Codex 2 of 2 (h11 fix, p04), Mistral 4 of 4 (h16, p08, c06, l02), Antigravity 2 of 2 (p06, p09). Merged since HANDOFF 8: h04-r2, h15-r2, g03. Earlier: 2026-12-04 20:45 (handoff snapshot in HANDOFF 8; make check 2859 py, 546 C#; running: Mistral 3 of 4 (h04 fix, g03 fix, h11 resume); h15 approved, merges after h04-r2). Merged today: x02, h01, h12 parts 1 and 2, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03, c01, h07, g09, g14, g10, g12, g07, h08, h05, h06 (make check 1876 py, 517 C#; deployed incl. g07, g09, g10, g12, g14); Codex limited until 15:25; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Routing (10:40, user rule): Cursor is out for weeks and Grok is not used; every Cursor-targeted WP builds on Mistral Vibe DeepSeek V4.1 Flash (thinking max), Mistral cap 4 (HANDOFF 2). Claude and Codex limits reset at 10:00/10:03. User rule (11:00): never use Claude Caden for subtasks (HANDOFF 2.2).
 
 ## Phase 0
 
@@ -107,7 +107,7 @@ Last update: 2026-12-04 21:05 (make check 3002 py, 557 C#; deployed 21:02 with g
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
 | r07-human-god | 2 | needs-refine | Mistral Vibe GLM 5.3 (high) | o06 | – | – |  |
-| p09-recaps | 2 | needs-refine | Antigravity Hydrogen (medium) | h13, c05 | – | – |  |
+| p09-recaps | 2 | running | Antigravity Hydrogen (medium, antigravity_zach) | h13, c05 | wp/p09-recaps | – | Expanded by Opus (template script behind a RecapWriter port, narrator voice, recap.wav/md/json). 21:10 launched from 7619806 |
 | p10-news | 2 | needs-refine | Antigravity Hydrogen (medium) | h08, o05 | – | – |  |
 | p11-interviews | 2 | needs-refine | Antigravity Hydrogen (medium) | g02, c03, g12 | – | – |  |
 | o06-dashboard | 3 | needs-refine | Antigravity Hydrogen (high) | o01, h10, h06, h02 | – | – |  |
