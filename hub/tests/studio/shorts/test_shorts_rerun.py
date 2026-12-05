@@ -110,3 +110,41 @@ def test_a_timeout_or_an_oserror_fails_that_short_cleanly(
     assert [entry.ok for entry in entries] == [False]
     assert entries[0].error == expected
     assert previous.read_bytes() == b"previous-short"
+
+
+def test_a_failed_cross_volume_copy_keeps_the_previous_short(tmp_path, monkeypatch) -> None:
+    """x12 review LOW 5: the fallback copies to a .part file, never onto the old short."""
+    import os
+    import shutil
+
+    from aigod.studio.shorts import render
+
+    out_path = tmp_path / "short.mp4"
+    out_path.write_bytes(b"old short")
+    rendered = tmp_path / "work" / "clip.mp4"
+    rendered.parent.mkdir()
+    rendered.write_bytes(b"new short")
+    real_replace = os.replace
+    real_copyfile = shutil.copyfile
+
+    def cross_volume(src, dst):
+        if Path(src) == rendered:
+            raise OSError("cross-device link")
+        return real_replace(src, dst)
+
+    def disk_full(src, dst, *args, **kwargs):
+        Path(dst).write_bytes(b"trunc")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(render.os, "replace", cross_volume)
+    monkeypatch.setattr(render.shutil, "copyfile", disk_full)
+    try:
+        render._replace_rendered(rendered, out_path)
+    except OSError:
+        pass
+    assert out_path.read_bytes() == b"old short"
+    assert not (tmp_path / "short.mp4.part").exists()
+
+    monkeypatch.setattr(render.shutil, "copyfile", real_copyfile)
+    render._replace_rendered(rendered, out_path)
+    assert out_path.read_bytes() == b"new short"

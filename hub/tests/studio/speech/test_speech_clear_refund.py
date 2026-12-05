@@ -48,3 +48,20 @@ async def test_cleared_lines_restore_each_god_rate_limit_stamp(tmp_path: Path) -
     for god_id in ("ignis", "aqua"):
         await queue.enqueue(god_id, SpeechRequest(text="Right away."))
     assert queue.pending == 2
+
+
+async def test_a_god_with_two_queued_lines_may_speak_after_a_clear(tmp_path: Path) -> None:
+    queue, clock = _queue(tmp_path)
+
+    await queue.enqueue("ignis", SpeechRequest(text="First line."))
+    clock.advance(9.0)  # past the 8 s limit, so a second line is accepted
+    await queue.enqueue("ignis", SpeechRequest(text="Second line."))
+    clock.advance(1.0)
+    with pytest.raises(HubError) as blocked:
+        await queue.enqueue("ignis", SpeechRequest(text="Too soon."))
+    assert blocked.value.code == HubErrorCode.RATE_LIMITED
+
+    assert queue.clear() == 2
+
+    await queue.enqueue("ignis", SpeechRequest(text="Right away."))
+    assert queue.pending == 1

@@ -226,11 +226,22 @@ def _atomic_write_text(path: Path, text: str) -> None:
 
 
 def _replace_rendered(rendered: Path, out_path: Path) -> None:
-    """Put a finished clip on its final path; a cross-volume move copies instead."""
+    """Put a finished clip on its final path without ever truncating the old one.
+
+    A cross-volume replace fails, so the clip is copied next to the target as a
+    `.part` file first and then swapped in; a failed copy leaves the old short.
+    """
     try:
         os.replace(rendered, out_path)
+        return
     except OSError:
-        shutil.move(str(rendered), str(out_path))
+        pass
+    part = out_path.with_name(out_path.name + ".part")
+    try:
+        shutil.copyfile(rendered, part)
+        os.replace(part, out_path)
+    finally:
+        part.unlink(missing_ok=True)
 
 
 def shorts_payload(entries: list[ShortEntry]) -> str:
