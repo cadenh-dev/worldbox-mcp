@@ -199,7 +199,7 @@ Kingdom names (orchestrator, 2026-12-05, after Sonnet Gate 2): read only the dis
 
 **Objective.** A god's card shows the religion it follows: a small badge and a light frame tint. No new images (D-07).
 
-**Write scope**: `overlay/overlay/components/heads.js`, `overlay/overlay/components/heads.css`, `hub/src/aigod/overlay/state.py`, `hub/src/aigod/contracts/overlay.py`, `docs/plan/CONTRACTS.md` (§11 `god_state` row only), `hub/tests/overlay/**`, `hub/tests/fixtures/overlay/**`, `hub/schemas/**` (only the files `make schemas` regenerates). The replay fixture can carry `god_state` lines (o08).
+**Write scope**: `overlay/overlay/components/heads.js`, `overlay/overlay/components/heads.css`, `hub/src/aigod/overlay/state.py`, `hub/src/aigod/contracts/overlay.py`, `docs/plan/CONTRACTS.md` (§11 `god_state` row only), `hub/tests/overlay/**`, `hub/tests/fixtures/overlay/**`, `hub/schemas/**` (only the files `make schemas` regenerates). The replay fixture can carry `god_state` lines (o08). `overlay/shared/theme.css` (new badge variables only, orchestrator 2026-12-05: o08 moved shared colors there).
 
 **Spec**
 1. **Contract.** `god_state` gods get the optional `patron_religion?: {id, name, color_hex?}` from `aigod.religion.service.current`. It is null when the god has no religion.
