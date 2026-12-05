@@ -23,9 +23,10 @@ from aigod.contracts.common import Emotion, Role
 from aigod.contracts.config import TierName
 from aigod.contracts.errors import HubError
 from aigod.contracts.logs import ActionRecord
-from aigod.contracts.overlay import GodStateMessage, OverlayGod, OverlayMessage
+from aigod.contracts.overlay import GodStateMessage, OverlayGod, OverlayMessage, _PatronReligion
 from aigod.contracts.studio import CharacterSheet
 from aigod.overlay.portraits import portrait_urls_for_god, portrait_urls_for_sheet
+from aigod.religion import service as religion_service
 
 logger = logging.getLogger(__name__)
 
@@ -252,6 +253,7 @@ async def _one_god(
     color = _color(identity, sheet)
     patron_id = _patron(identity)
     patron_name = kingdom_names.get(patron_id) if patron_id is not None else None
+    patron_religion = _patron_religion(god_id)
     cooldowns = _cooldowns(ledger, god_id)
     recent_actions = _recent_actions(decision_log, god_id)
     try:
@@ -265,6 +267,7 @@ async def _one_god(
             mana_max=_mana_max(identity),
             patron_kingdom_id=patron_id,
             patron_kingdom_name=patron_name,
+            patron_religion=patron_religion,
             portrait_urls=portrait_urls,
             cooldowns=cooldowns,
             recent_actions=recent_actions,  # type: ignore[arg-type]
@@ -343,6 +346,21 @@ def _patron(identity: object) -> int | None:
     if isinstance(patron, bool) or not isinstance(patron, int):
         return None
     return patron
+
+
+def _patron_religion(god_id: str) -> _PatronReligion | None:
+    ref = religion_service.current(god_id)
+    if ref is None:
+        return None
+    rid = getattr(ref, "id", None)
+    if isinstance(rid, bool) or not isinstance(rid, int):
+        return None
+    name = _text(getattr(ref, "name", None))
+    if name is None:
+        return None
+    raw_color = getattr(ref, "color_hex", None)
+    color = raw_color if isinstance(raw_color, str) and _is_color(raw_color) else None
+    return _PatronReligion(id=rid, name=name, color_hex=color)
 
 
 def _portraits(identity: object) -> dict[Emotion, str]:

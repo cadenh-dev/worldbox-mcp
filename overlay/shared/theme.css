@@ -54,6 +54,10 @@
   --god-fallback-3: #57c878;
   --god-fallback-4: #d9a441;
 
+  /* Religion badge */
+  --religion-badge-fallback: #6b7280;
+  --religion-badge-flash: #ffffff;
+
   --tier-cataclysm-core: #e8572a;
   --tier-cataclysm-spark: #fff5cc;
   --tier-major-glow: #ffe28a;
