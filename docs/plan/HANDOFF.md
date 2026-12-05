@@ -226,32 +226,10 @@ Later-phase WPs (Phase 3+) have shorter sections. Before their wave launches, Op
 - Each WP works on `wp/<id>`. The parent merges it into `ai-god-plan` with a merge commit and pushes `ai-god-plan` to `origin` when the user asks. Never push to `main`.
 - When the user picks a final branch, replace `ai-god-plan` here, in the brief, and in `plan.wave*.json`.
 
-## 8. Live state at handoff (2026-12-04, updated 21:12 Arizona time)
+## 8. Standing lessons (from the 2026-12-04 run; apply them)
 
-This section is a snapshot for the next orchestrator. STATUS.md stays the tracker; delete this section once its queue is done.
+STATUS.md is the live tracker. Running units are listed there with their target; their threads hold the reports.
 
-**Repository.** `ai-god-plan`, clean. Last full `make check`: 3002 py, 557 C# (after g03; one WinError 10055 socket flake under load, passes alone). AiGodBridge deployed 21:02 with g03. Before `make deploy`, check WorldBox is not running. The parent thread runs on Claude Caden (T3 setting); subtasks use Claude Zach only.
-
-**Done from the earlier queue:** h04-r2 and h15-r2 merged (integration fix 0da00f3), g03 merged and deployed (MEDIUM guard fixed by the orchestrator, GAME_API 5, LIVE_TESTS row). Refined and launched: p04, p06, p08, c06, l02 (now tier E), p09; h16 launched.
-
-**Running** (completions wake only the thread that launched them; a new orchestrator reads each thread with `t3_thread_read`, newest message = report):
-
-| WP | Unit · target | Branch | Next step when done |
-|---|---|---|---|
-| h11-snapshots | fix round 1 · Codex sol | wp/h11-snapshots-r2 | parent mechanical check, Sonnet re-review (fix list in STATUS), merge; then spec r05 |
-| p04-timeline-export | build · Codex sol | wp/p04-timeline-export | Kiro Gate 1, Sonnet Gate 2, merge |
-| h16-tools-act-extra | build · Mistral DeepSeek | wp/h16-tools-act-extra | Kiro, Sonnet (money-safety checklist), merge; update balance.toml if it reports missing tier keys |
-| p08-music-sfx | build · Mistral Large 4 | wp/p08-music-sfx | Kiro, Sonnet, merge |
-| c06-world-bible | build · Mistral Large 4 | wp/c06-world-bible | Kiro, Sonnet, merge; then spec l01 |
-| l02-naming | build · Mistral GLM 5.3 | wp/l02-naming | Kiro, Sonnet, merge |
-| p06-shorts | build · Antigravity | wp/p06-shorts | Kiro, Sonnet, merge |
-| p09-recaps | build · antigravity_zach | wp/p09-recaps | Kiro, Sonnet, merge |
-
-**Still to spec (needs-refine, dependencies merged):** p05 timelapse, p10 news, p11 interviews, r03 prayers (mana: money-safety checklist), r06 champions, o06 dashboard (large: consider a backend/frontend split; unblocks r07), o07 family tree, a01 Twitch, a02 YouTube, a04 voice commands. Blocked: r05 (h11), l01 (c06), l03 (l01), r07 (o06), a03 (a01 or a02), v01 (r05).
-
-**Waiting on the user:** x03 (`tts-cuda` extra: a dependency change); whether Codex may take non-tier-A builds when Mistral is full; O-03 (real models, prices and caps for h14). The worktree `t3/89ae1c73` has an unknown owner: leave it.
-
-**Lessons from today (apply them):**
 - Money safety (r04, r02, h14): any WP that reserves, grants or spends mana or USD needs, in its brief and its Sonnet review, the checklist: one manager lock around check, escrow and insert with re-checks after awaits; escrow shielded (`_finish_shielded`) with refund on failure or cancellation; payouts only after a successful save, retried exactly once; a failed grant caught, logged and the tick continued; no condition that pays by time alone. Point the reviewer at `hub/src/aigod/rules/bets/manager.py` as the reference.
 - JSONL: never `str.splitlines()` on JSON lines (U+2028/2029/0085 split records); split on "\n" and treat only a torn FINAL line as recoverable (x05, x06).
 - Pipelined branches carry unreviewed dependency code: check ancestry before merging a dependent.
