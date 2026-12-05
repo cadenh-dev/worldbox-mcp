@@ -226,13 +226,13 @@ Later-phase WPs (Phase 3+) have shorter sections. Before their wave launches, Op
 - Each WP works on `wp/<id>`. The parent merges it into `ai-god-plan` with a merge commit and pushes `ai-god-plan` to `origin` when the user asks. Never push to `main`.
 - When the user picks a final branch, replace `ai-god-plan` here, in the brief, and in `plan.wave*.json`.
 
-## 8. Live state at handoff (2026-12-04, updated 20:35 Arizona time)
+## 8. Live state at handoff (2026-12-04, updated 20:45 Arizona time)
 
 This section is a snapshot for the next orchestrator. STATUS.md stays the tracker; delete this section once its queue is done.
 
-**Repository.** The parent checkout is on `ai-god-plan`, clean. Last full `make check` on it: 2827 py, 546 C# (after the x07 merge). Nothing is pushed (the user has not asked). The AiGodBridge plugin was last deployed at 15:58 with g04 (no C# merged since). Before `make deploy`, check WorldBox is not running (`Get-Process` matching `worldbox`).
+**Repository.** The parent checkout is on `ai-god-plan`, clean. Last full `make check` on it: 2859 py, 546 C# (after the p03 merge). Nothing is pushed (the user has not asked). The AiGodBridge plugin was last deployed at 15:58 with g04 (no C# merged since). Before `make deploy`, check WorldBox is not running (`Get-Process` matching `worldbox`).
 
-**Merged this session (since 15:30):** c02, o01, o02, o03, c04, o04, o05, c05, r01, g04, p02, h13, h09, x05, x06, p07, r04, h14, r02, p12, x07. See their STATUS rows for follow-ups and nits.
+**Merged this session (since 15:30):** c02, o01, o02, o03, c04, o04, o05, c05, r01, g04, p02, h13, h09, x05, x06, p07, r04, h14, r02, p12, x07, p03. See their STATUS rows for follow-ups and nits.
 
 **Provider state.** Codex (gpt-6.2-sol/astra) hit its usage limit; it returns at 20:42. Claude Zach (`claudePersonal`) is fine (its two overflow builds are done). Never use Claude Caden (`claudeAgent`) for subtasks. Cursor and Grok are out (§2 user rule): Cursor-targeted WPs build on `acpRegistry_mistral_vibe:deepseek-v4-1-flash-1017` (thinking max, mode auto-approve); run the off-peak gate before every DeepSeek launch (`python ~/.config/opencode/skills/offpeak-scheduler/scripts/offpeak.py gate --target acpRegistry_mistral_vibe:deepseek-v4-1-flash-1017`). Caps: Codex 2, Mistral 4, Antigravity 2 (Kiro and Sonnet reviews do not count). Antigravity and Kiro are free.
 
@@ -243,7 +243,7 @@ This section is a snapshot for the next orchestrator. STATUS.md stays the tracke
 | h04-tools-observe | fix round 1, builder thread `thread:delegated-task:command%3Amcp%3A7b465850-01d8-49ee-a1b2-73ec8a8c6d9d%3Adelegate-task%3Adc1114ac-0701-4b56-a46b-1346a997ba06` (Mistral DeepSeek) | wp/h04-tools-observe-r2 | parent mechanical check, Sonnet re-review (fix list in STATUS), merge; then merge h15 (below) |
 | g03-actor-equipment | decision follow-up, builder thread `thread:delegated-task:command%3Amcp%3A7b465850-01d8-49ee-a1b2-73ec8a8c6d9d%3Adelegate-task%3Abe578040-c691-430f-a3dd-f16bd977d212` (Mistral DeepSeek) | wp/g03-actor-equipment | Kiro Gate 1, Sonnet Gate 2, merge, GAME_API 5 entries, LIVE_TESTS row, deploy; then h16 is ready |
 | h11-snapshots | build (Mistral DeepSeek), resumed 20:04 after a host cancel; thread `thread:delegated-task:command%3Amcp%3Aab8cee2b-ab19-4a9b-9e96-2f35e3100dd8%3Adelegate-task%3Aedc68fb7-1bb4-425d-93bb-0af230bd6feb` | wp/h11-snapshots | Kiro, Sonnet, merge; then r05 can be specced. If it fails again, send another continue message to the same thread (the files are in its worktree) |
-| p03-subtitles | fix round 1 done (4da3217, Sonnet overflow); parent mechanical PASS; Sonnet re-review running, thread `thread:delegated-task:command%3Amcp%3A5e98c211-0feb-40e8-9def-89f2ab3b5e28%3Adelegate-task%3A18965a1a-d7a4-42b8-ae9b-b0c61eae5d53` | wp/p03-subtitles-r2 | on approve: merge, `make check`, delete p03 branches/worktrees; then p04 and p06 can be specced |
+| (done) | p03 merged at 20:44; its branches and worktrees are deleted; p04 and p06 can now be specced | – | – |
 | (done) | x07 merged at 20:33; salvage/h10-repair-tail deleted | – | – |
 | (done) | p12 and r02 merged at 20:00; their branches and worktrees are deleted | – | – |
 
@@ -253,7 +253,7 @@ Branches left: ai-god-plan, main, t3/89ae1c73 (unknown owner: leave it), and the
 
 **x07** was launched at 20:05 on Mistral GLM 5.3 (see the table); its brief is in its thread.
 
-**One Mistral slot is free at handoff (Codex is back after 20:42)** (the old orchestrator stopped launching new builds so the thread could end). **Ready to spec (needs-refine, dependencies merged; HANDOFF 6):** p05 timelapse, p08 music/SFX, p09 recaps, p10 news, p11 interviews, c06 world bible, r03 prayers, r06 champions, l02 naming, o06 dashboard, o07 family tree, a01 Twitch, a02 YouTube, a04 voice commands. Blocked: p04 and p06 (p03), r05 (h11), l01 (c06), l03 (l01), r07 (o06), a03 (a01 or a02), v01 (h14 merged; needs r05). h16 waits for g03.
+**One Mistral slot and both Codex slots are free at handoff** (the old orchestrator stopped launching new builds so the thread could end). **Ready to spec (needs-refine, dependencies merged; HANDOFF 6):** p05 timelapse, p08 music/SFX, p09 recaps, p10 news, p11 interviews, c06 world bible, r03 prayers, r06 champions, l02 naming, o06 dashboard, o07 family tree, a01 Twitch, a02 YouTube, a04 voice commands. Now unblocked by p03: p04 (also needs h13, merged) and p06. Blocked: r05 (h11), l01 (c06), l03 (l01), r07 (o06), a03 (a01 or a02), v01 (h14 merged; needs r05). h16 waits for g03.
 
 **Waiting on the user:** x03 (adds a `tts-cuda` extra: a dependency change); whether Codex may take builds (not only fixes) when Mistral is full (until then Codex is used only for fix rounds and tier A); O-03 (real models, prices and caps for the h14 runner; copy `config/models.example.toml` to `config/models.toml`). The worktree `t3/89ae1c73` has an unknown owner: leave it.
 

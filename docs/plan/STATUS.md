@@ -4,7 +4,7 @@ Owned by the orchestrating agent. Delegated agents never edit this file. Update 
 
 States: `todo` (dependencies not accepted) · `ready` (can launch) · `needs-refine` (run a design unit first, HANDOFF.md §6) · `running` · `review` · `accepted-build` (C#: built and tested without the game) · `accepted-live` (C#: live checks passed) · `accepted` (Python/web) · `blocked`.
 
-Last update: 2026-12-04 20:35 (handoff snapshot in HANDOFF 8; make check 2827 py, 546 C#; running: Mistral 3 of 4 (h04 fix, g03 fix, h11 resume), Sonnet p03 re-review; h15 approved, merges after h04-r2). Merged today: x02, h01, h12 parts 1 and 2, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03, c01, h07, g09, g14, g10, g12, g07, h08, h05, h06 (make check 1876 py, 517 C#; deployed incl. g07, g09, g10, g12, g14); Codex limited until 15:25; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Routing (10:40, user rule): Cursor is out for weeks and Grok is not used; every Cursor-targeted WP builds on Mistral Vibe DeepSeek V4.1 Flash (thinking max), Mistral cap 4 (HANDOFF 2). Claude and Codex limits reset at 10:00/10:03. User rule (11:00): never use Claude Caden for subtasks (HANDOFF 2.2).
+Last update: 2026-12-04 20:45 (handoff snapshot in HANDOFF 8; make check 2859 py, 546 C#; running: Mistral 3 of 4 (h04 fix, g03 fix, h11 resume); h15 approved, merges after h04-r2). Merged today: x02, h01, h12 parts 1 and 2, p01, f03, g01, g02, g06, g08, g11, g13, h02, h03, c01, h07, g09, g14, g10, g12, g07, h08, h05, h06 (make check 1876 py, 517 C#; deployed incl. g07, g09, g10, g12, g14); Codex limited until 15:25; AiGodBridge deployed with g01, g02, g06, g08, g11, g13 for live checks. Routing (10:40, user rule): Cursor is out for weeks and Grok is not used; every Cursor-targeted WP builds on Mistral Vibe DeepSeek V4.1 Flash (thinking max), Mistral cap 4 (HANDOFF 2). Claude and Codex limits reset at 10:00/10:03. User rule (11:00): never use Claude Caden for subtasks (HANDOFF 2.2).
 
 ## Phase 0
 
@@ -76,7 +76,7 @@ Last update: 2026-12-04 20:35 (handoff snapshot in HANDOFF 8; make check 2827 py
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| p03-subtitles | 2 | review | Mistral Vibe Mistral Large 4 (high) | p01 | wp/p03-subtitles-r2 (4da3217) | – | Fix round 1 (Sonnet overflow) done: global gap pass across cues, long prefix on its own line, invalid sheet falls back, --> golden (32 tests; make check green). Parent mechanical PASS. Sonnet re-review running. Follow-up: p01 should expose atomic_write_text publicly |
+| p03-subtitles | 2 | accepted | Mistral Vibe Mistral Large 4 (high) | p01 | wp/p03-subtitles-r2 (4da3217) | – | Merged after fix round 1 (Sonnet overflow). Sonnet approve. Expanded by Opus. make check 2859 py, 546 C#. Notes: a long speaker name's own line makes a 3-line SRT block (prefix line exempt from the 2-line cap); shifted subtitles may run past their cue end (shift-never-drop). Follow-up: p01 should expose atomic_write_text publicly. Unblocks p04 and p06 (needs-refine) |
 | p04-timeline-export | 4 | needs-refine | Codex sol (high) | p01, h13, p03 | – | – |  |
 | p05-timelapse | 3 | needs-refine | Cursor Grok 4.7 (high) | g10, g11 | – | – |  |
 | p06-shorts | 3 | needs-refine | Antigravity Hydrogen (high) | h13, p03 | – | – |  |
