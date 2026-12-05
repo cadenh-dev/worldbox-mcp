@@ -15,7 +15,7 @@ from aigod.contracts.events import Event
 from aigod.contracts.overlay import EventMessage, OverlayMessage
 from aigod.contracts.ports import OverlaySink
 from aigod.core.container import ServiceContainer
-from aigod.overlay.state import build_god_state
+from aigod.overlay.state import KingdomNameCache, RecentActionsBuffer, build_god_state
 
 logger = logging.getLogger(__name__)
 
@@ -60,11 +60,24 @@ async def god_state_loop(
     ledger: object,
     data_dir: str | Path | None = None,
     interval_s: float = GOD_STATE_INTERVAL_S,
+    *,
+    bridge: object | None = None,
+    decision_log: object | None = None,
 ) -> None:
     """Send a fresh `god_state` immediately, then again every `interval_s` seconds."""
+    kingdom_cache = KingdomNameCache(ttl_s=max(0.0, interval_s * 0.9))
+    action_buffer = RecentActionsBuffer()
     while True:
         try:
-            message = await build_god_state(registry, ledger, data_dir)
+            message = await build_god_state(
+                registry,
+                ledger,
+                data_dir,
+                bridge=bridge,
+                decision_log=decision_log,
+                kingdom_cache=kingdom_cache,
+                action_buffer=action_buffer,
+            )
             await hub.send(message)
         except asyncio.CancelledError:
             raise
@@ -91,12 +104,16 @@ async def run_god_state(
     """Publish `god_state` when both `god_registry` and `mana_ledger` exist."""
     if not container.contains("god_registry") or not container.contains("mana_ledger"):
         return
+    bridge = container.get("bridge_port") if container.contains("bridge_port") else None
+    decision_log = container.get("decision_log") if container.contains("decision_log") else None
     await god_state_loop(
         hub,
         container.get("god_registry"),
         container.get("mana_ledger"),
         data_dir,
         GOD_STATE_INTERVAL_S,
+        bridge=bridge,
+        decision_log=decision_log,
     )
 
 

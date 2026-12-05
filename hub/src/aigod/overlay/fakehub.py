@@ -114,7 +114,10 @@ def build_fake_app(
         episodes_dir=Path(config.hub.episodes_dir),
         data_dir=data_dir,
     )
-    initial_state = synthesize_god_state(data_dir, schedule)
+    has_replayed_god_state = bool(
+        schedule and any(isinstance(item.message.root, GodStateMessage) for item in schedule)
+    )
+    initial_state = None if has_replayed_god_state else synthesize_god_state(data_dir, schedule)
 
     @asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncIterator[None]:

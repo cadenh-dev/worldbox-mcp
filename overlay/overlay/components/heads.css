@@ -1,14 +1,12 @@
-/* Talking-head god portraits along the bottom-left of the 1920x1080 overlay. */
+/* Talking-head god cards along the bottom-left of the 1920x1080 overlay. */
 
 .heads-dock {
   position: absolute;
-  left: 48px;
-  /* With a title: 180 portrait + 6 gap + 46.4 plate + 11 mana = 243.4px.
-     Peak top is 12 + (243.4 + 8 bounce) * 1.15 = 301.11px from the bottom. */
-  bottom: 12px;
+  left: 40px;
+  bottom: 56px;
   display: flex;
-  align-items: flex-end;
-  gap: 20px;
+  align-items: flex-start;
+  gap: 18px;
   pointer-events: none;
 }
 
@@ -19,8 +17,9 @@
   z-index: 1;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   width: 180px;
+  font-family: var(--font-pixel);
   transform-origin: bottom center;
   transform: scale(1);
   filter: brightness(1);
@@ -86,20 +85,29 @@
   height: 180px;
   box-sizing: border-box;
   border: 3px solid var(--god-color);
-  border-radius: 14px;
+  border-radius: 0;
   overflow: hidden;
-  background: rgba(14, 16, 24, 0.42);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  background: var(--stone-bg-deep);
   box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.5),
-    0 0 14px color-mix(in srgb, var(--god-color) 45%, transparent);
+    inset 3px 3px 0 0 rgba(255, 255, 255, 0.16),
+    inset -3px -3px 0 0 var(--wood-border-dark),
+    0 -3px 0 0 var(--wood-border-dark),
+    0 3px 0 0 var(--wood-border-dark),
+    -3px 0 0 0 var(--wood-border-dark),
+    3px 0 0 0 var(--wood-border-dark),
+    4px 4px 0 0 rgba(0, 0, 0, 0.72);
 }
 
 .god-card.is-speaking .god-frame {
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+  border-color: var(--gold-bright);
   box-shadow:
-    0 12px 28px rgba(0, 0, 0, 0.65),
-    0 0 22px color-mix(in srgb, var(--god-color) 85%, transparent);
+    inset 3px 3px 0 0 var(--god-color),
+    inset -3px -3px 0 0 var(--gold-dark),
+    0 -3px 0 0 var(--wood-border-dark),
+    0 3px 0 0 var(--wood-border-dark),
+    -3px 0 0 0 var(--wood-border-dark),
+    3px 0 0 0 var(--wood-border-dark),
+    4px 4px 0 0 rgba(0, 0, 0, 0.85);
 }
 
 .god-portrait {
@@ -107,6 +115,7 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+  image-rendering: pixelated;
 }
 
 .god-disc {
@@ -126,16 +135,20 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 104px;
-  height: 104px;
+  width: 96px;
+  height: 96px;
   border-radius: 50%;
+  border: 3px solid var(--wood-border-dark);
   background: var(--god-color);
-  color: #ffffff;
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--ink-primary);
+  font-family: var(--font-pixel);
   font-size: 44px;
   font-weight: 700;
-  text-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.75);
+  box-shadow:
+    inset 3px 3px 0 0 rgba(255, 255, 255, 0.25),
+    inset -3px -3px 0 0 rgba(0, 0, 0, 0.35),
+    4px 4px 0 0 rgba(0, 0, 0, 0.65);
 }
 
 .god-plate {
@@ -143,30 +156,38 @@
   box-sizing: border-box;
   margin-top: 6px;
   padding: 5px 8px;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.32);
-  border: 1px solid color-mix(in srgb, var(--god-color) 55%, rgba(255, 255, 255, 0.16));
-  background: rgba(12, 14, 22, 0.78);
+  border-radius: 0;
+  border: 2px solid var(--gold-dark);
+  background: var(--wood-bg);
+  box-shadow:
+    inset 2px 2px 0 0 var(--wood-border-light),
+    inset -2px -2px 0 0 var(--wood-border-dark),
+    0 -2px 0 0 var(--wood-border-dark),
+    0 2px 0 0 var(--wood-border-dark),
+    -2px 0 0 0 var(--wood-border-dark),
+    2px 0 0 0 var(--wood-border-dark),
+    3px 3px 0 0 rgba(0, 0, 0, 0.72);
   text-align: center;
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-family: var(--font-pixel);
 }
 
 .god-name {
   font-size: 16px;
   font-weight: 700;
-  line-height: 1.2;
-  color: #f5f6fa;
+  line-height: 1.15;
+  color: var(--ink-primary);
+  text-shadow: var(--pixel-text-shadow);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .god-title {
-  margin-top: 2px;
+  margin-top: 1px;
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1.2;
-  color: rgba(235, 238, 248, 0.78);
+  color: var(--ink-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -176,20 +197,179 @@
   display: none;
 }
 
+.god-patron {
+  margin-top: 3px;
+  padding-top: 3px;
+  border-top: 2px solid var(--wood-border-mid);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.god-patron[hidden] {
+  display: none;
+}
+
+.god-patron-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+}
+
+.god-patron-name {
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--gold-bright);
+  text-shadow: var(--pixel-text-shadow);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .god-mana {
   width: 100%;
-  height: 6px;
+  height: 10px;
   box-sizing: border-box;
-  margin-top: 5px;
-  border-radius: 999px;
+  margin-top: 6px;
+  border-radius: 0;
   overflow: hidden;
-  background: rgba(12, 14, 22, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: var(--stone-bg-deep);
+  border: 2px solid var(--stone-border-mid);
+  box-shadow:
+    0 -2px 0 0 var(--stone-border-dark),
+    0 2px 0 0 var(--stone-border-dark),
+    -2px 0 0 0 var(--stone-border-dark),
+    2px 0 0 0 var(--stone-border-dark);
 }
 
 .god-mana-fill {
   height: 100%;
   width: 0%;
   background: var(--god-color);
-  transition: width 250ms ease;
+  box-shadow: inset 0 2px 0 0 rgba(255, 255, 255, 0.28);
+  transition: width 250ms steps(12, end);
+}
+
+.god-cooldowns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.god-cooldowns[hidden] {
+  display: none;
+}
+
+.god-cooldown-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 0;
+  border: 2px solid var(--stone-border-mid);
+  background: var(--stone-bg);
+  box-shadow: var(--pixel-shadow-chip);
+  color: var(--ink-primary);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.god-cooldown-chip--cataclysm {
+  border-color: var(--status-fail);
+}
+
+.god-cooldown-chip--major {
+  border-color: var(--gold-mid);
+}
+
+.god-cooldown-chip--moderate {
+  border-color: #44aaff;
+}
+
+.god-cooldown-chip--minor {
+  border-color: var(--status-ok);
+}
+
+.god-cooldown-icon {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  image-rendering: pixelated;
+}
+
+.god-cooldown-secs {
+  text-shadow: var(--pixel-text-shadow);
+}
+
+.god-actions {
+  margin-top: 6px;
+  padding: 4px 6px;
+  border-radius: 0;
+  border: 2px solid var(--stone-border-mid);
+  background: var(--stone-bg);
+  box-shadow:
+    inset 2px 2px 0 0 var(--stone-border-light),
+    inset -2px -2px 0 0 var(--stone-border-dark),
+    0 -2px 0 0 var(--stone-border-dark),
+    0 2px 0 0 var(--stone-border-dark),
+    -2px 0 0 0 var(--stone-border-dark),
+    2px 0 0 0 var(--stone-border-dark),
+    3px 3px 0 0 rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.god-actions[hidden] {
+  display: none;
+}
+
+.god-action-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.god-action-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 0;
+  border: 1px solid var(--stone-border-dark);
+}
+
+.god-action-dot.is-ok {
+  background: var(--status-ok);
+}
+
+.god-action-dot.is-fail {
+  background: var(--status-fail);
+}
+
+.god-action-tool {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--ink-primary);
+  font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.god-action-year {
+  flex: 0 0 auto;
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }

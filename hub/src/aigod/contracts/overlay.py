@@ -11,6 +11,7 @@ from typing import Annotated, Literal
 from pydantic import Field, RootModel
 
 from aigod.contracts.common import ColorHex, ContractModel, Emotion, GodId
+from aigod.contracts.config import TierName
 from aigod.contracts.events import Event
 
 
@@ -40,6 +41,15 @@ class OverlayPage(StrEnum):
     tree = "tree"
 
 
+class _RecentAction(ContractModel):
+    """One recent acting-tool summary on a god card."""
+
+    tool: str = Field(min_length=1)
+    ok: bool
+    year: int | None = None
+    cost: int = Field(ge=0)
+
+
 class OverlayGod(ContractModel):
     """One god on the overlay.
 
@@ -54,7 +64,10 @@ class OverlayGod(ContractModel):
     mana: int = Field(ge=0)
     mana_max: int = Field(ge=0)
     patron_kingdom_id: int | None = Field(default=None, ge=1)
+    patron_kingdom_name: str | None = None
     portrait_urls: dict[Emotion, str]
+    cooldowns: dict[TierName, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
+    recent_actions: list[_RecentAction] = Field(default_factory=list, max_length=3)
 
 
 class GodStateMessage(ContractModel):

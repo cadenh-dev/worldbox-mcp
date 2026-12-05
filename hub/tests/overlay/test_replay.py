@@ -8,7 +8,12 @@ import pytest
 
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Event
-from aigod.contracts.overlay import EventMessage, SpeakEndMessage, SpeakStartMessage
+from aigod.contracts.overlay import (
+    EventMessage,
+    GodStateMessage,
+    SpeakEndMessage,
+    SpeakStartMessage,
+)
 from aigod.contracts.studio import Cue
 from aigod.core.cli import build_parser
 from aigod.core.commands.dev import _fake_hub
@@ -126,3 +131,77 @@ def test_fake_hub_command_parses_replay_and_speed() -> None:
     stopped = parser.parse_args(["dev", "fake-hub", "--speed", "0"])
     assert stopped.loop is False
     assert stopped.handler(stopped) == 2
+
+
+def test_replay_accepts_god_state_with_and_without_rec_time(tmp_path: Path) -> None:
+    import json
+
+    line1 = json.dumps(
+        {
+            "type": "god_state",
+            "rec_time": 5.5,
+            "gods": [
+                {
+                    "god_id": "ignis",
+                    "name": "Ignis",
+                    "color_hex": "#E8572A",
+                    "mana": 80,
+                    "mana_max": 300,
+                    "patron_kingdom_id": 1,
+                    "patron_kingdom_name": "Aletalda",
+                    "portrait_urls": {},
+                    "cooldowns": {"major": 12},
+                    "recent_actions": [{"tool": "cast", "ok": True, "year": 140, "cost": 50}],
+                }
+            ],
+        }
+    )
+    line2 = json.dumps(
+        {
+            "type": "god_state",
+            "gods": [
+                {
+                    "god_id": "mira",
+                    "name": "Mira",
+                    "color_hex": "#44AAFF",
+                    "mana": 200,
+                    "mana_max": 300,
+                    "portrait_urls": {},
+                }
+            ],
+        }
+    )
+    replay_file = tmp_path / "god_state.jsonl"
+    replay_file.write_text(f"{line1}\n{line2}\n", encoding="utf-8")
+    items = load_replay(replay_file)
+    assert [(item.at_s, item.message.root.type) for item in items] == [
+        (0.0, "god_state"),
+        (5.5, "god_state"),
+    ]
+    first = items[0].message.root
+    second = items[1].message.root
+    assert isinstance(first, GodStateMessage)
+    assert isinstance(second, GodStateMessage)
+    assert first.gods[0].god_id == "mira"
+    assert second.gods[0].patron_kingdom_name == "Aletalda"
+    assert second.gods[0].recent_actions[0].tool == "cast"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        '{"type":"subtitle","text":"hi","duration_s":2.0}',
+        '{"type":"clear","what":"all"}',
+        '{"type":"title_card","title":"Era","duration_s":3.0,"style":"era"}',
+        '{"type":"god_state","rec_time":-1,"gods":[]}',
+        '{"type":"god_state","gods":"not-a-list"}',
+    ],
+)
+def test_replay_rejects_other_overlay_types_and_invalid_god_state(
+    tmp_path: Path, line: str
+) -> None:
+    replay_file = tmp_path / "bad_overlay.jsonl"
+    replay_file.write_text(line + "\n", encoding="utf-8")
+    with pytest.raises(HubError) as exc:
+        load_replay(replay_file)
+    assert exc.value.code == HubErrorCode.BAD_ARGS

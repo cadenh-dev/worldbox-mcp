@@ -2,105 +2,114 @@
   position: absolute;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.6s ease;
+  font-family: var(--font-pixel);
+  transition: opacity 0.6s steps(6, end);
 }
 
 .title-card.is-visible {
   opacity: 1;
 }
 
-/* Era: full-width centered band with large serif typography */
+/* Era: full-width centered wood-and-gold band */
 .title-card--era {
   left: 0;
   right: 0;
   top: 50%;
   transform: translateY(-50%);
-  padding: 44px 96px;
+  padding: 40px 96px;
   text-align: center;
-  background: linear-gradient(
-    to bottom,
-    rgba(10, 12, 18, 0) 0%,
-    rgba(10, 12, 18, 0.86) 18%,
-    rgba(10, 12, 18, 0.86) 82%,
-    rgba(10, 12, 18, 0) 100%
-  );
-  border-top: 1px solid rgba(235, 206, 138, 0.45);
-  border-bottom: 1px solid rgba(235, 206, 138, 0.45);
+  background: var(--wood-bg-deep);
+  border-top: 4px solid var(--gold-mid);
+  border-bottom: 4px solid var(--gold-mid);
+  box-shadow:
+    inset 0 4px 0 0 var(--wood-border-dark),
+    inset 0 -4px 0 0 var(--wood-border-dark),
+    0 -4px 0 0 var(--wood-border-dark),
+    0 4px 0 0 var(--wood-border-dark);
 }
 
 .title-card--era .title-card-title {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 64px;
+  font-family: var(--font-pixel);
+  font-size: 62px;
   font-weight: 700;
   letter-spacing: 0.04em;
-  color: #f7ecd2;
-  text-shadow: 0 3px 14px rgba(0, 0, 0, 0.8);
+  color: var(--ink-primary);
+  text-shadow: var(--pixel-text-shadow-lg);
 }
 
 .title-card--era .title-card-subtitle {
   margin-top: 12px;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 28px;
-  letter-spacing: 0.14em;
+  font-family: var(--font-pixel);
+  font-size: 26px;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #e3c88b;
-  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+  color: var(--gold-bright);
+  text-shadow: var(--pixel-text-shadow);
 }
 
-/* Chapter: smaller top-left card (e.g. prophecies) */
+/* Chapter: smaller top-left wood panel */
 .title-card--chapter {
   top: 48px;
   left: 48px;
   max-width: 560px;
-  padding: 18px 26px;
-  border-radius: 8px;
-  border-left: 4px solid #e3c88b;
-  background: rgba(12, 14, 20, 0.84);
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  padding: 16px 24px;
+  border-radius: 0;
+  border: 3px solid var(--wood-border-mid);
+  border-left: 6px solid var(--gold-bright);
+  background: var(--wood-bg);
+  box-shadow: var(--pixel-shadow-wood);
   text-align: left;
 }
 
 .title-card--chapter .title-card-title {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 26px;
+  font-family: var(--font-pixel);
+  font-size: 24px;
   font-weight: 700;
   letter-spacing: 0.02em;
-  color: #f7ecd2;
+  color: var(--gold-bright);
+  text-shadow: var(--pixel-text-shadow);
 }
 
 .title-card--chapter .title-card-subtitle {
   margin-top: 6px;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-  font-size: 20px;
+  font-family: var(--font-pixel);
+  font-size: 18px;
   line-height: 1.35;
-  color: #e6e2d8;
+  color: var(--ink-primary);
+  text-shadow: var(--pixel-text-shadow);
 }
 
-/* Ending: full-width dramatic finale card */
+/* Ending: full-width stone-and-gold finale card */
 .title-card--ending {
   left: 0;
   right: 0;
   top: 50%;
   transform: translateY(-50%);
-  padding: 64px 120px;
+  padding: 56px 120px;
   text-align: center;
-  background: rgba(8, 10, 14, 0.9);
-  border-top: 2px solid rgba(235, 206, 138, 0.6);
-  border-bottom: 2px solid rgba(235, 206, 138, 0.6);
+  background: var(--stone-bg-deep);
+  border-top: 4px solid var(--gold-bright);
+  border-bottom: 4px solid var(--gold-bright);
+  box-shadow:
+    inset 0 4px 0 0 var(--gold-dark),
+    inset 0 -4px 0 0 var(--gold-dark),
+    0 -4px 0 0 var(--stone-border-dark),
+    0 4px 0 0 var(--stone-border-dark);
 }
 
 .title-card--ending .title-card-title {
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 72px;
+  font-family: var(--font-pixel);
+  font-size: 68px;
   font-weight: 700;
   letter-spacing: 0.06em;
-  color: #f7ecd2;
-  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.85);
+  color: var(--ink-primary);
+  text-shadow: var(--pixel-text-shadow-lg);
 }
 
 .title-card--ending .title-card-subtitle {
-  margin-top: 16px;
-  font-family: Georgia, "Times New Roman", serif;
-  font-size: 30px;
-  color: #d9cfba;
+  margin-top: 14px;
+  font-family: var(--font-pixel);
+  font-size: 28px;
+  color: var(--gold-bright);
+  text-shadow: var(--pixel-text-shadow);
 }

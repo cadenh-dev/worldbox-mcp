@@ -1,0 +1,78 @@
+/* Shared pixel-art theme variables and bundled OFL pixel font. */
+
+@font-face {
+  font-family: "Pixelify Sans";
+  src: url("./fonts/PixelifySans-Regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Pixelify Sans";
+  src: url("./fonts/PixelifySans-Bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-pixel: "Pixelify Sans", monospace;
+
+  /* Wood-brown panels (WorldBox-inspired timber) */
+  --wood-bg: rgba(42, 27, 17, 0.94);
+  --wood-bg-deep: rgba(25, 16, 10, 0.96);
+  --wood-surface: #3d281b;
+  --wood-border-light: #93643e;
+  --wood-border-mid: #5d3b23;
+  --wood-border-dark: #160d07;
+
+  /* Stone-gray panels */
+  --stone-bg: rgba(34, 37, 42, 0.94);
+  --stone-bg-deep: rgba(20, 22, 26, 0.96);
+  --stone-surface: #353942;
+  --stone-border-light: #717682;
+  --stone-border-mid: #4a4e57;
+  --stone-border-dark: #101215;
+
+  /* Gold accents */
+  --gold-bright: #f2cb68;
+  --gold-mid: #c89638;
+  --gold-dark: #745017;
+
+  /* Inks and status */
+  --ink-primary: #f6eed9;
+  --ink-secondary: #d3c5aa;
+  --ink-muted: #9a907d;
+  --status-ok: #58c964;
+  --status-fail: #e2544a;
+
+  /* Pixel geometry: square corners and stepped 0-blur borders */
+  --pixel-radius: 0px;
+  --pixel-step: 3px;
+  --pixel-shadow-wood:
+    inset 3px 3px 0 0 var(--wood-border-light),
+    inset -3px -3px 0 0 var(--wood-border-dark),
+    0 -3px 0 0 var(--wood-border-dark),
+    0 3px 0 0 var(--wood-border-dark),
+    -3px 0 0 0 var(--wood-border-dark),
+    3px 0 0 0 var(--wood-border-dark),
+    4px 4px 0 0 rgba(0, 0, 0, 0.72);
+  --pixel-shadow-stone:
+    inset 3px 3px 0 0 var(--stone-border-light),
+    inset -3px -3px 0 0 var(--stone-border-dark),
+    0 -3px 0 0 var(--stone-border-dark),
+    0 3px 0 0 var(--stone-border-dark),
+    -3px 0 0 0 var(--stone-border-dark),
+    3px 0 0 0 var(--stone-border-dark),
+    4px 4px 0 0 rgba(0, 0, 0, 0.72);
+  --pixel-shadow-chip:
+    inset 2px 2px 0 0 var(--stone-border-light),
+    inset -2px -2px 0 0 var(--stone-border-dark),
+    0 -2px 0 0 var(--stone-border-dark),
+    0 2px 0 0 var(--stone-border-dark),
+    -2px 0 0 0 var(--stone-border-dark),
+    2px 0 0 0 var(--stone-border-dark);
+  --pixel-text-shadow: 2px 2px 0 rgba(0, 0, 0, 0.9);
+  --pixel-text-shadow-lg: 4px 4px 0 rgba(0, 0, 0, 0.92);
+}
