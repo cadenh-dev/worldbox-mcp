@@ -57,7 +57,7 @@ async def test_the_prayer_tools_are_registered_in_the_rules_group(hub) -> None:
     assert listing_spec.roles == frozenset(Role)
     answer_spec = registry.get("answer_prayer")
     assert answer_spec.group == "rules"
-    assert answer_spec.acting is True  # passes the turn gate and is logged
+    assert answer_spec.acting is False  # the inner action takes the turn and is logged
     assert answer_spec.price_key is None  # the pipeline charges nothing for the call
 
 

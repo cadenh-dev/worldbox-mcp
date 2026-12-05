@@ -121,14 +121,15 @@ async def test_the_action_runs_at_full_price_and_the_rebate_is_paid_after_the_sa
         "renown": 1,
     }
 
-    # Two logged calls: the action at its full price, then the free answer.
+    # One logged call: the action at its full price. The free, non-acting wrapper
+    # is not logged; the action's intent names the prayer.
     records = {row["tool"]: row for row in decisions(hub)}
+    assert list(records) == ["cast"]
     assert (records["cast"]["cost"], records["cast"]["mana_after"]) == (
         charge,
         before - charge,
     )
     assert records["cast"]["intent"] == "answer prayer pr000001"
-    assert (records["answer_prayer"]["cost"], records["answer_prayer"]["ok"]) == (0, True)
 
 
 async def test_the_state_is_rechecked_after_the_grid_refresh(hub, bridge, monkeypatch) -> None:
@@ -181,6 +182,44 @@ def test_an_action_names_its_tile_with_x_and_y_or_the_first_point() -> None:
     assert _tile_of({"actor_id": 1}) is None
 
 
+async def test_answering_passes_the_turn_gate_once_through_the_inner_action(
+    tmp_path, monkeypatch, bridge, config_dir
+) -> None:
+    hub = make_hub(tmp_path, monkeypatch, bridge, config_dir / "balance.toml", turns=True)
+    gate = hub.container.get("turn_gate")
+    prayer = await a_prayer(hub)
+    args = await cast_args(bridge)
+
+    # The wrapper does not hold the turn, so the inner action is not refused as busy.
+    result = await answer(hub, "ignis", prayer["prayer_id"], "cast", args)
+
+    assert result["rebate"] == 8
+    assert prayers_state(hub)["items"][prayer["prayer_id"]]["prayer"]["state"] == "answered"
+    assert gate.holder() == "nix"  # the inner action used ignis's turn and passed it on
+    with pytest.raises(HubError) as raised:
+        await call(hub, "ignis", "cast", args)
+    assert raised.value.code == HubErrorCode.NOT_YOUR_TURN
+
+
+async def test_answering_out_of_turn_is_refused_and_leaves_the_prayer_open(
+    tmp_path, monkeypatch, bridge, config_dir
+) -> None:
+    hub = make_hub(tmp_path, monkeypatch, bridge, config_dir / "balance.toml", turns=True)
+    prayer = await a_prayer(hub)
+    args = await cast_args(bridge)
+    before = await balance(hub, "nix")
+
+    with pytest.raises(HubError) as raised:
+        await answer(hub, "nix", prayer["prayer_id"], "cast", args)  # ignis holds the turn
+
+    assert raised.value.code == HubErrorCode.NOT_YOUR_TURN
+    assert await balance(hub, "nix") == before
+    assert prayers_state(hub)["items"][prayer["prayer_id"]]["prayer"]["state"] == "open"
+    assert manager_of(hub)._answering == set()
+    # The prayer can still be answered by the god whose turn it is.
+    assert (await answer(hub, "ignis", prayer["prayer_id"], "cast", args))["renown"] == 1
+
+
 async def test_the_rebate_uses_the_price_taken_just_before_the_action(
     hub, bridge, monkeypatch
 ) -> None:
@@ -188,14 +227,22 @@ async def test_the_rebate_uses_the_price_taken_just_before_the_action(
     assert prayer["prayer_id"] == "pr000001"
     ledger = hub.container.get("mana_ledger")
     quotes: list[int] = []
-    original = ledger.price
+    original_quote = ledger.quote
+    original_price = ledger.price
 
-    def price(god, tool, args, *, price_key=None, units=1):
-        value = original(god, tool, args, price_key=price_key, units=units)
+    def quote(god, tool, args, *, price_key=None, units=1):
+        value = original_quote(god, tool, args, price_key=price_key, units=units)
         if tool == "cast":
             quotes.append(value)
         return value
 
+    def price(god, tool, args, *, price_key=None, units=1):
+        value = original_price(god, tool, args, price_key=price_key, units=units)
+        if tool == "cast":
+            quotes.append(value)
+        return value
+
+    monkeypatch.setattr(ledger, "quote", quote)
     monkeypatch.setattr(ledger, "price", price)
     args = await cast_args(bridge)
     result = await answer(hub, "ignis", "pr000001", "cast", args)
@@ -226,8 +273,7 @@ async def test_a_refused_tool_is_bad_args_and_runs_nothing(
     error = await refused(hub, "ignis", "pr000001", tool, args)
     assert error.code == HubErrorCode.BAD_ARGS
     assert mana_rows(hub) == []
-    assert [row for row in decisions(hub) if row["ok"] is False] != []
-    assert 0 not in [row.get("mana_after") for row in decisions(hub) if row["tool"] == tool]
+    assert decisions(hub) == []  # nothing ran, so nothing is logged
     assert prayers_state(hub)["items"]["pr000001"]["prayer"]["state"] == "open"
 
 
@@ -247,7 +293,7 @@ async def test_an_action_outside_the_kingdom_is_refused(hub, bridge) -> None:
     assert error.code == HubErrorCode.BAD_ARGS
     assert "in the kingdom" in error.message
     assert mana_rows(hub) == []
-    assert [row["tool"] for row in decisions(hub)] == ["answer_prayer"]
+    assert decisions(hub) == []  # the action never ran
 
 
 async def test_an_unknown_prayer_is_not_found(hub, bridge) -> None:

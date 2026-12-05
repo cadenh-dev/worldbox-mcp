@@ -461,20 +461,25 @@ class PrayerManager:
         except BaseException:
             self._answering.discard(args.prayer_id)
             raise
-        rebate = self._rebate(identity, quote, severity)
-        answered, cancelled = await _finish_shielded(self._record_answered(args.prayer_id, god_id))
-        if answered is None:
-            self._answering.discard(args.prayer_id)
-            if cancelled is not None:
-                raise cancelled
-            raise HubError(
-                HubErrorCode.INTERNAL, f"prayer {args.prayer_id} could not be marked answered"
+        try:
+            rebate = self._rebate(identity, quote, severity)
+            answered, cancelled = await _finish_shielded(
+                self._record_answered(args.prayer_id, god_id)
             )
-        _, settle_cancelled = await _finish_shielded(
-            self._settle(identity, answered, spec.name, rebate)
-        )
-        if (cancelled or settle_cancelled) is not None:
-            raise (cancelled or settle_cancelled)
+            if answered is None:
+                if cancelled is not None:
+                    raise cancelled
+                raise HubError(
+                    HubErrorCode.INTERNAL, f"prayer {args.prayer_id} could not be marked answered"
+                )
+            _, settle_cancelled = await _finish_shielded(
+                self._settle(identity, answered, spec.name, rebate)
+            )
+            if (cancelled or settle_cancelled) is not None:
+                raise (cancelled or settle_cancelled)
+        finally:
+            # Whatever happens after the action, the prayer is no longer being answered.
+            self._answering.discard(args.prayer_id)
         return AnswerResult(
             prayer_id=args.prayer_id,
             data=result.data,
@@ -518,7 +523,8 @@ class PrayerManager:
     def _quote(self, identity: GodIdentity, spec: ToolSpec, parsed: BaseModel) -> int:
         """The full price the pipeline is about to charge for the same call."""
         units = spec.cost_units(parsed) if spec.cost_units is not None else 1
-        return self._ledger().price(
+        # `quote`, not `price`: do not overwrite the price the pipeline remembers.
+        return self._ledger().quote(
             identity.god_id,
             spec.name,
             parsed.model_dump(mode="json", exclude={INTENT_KEY}),

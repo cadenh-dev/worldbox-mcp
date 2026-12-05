@@ -88,7 +88,9 @@ def register(registry: ToolRegistry) -> None:
             ),
             params=AnswerPrayerArgs,
             roles=None,
-            acting=True,
+            # Not acting: the inner action takes the turn and is priced and logged.
+            # An acting wrapper would hold the turn and the inner call would be refused.
+            acting=False,
             price_key=None,
             handler=answer_prayer,
         )
