@@ -361,7 +361,8 @@ def test_escaping_renders_script_ampersand_and_book_markup_inert() -> None:
     )
     assert "<img src=x>" not in files["book-7.html"]
     assert "<script>" not in files["book-7.html"]
-    assert "Event &lt;script&gt; &amp; text" in files["timeline.html"]
+    # Tab, newline and carriage return become spaces outside <pre>; others are dropped.
+    assert "Event &lt;script&gt; &amp;    text" in files["timeline.html"]
     assert "&lt;script&gt;God &amp; name&lt;/script&gt;" in files["god-ignis.html"]
     assert "Title &lt;i&gt; &amp;" in files["god-ignis.html"]
     assert "War &lt;em&gt; &amp;" in files["war-3.html"]
@@ -510,3 +511,11 @@ def test_chart_fallback_formats_nonfinite_values() -> None:
     block = render_chart_block(chart)
     assert "<td>1</td><td>-</td>" in block
     assert "<td>2</td><td>-</td>" in block
+
+
+def test_escape_text_keeps_words_apart_outside_pre_and_whitespace_inside() -> None:
+    from aigod.lore.wiki.escaping import escape_text
+
+    assert escape_text("line1\nline2\tx\ry\x00z") == "line1 line2 x yz"
+    assert escape_text("line1\nline2\x01", preformatted=True) == "line1\nline2"
+    assert escape_text("<b>&") == "&lt;b&gt;&amp;"

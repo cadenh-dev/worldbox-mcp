@@ -239,19 +239,38 @@ def test_rebuild_cleans_only_its_stale_siblings(tmp_path: Path) -> None:
     unrelated_tmp = tmp_path / ".wiki.personal-notes.tmp"
     other_wiki = tmp_path / ".other.abcd1234.tmp"
     protected = tmp_path / ".wiki.protected.old"
-    for directory in (stale_tmp, stale_backup, unrelated, unrelated_tmp, other_wiki, protected):
+    unmarked_tmp = tmp_path / ".wiki.zzzzzzzz.tmp"  # generated-looking name, not ours
+    sibling_tmp = tmp_path / ".wiki.v2.abcd1234.tmp"  # staging of the target `wiki.v2`
+    sibling_old = tmp_path / ".wiki.v2.99.old"  # backup of the target `wiki.v2`
+    stale_empty = tmp_path / ".wiki.efgh5678.tmp"
+    kept = (unrelated, unrelated_tmp, other_wiki, protected, unmarked_tmp, sibling_tmp, sibling_old)
+    for directory in (stale_tmp, stale_backup, *kept):
         directory.mkdir()
         (directory / "keep.txt").touch()
-    for directory in (stale_backup, other_wiki, protected):
+    stale_empty.mkdir()
+    for directory in (stale_tmp, stale_backup, other_wiki, protected, sibling_tmp, sibling_old):
         (directory / ".aigod-wiki").touch()
 
     build_wiki(ep, target, data_dir=protected)
 
     assert not stale_tmp.exists()
     assert not stale_backup.exists()
+    assert not stale_empty.exists()
     assert (target / "index.html").is_file()
-    for directory in (unrelated, unrelated_tmp, other_wiki, protected):
+    for directory in kept:
         assert (directory / "keep.txt").is_file()
+
+
+def test_a_stale_folder_that_cannot_be_removed_does_not_block_the_build(tmp_path: Path) -> None:
+    ep = make_episode(tmp_path)
+    target = tmp_path / "wiki"
+    stale = tmp_path / ".wiki.abcd1234.tmp"
+    stale.mkdir()
+    (stale / ".aigod-wiki").touch()
+    # On Windows an open handle makes rmtree fail (WinError 32); elsewhere it just succeeds.
+    with (stale / "held.txt").open("w", encoding="utf-8"):
+        build_wiki(ep, target)
+    assert (target / "index.html").is_file()
 
 
 def test_rebuild_cannot_sweep_an_active_build(tmp_path: Path) -> None:
