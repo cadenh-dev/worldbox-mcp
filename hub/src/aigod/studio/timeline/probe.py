@@ -41,6 +41,8 @@ def probe_media(path: Path) -> MediaInfo:
             ],
             check=True,
             capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=60,
         )
         data = json.loads(result.stdout)
         stream = data["streams"][0]
@@ -54,6 +56,7 @@ def probe_media(path: Path) -> MediaInfo:
     except (
         OSError,
         subprocess.CalledProcessError,
+        subprocess.TimeoutExpired,
         ValueError,
         KeyError,
         IndexError,

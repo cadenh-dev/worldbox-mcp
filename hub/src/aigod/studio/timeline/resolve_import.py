@@ -226,7 +226,7 @@ def main(argv=None):
             return 0
     try:
         import_episode(resolve, args.episode, args.rough)
-    except (OSError, ValueError, ET.ParseError) as exc:
+    except (OSError, ValueError, KeyError, AttributeError, ET.ParseError) as exc:
         print(exc, file=sys.stderr)
         return 1
     return 0

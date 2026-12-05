@@ -1,6 +1,6 @@
 import json
 from fractions import Fraction
-from subprocess import CompletedProcess
+from subprocess import DEVNULL, CompletedProcess
 
 import pytest
 
@@ -33,8 +33,9 @@ def test_probe_media(tmp_path, monkeypatch, rate, fps):
     recording.touch()
     monkeypatch.setattr(probe.shutil, "which", lambda key: "ffprobe" if key == "ffprobe" else None)
 
-    def run(args, *, capture_output, check):
+    def run(args, *, capture_output, check, stdin, timeout):
         assert capture_output and check
+        assert stdin is DEVNULL and timeout == 60
         assert args == [
             "ffprobe",
             "-v",
