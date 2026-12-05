@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 import time
 from collections.abc import Callable, Mapping
@@ -28,6 +29,8 @@ _NO_STORE = {"Cache-Control": "no-store"}
 
 BridgeProvider = BridgePort | Callable[[], BridgePort | None] | None
 _CacheKey = tuple[str, int, int, int]
+
+logger = logging.getLogger(__name__)
 
 
 def make_family_tree_route(
@@ -65,9 +68,10 @@ def make_family_tree_route(
             payload = await _fetch_tree(port, kind, target_id, up, down)
         except HubError as exc:
             return _map_hub_error(exc)
-        except Exception as exc:  # noqa: BLE001 - map unexpected bridge failures to 502
-            message = str(exc).strip() or "bridge request failed"
-            return _error_json(502, "INTERNAL", message)
+        except Exception:  # noqa: BLE001 - map unexpected bridge failures to 502
+            # Log the detail; never return internal text to the page.
+            logger.exception("family tree request failed")
+            return _error_json(502, "INTERNAL", "bridge request failed")
 
         if isinstance(payload, JSONResponse):
             return payload
