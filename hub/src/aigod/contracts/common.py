@@ -44,6 +44,7 @@ class Role(StrEnum):
     narrator = "narrator"
     observer = "observer"
     human = "human"
+    audience = "audience"
 
 
 class MetaType(StrEnum):

@@ -76,8 +76,8 @@ def price(
 
 
 def pays_mana(god: CostedGod, *, human_uses_mana: bool = False) -> bool:
-    """True for a god, and for the human only when `human_uses_mana` is on."""
-    if god.role == Role.god:
+    """True for gods, the audience, and humans with `human_uses_mana` on."""
+    if god.role in (Role.god, Role.audience):
         return True
     return god.role == Role.human and human_uses_mana
 

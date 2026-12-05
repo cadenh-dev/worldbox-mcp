@@ -272,6 +272,7 @@ class BalanceConfig(ContractModel):
     modifiers: BalanceModifiers
     cooldowns_s: Cooldowns
     destructive: DestructivePowers
+    audience: ManaPool | None = None
 
 
 DEFAULT_IMPORTANCE = 30
