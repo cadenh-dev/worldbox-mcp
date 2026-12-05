@@ -561,6 +561,27 @@ async def test_a_failed_equip_leaves_the_mana_unchanged(hub_app, call) -> None:
     assert await mana(hub_app) == 100
 
 
+async def test_a_refused_plot_cancel_leaves_the_mana_unchanged(hub_app, call) -> None:
+    started = await call("start_plot", {"author_actor_id": KING, "type_id": "new_book"})
+    args = {"plot_id": started.data["plot_id"]}
+    await call("cancel_plot", args)
+    before = await mana(hub_app)
+
+    with pytest.raises(HubError) as error:
+        await call("cancel_plot", args)
+    assert error.value.code == HubErrorCode.GAME_REJECTED
+    assert "not active" in error.value.message
+    assert await mana(hub_app) == before
+
+
+async def test_a_failed_rename_leaves_the_mana_unchanged(hub_app, call) -> None:
+    with pytest.raises(HubError) as error:
+        await call("rename", {"kind": "kingdom", "id": 99, "name": "Nowhere"})
+    assert error.value.code == HubErrorCode.BAD_ARGS
+    assert error.value.message == "kingdom 99 not found"
+    assert await mana(hub_app) == 100
+
+
 async def test_a_refused_order_keeps_the_mana_spent(hub_app, call, fake_world) -> None:
     """`accepted: false` is the game's answer, not an error, so the call counts."""
     fake_world.ext["unreachable_tiles"] = {(20, 21)}
