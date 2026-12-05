@@ -10,9 +10,10 @@ Money: this module never reserves, grants or refunds mana. `name_champion` and
 name). A failure of the **first** bridge write (`aigod_actor_set` for a naming,
 `aigod_actor_order` for the first order) raises, so the pipeline refunds. A later
 partial failure (a refused trait, a marker error) counts as acted and is
-reported in the tool result. Once the bridge confirms a rename, naming finishes
-even if the caller cancels, so the pipeline can commit the charge. If the save
-fails, the champion stays in memory and the failure is logged.
+reported in the tool result. Once submitted, the rename waits for the bridge's
+reply even if the caller cancels. A confirmed rename finishes and returns success
+so the pipeline can commit the charge. If the save fails, the champion stays in
+memory and the failure is logged.
 
 Orders: `go_to` and `attack` are sent once and then re-issued every
 `order_interval_s` for up to `order_timeout_s`, because the game's AI may drop
@@ -28,6 +29,8 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from typing import Any
+
+from anyio.lowlevel import checkpoint_if_cancelled
 
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Event, HubEventType
@@ -143,12 +146,8 @@ class ChampionManager:
                 title=args.title,
                 named_year=year,
             )
-            # A failure of the first bridge write raises, so the pipeline refunds the mana.
-            await self._bridge(
-                "aigod_actor_set",
-                {"actor_id": record.actor_id, "name": record.name, "favorite": True},
-            )
-            # Return success after the rename even on cancellation, so the pipeline commits.
+            await checkpoint_if_cancelled()
+            # Wait for the bridge outcome and finish a confirmed rename before settling mana.
             result, _ = await _finish_shielded(self._finish_naming(record, args.traits))
             return result
         finally:
@@ -156,6 +155,11 @@ class ChampionManager:
 
     async def _finish_naming(self, record: ChampionRecord, traits: list[str]) -> dict[str, Any]:
         god_id = record.god_id
+        # A failure of the first bridge write raises, so the pipeline refunds the mana.
+        await self._bridge(
+            "aigod_actor_set",
+            {"actor_id": record.actor_id, "name": record.name, "favorite": True},
+        )
         added, rejected = await self._add_traits(record.actor_id, traits)
         await self._show_marker(god_id, record.actor_id)
         async with self._lock:

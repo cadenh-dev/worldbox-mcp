@@ -295,7 +295,7 @@ async def test_a_failed_save_after_rename_keeps_the_champion_and_charge(
     assert "could not save the champion of ignis" in caplog.text
 
 
-@pytest.mark.parametrize("command", ["aigod_actor_get", "aigod_marker_show"])
+@pytest.mark.parametrize("command", ["aigod_actor_get", "aigod_actor_set", "aigod_marker_show"])
 async def test_cancellation_preserves_the_charge_only_after_rename(
     hub, bridge, fake_world, monkeypatch, command
 ) -> None:
@@ -304,10 +304,11 @@ async def test_cancellation_preserves_the_charge_only_after_rename(
     original_call = bridge.call
 
     async def paused_call(name, args):
+        result = await original_call(name, args)
         if name == command:
             entered.set()
             await release.wait()
-        return await original_call(name, args)
+        return result
 
     monkeypatch.setattr(bridge, "call", paused_call)
     args = {"actor_id": IGNIS_ACTOR, "title": "the Bold"}
