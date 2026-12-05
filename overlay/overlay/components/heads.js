@@ -1,11 +1,114 @@
 const MAX_GODS = 4;
+const MAX_RECENT_ACTIONS = 3;
 const NEUTRAL_RETURN_MS = 300;
 const PORTRAIT_RETRY_MS = 60000;
 const SINE_HZ = 3;
 const MAX_BOUNCE_PX = 8;
 const RMS_FULL_SCALE = 0.2;
+const SVG_NS = "http://www.w3.org/2000/svg";
 const EMOTIONS = ["neutral", "angry", "pleased", "shocked"];
-const FALLBACK_COLORS = ["#E8572A", "#44AAFF", "#57C878", "#D9A441"];
+const TIER_ORDER = ["cataclysm", "major", "moderate", "minor", "free"];
+const FALLBACK_COLOR_VARS = [
+  "--god-fallback-1",
+  "--god-fallback-2",
+  "--god-fallback-3",
+  "--god-fallback-4",
+];
+
+const PIXEL_ICONS = {
+  patron: [
+    [1, 1, 1, 1, "--gold-bright"],
+    [6, 1, 1, 1, "--gold-bright"],
+    [3, 0, 2, 2, "--gold-bright"],
+    [1, 2, 1, 3, "--gold-bright"],
+    [6, 2, 1, 3, "--gold-bright"],
+    [2, 3, 4, 2, "--gold-bright"],
+    [1, 5, 6, 2, "--gold-mid"],
+    [3, 3, 2, 1, "--status-fail"],
+  ],
+  cataclysm: [
+    [3, 0, 2, 1, "--gold-bright"],
+    [2, 1, 4, 2, "--status-fail"],
+    [1, 3, 6, 3, "--tier-cataclysm-core"],
+    [2, 4, 4, 3, "--gold-bright"],
+    [3, 5, 2, 2, "--tier-cataclysm-spark"],
+  ],
+  major: [
+    [4, 0, 2, 2, "--gold-bright"],
+    [3, 2, 2, 1, "--gold-bright"],
+    [1, 3, 5, 2, "--tier-major-glow"],
+    [3, 5, 2, 1, "--gold-bright"],
+    [2, 6, 2, 2, "--gold-mid"],
+  ],
+  moderate: [
+    [2, 0, 4, 1, "--tier-moderate-light"],
+    [1, 1, 6, 4, "--tier-moderate"],
+    [2, 2, 2, 2, "--tier-moderate-bright"],
+    [2, 5, 4, 2, "--tier-moderate-dark"],
+    [3, 7, 2, 1, "--tier-moderate-dark"],
+  ],
+  minor: [
+    [3, 0, 2, 8, "--status-ok"],
+    [0, 3, 8, 2, "--status-ok"],
+    [2, 2, 4, 4, "--tier-minor-light"],
+    [3, 3, 2, 2, "--ink-primary"],
+  ],
+  free: [
+    [1, 0, 6, 1, "--ink-secondary"],
+    [2, 1, 4, 2, "--ink-muted"],
+    [3, 3, 2, 2, "--gold-bright"],
+    [2, 5, 4, 2, "--ink-muted"],
+    [1, 7, 6, 1, "--ink-secondary"],
+  ],
+};
+
+function readThemeColor(varName) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+  return value || `var(${varName})`;
+}
+
+function createPixelIcon(kind, className) {
+  const rects = PIXEL_ICONS[kind] || PIXEL_ICONS.free;
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", className);
+  svg.setAttribute("viewBox", "0 0 8 8");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("shape-rendering", "crispEdges");
+  svg.setAttribute("aria-hidden", "true");
+  for (const [x, y, w, h, colorVar] of rects) {
+    const rect = document.createElementNS(SVG_NS, "rect");
+    rect.setAttribute("x", String(x));
+    rect.setAttribute("y", String(y));
+    rect.setAttribute("width", String(w));
+    rect.setAttribute("height", String(h));
+    rect.setAttribute("fill", readThemeColor(colorVar));
+    svg.appendChild(rect);
+  }
+  return svg;
+}
+
+function orderedCooldownEntries(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return [];
+  }
+  const entries = [];
+  for (const [tier, seconds] of Object.entries(raw)) {
+    if (typeof seconds !== "number" || !Number.isFinite(seconds) || seconds < 1) {
+      continue;
+    }
+    entries.push([tier, Math.floor(seconds)]);
+  }
+  entries.sort((a, b) => {
+    const ia = TIER_ORDER.indexOf(a[0]);
+    const ib = TIER_ORDER.indexOf(b[0]);
+    if (ia !== -1 && ib !== -1) return ia - ib;
+    if (ia !== -1) return -1;
+    if (ib !== -1) return 1;
+    return a[0].localeCompare(b[0]);
+  });
+  return entries;
+}
 
 function formatGodName(godId) {
   if (!godId) {
@@ -110,7 +213,14 @@ export function mount(layer, ws) {
     const titleEl = document.createElement("div");
     titleEl.className = "god-title";
     titleEl.hidden = true;
-    plateEl.append(nameEl, titleEl);
+    const patronEl = document.createElement("div");
+    patronEl.className = "god-patron";
+    patronEl.hidden = true;
+    const patronIconEl = createPixelIcon("patron", "god-patron-icon");
+    const patronTextEl = document.createElement("span");
+    patronTextEl.className = "god-patron-name";
+    patronEl.append(patronIconEl, patronTextEl);
+    plateEl.append(nameEl, titleEl, patronEl);
 
     const manaBarEl = document.createElement("div");
     manaBarEl.className = "god-mana";
@@ -118,7 +228,15 @@ export function mount(layer, ws) {
     manaFillEl.className = "god-mana-fill";
     manaBarEl.appendChild(manaFillEl);
 
-    root.append(bounceEl, plateEl, manaBarEl);
+    const cooldownsEl = document.createElement("div");
+    cooldownsEl.className = "god-cooldowns";
+    cooldownsEl.hidden = true;
+
+    const actionsEl = document.createElement("div");
+    actionsEl.className = "god-actions";
+    actionsEl.hidden = true;
+
+    root.append(bounceEl, plateEl, manaBarEl, cooldownsEl, actionsEl);
 
     const card = {
       root,
@@ -128,7 +246,11 @@ export function mount(layer, ws) {
       discCircleEl,
       nameEl,
       titleEl,
+      patronEl,
+      patronTextEl,
       manaFillEl,
+      cooldownsEl,
+      actionsEl,
       currentSrc: "",
       failedUrls: new Map(),
       preloadedUrls: new Set(),
@@ -174,11 +296,14 @@ export function mount(layer, ws) {
   }
 
   function updateCardDetails(card, god) {
-    const color = isValidColor(god.color_hex) ? god.color_hex : "#888888";
     const displayName = god.name || formatGodName(god.god_id);
     const title = typeof god.title === "string" ? god.title.trim() : "";
 
-    card.root.style.setProperty("--god-color", color);
+    if (isValidColor(god.color_hex)) {
+      card.root.style.setProperty("--god-color", god.color_hex);
+    } else {
+      card.root.style.removeProperty("--god-color");
+    }
     card.nameEl.textContent = displayName;
     card.imgEl.alt = displayName;
     card.discCircleEl.textContent = displayName.charAt(0).toUpperCase();
@@ -191,8 +316,67 @@ export function mount(layer, ws) {
       card.titleEl.hidden = true;
     }
 
+    const patronName =
+      typeof god.patron_kingdom_name === "string" ? god.patron_kingdom_name.trim() : "";
+    if (patronName) {
+      card.patronTextEl.textContent = patronName;
+      card.patronEl.hidden = false;
+    } else {
+      card.patronTextEl.textContent = "";
+      card.patronEl.hidden = true;
+    }
+
     const manaPct = clampManaPercent(god.mana, god.mana_max);
     card.manaFillEl.style.width = `${manaPct.toFixed(1)}%`;
+
+    const cooldownEntries = orderedCooldownEntries(god.cooldowns);
+    card.cooldownsEl.replaceChildren();
+    if (cooldownEntries.length > 0) {
+      for (const [tier, seconds] of cooldownEntries) {
+        const chip = document.createElement("span");
+        chip.className = `god-cooldown-chip god-cooldown-chip--${tier}`;
+        chip.title = `${tier} cooldown`;
+        const icon = createPixelIcon(tier, "god-cooldown-icon");
+        const secsEl = document.createElement("span");
+        secsEl.className = "god-cooldown-secs";
+        secsEl.textContent = `${seconds}s`;
+        chip.append(icon, secsEl);
+        card.cooldownsEl.appendChild(chip);
+      }
+      card.cooldownsEl.hidden = false;
+    } else {
+      card.cooldownsEl.hidden = true;
+    }
+
+    const actions = Array.isArray(god.recent_actions)
+      ? god.recent_actions.slice(0, MAX_RECENT_ACTIONS)
+      : [];
+    card.actionsEl.replaceChildren();
+    for (const action of actions) {
+      if (!action || typeof action.tool !== "string" || !action.tool) {
+        continue;
+      }
+      const row = document.createElement("div");
+      row.className = "god-action-row";
+
+      const dot = document.createElement("span");
+      dot.className = action.ok ? "god-action-dot is-ok" : "god-action-dot is-fail";
+      dot.setAttribute("aria-hidden", "true");
+
+      const toolEl = document.createElement("span");
+      toolEl.className = "god-action-tool";
+      toolEl.textContent = action.tool;
+
+      row.append(dot, toolEl);
+      if (typeof action.year === "number" && Number.isFinite(action.year) && action.year > 0) {
+        const yearEl = document.createElement("span");
+        yearEl.className = "god-action-year";
+        yearEl.textContent = `Y${Math.floor(action.year)}`;
+        row.appendChild(yearEl);
+      }
+      card.actionsEl.appendChild(row);
+    }
+    card.actionsEl.hidden = card.actionsEl.childElementCount === 0;
   }
 
   function applySpeechState() {
@@ -439,7 +623,8 @@ export function mount(layer, ws) {
     if (godsById.has(godId) || hasGodState || godsOrder.length >= MAX_GODS) {
       return;
     }
-    const color = FALLBACK_COLORS[godsOrder.length % FALLBACK_COLORS.length];
+    const colorVar = FALLBACK_COLOR_VARS[godsOrder.length % FALLBACK_COLOR_VARS.length];
+    const color = readThemeColor(colorVar);
     godsOrder.push(godId);
     godsById.set(godId, {
       god_id: godId,

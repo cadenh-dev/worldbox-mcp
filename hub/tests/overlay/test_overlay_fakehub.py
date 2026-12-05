@@ -204,3 +204,77 @@ def test_serve_fake_hub_prints_url_and_warns_without_tokens(
     assert "secret-val" not in captured2.out
     assert "secret-val" not in captured2.err
     assert captured2.err == ""
+
+
+def test_fake_app_does_not_override_replayed_god_state(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(OVERLAY_TOKEN_ENV, TOKEN)
+    cfg = _config(tmp_path)
+    # Even with a character sheet on disk, the replayed god_state must win.
+    ignis_dir = Path(cfg.hub.data_dir) / "gods" / "ignis"
+    ignis_dir.mkdir(parents=True)
+    sheet = CharacterSheet(
+        god_id="ignis",
+        name="Synthesized Ignis",
+        title="Should Not Appear",
+        domain="fire",
+        personality="proud",
+        appearance_prompt="ember",
+        color_hex="#E8572A",
+        voice={"engine": "kokoro", "voice_id": "am_adam"},
+        catchphrases=[],
+        portraits={},
+        created_with={"image_backend": "local_file", "model": "none"},
+        version=1,
+    )
+    (ignis_dir / "character.json").write_text(sheet.model_dump_json(), encoding="utf-8")
+
+    import json
+
+    god_state_line = json.dumps(
+        {
+            "type": "god_state",
+            "rec_time": 0.0,
+            "gods": [
+                {
+                    "god_id": "ignis",
+                    "name": "Replayed Ignis",
+                    "title": "Lord of Embers",
+                    "color_hex": "#E8572A",
+                    "mana": 145,
+                    "mana_max": 300,
+                    "patron_kingdom_id": 1,
+                    "patron_kingdom_name": "Aletalda",
+                    "portrait_urls": {},
+                    "cooldowns": {"major": 18},
+                    "recent_actions": [{"tool": "cast", "ok": True, "year": 141, "cost": 50}],
+                }
+            ],
+        }
+    )
+    cue_line = json.dumps(
+        {
+            "cue_id": "c1",
+            "kind": "speech",
+            "start_rec": 0.5,
+            "end_rec": 1.5,
+            "god_id": "ignis",
+            "text": "Burn.",
+            "emotion": "angry",
+            "params": {},
+        }
+    )
+    replay_path = tmp_path / "with_god_state.jsonl"
+    replay_path.write_text(f"{god_state_line}\n{cue_line}\n", encoding="utf-8")
+    schedule = load_replay(replay_path)
+    app = fakehub.build_fake_app(cfg, schedule=schedule, speed=1000.0)
+    with TestClient(app) as client, client.websocket_connect("/ws") as socket:
+        socket.send_json({"type": "hello", "page": "overlay", "token": TOKEN})
+        received = [socket.receive_json() for _ in range(len(schedule))]
+
+    assert [msg["type"] for msg in received] == ["god_state", "speak_start", "speak_end"]
+    assert received[0]["gods"][0]["name"] == "Replayed Ignis"
+    assert received[0]["gods"][0]["patron_kingdom_name"] == "Aletalda"
+    assert received[0]["gods"][0]["cooldowns"] == {"major": 18}
+    assert received[0]["gods"][0]["recent_actions"][0]["tool"] == "cast"

@@ -503,7 +503,7 @@ data/
 ## 11. Overlay websocket messages (`/ws`, JSON, hub → page)
 | `type` | Fields |
 |---|---|
-| `god_state` | `gods:[{god_id, role: god\|narrator\|director, name, title?, color_hex, mana, mana_max, patron_kingdom_id?, portrait_urls:{emotion: url}}]` (any subset of the four emotions; pages fall back to `neutral`, then to a `color_hex` disc; `title` is the character sheet title, null without a sheet) |
+| `god_state` | `gods:[{god_id, role: god\|narrator\|director, name, title?, color_hex, mana, mana_max, patron_kingdom_id?, patron_kingdom_name?, portrait_urls:{emotion: url}, cooldowns?:{tier: seconds_left}, recent_actions?:[{tool, ok, year?, cost}]}]` (any subset of the four emotions; pages fall back to `neutral`, then to a `color_hex` disc; `title` is the character sheet title, null without a sheet; `cooldowns` holds only tiers still cooling down with ints ≥ 1 and `{}` when none; `recent_actions` is newest first, at most 3, the god's own actions only; `patron_kingdom_name?`, `cooldowns`, and `recent_actions` are optional) |
 | `speak_start` | `cue_id, god_id, text, emotion, audio_url?, duration_s` |
 | `speak_end` | `cue_id, god_id` |
 | `subtitle` | `text, speaker?, duration_s` |

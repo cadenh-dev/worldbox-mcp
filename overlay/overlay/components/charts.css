@@ -8,14 +8,16 @@
   height: 405px;
   box-sizing: border-box;
   padding: 20px 24px 16px;
-  border-radius: 12px;
-  background: rgba(26, 26, 25, 0.9);
+  border-radius: 0;
+  border: 3px solid var(--stone-border-mid);
+  background: var(--stone-bg);
+  box-shadow: var(--pixel-shadow-stone);
   display: flex;
   flex-direction: column;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.3s ease;
-  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  transition: opacity 0.3s steps(4, end);
+  font-family: var(--font-pixel);
 }
 
 .chart-panel.is-visible {
@@ -24,15 +26,18 @@
 
 .chart-panel.is-fading-out {
   opacity: 0;
-  transition: opacity 0.4s ease;
+  transition: opacity 0.4s steps(4, end);
 }
 
 .chart-title {
-  color: #f0efec;
+  color: var(--gold-bright);
   font-size: 20px;
   font-weight: 700;
   line-height: 1.25;
   margin: 0 0 8px;
+  padding-bottom: 6px;
+  border-bottom: 2px solid var(--stone-border-mid);
+  text-shadow: var(--pixel-text-shadow);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -57,16 +62,17 @@
 }
 
 .chart-legend-swatch {
-  width: 12px;
-  height: 3px;
-  border-radius: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 0;
+  border: 1px solid var(--stone-border-dark);
   flex: none;
 }
 
 .chart-legend-name {
-  color: #c3c2b7;
+  color: var(--ink-secondary);
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 400;
   line-height: 1.2;
 }
 
@@ -84,27 +90,28 @@
 }
 
 .chart-gridline {
-  stroke: #2c2c2a;
+  stroke: #343841;
   stroke-width: 1;
 }
 
 .chart-baseline {
-  stroke: #383835;
-  stroke-width: 1;
+  stroke: var(--stone-border-light);
+  stroke-width: 2;
 }
 
 .chart-tick-label {
-  fill: #898781;
+  fill: var(--ink-muted);
+  font-family: var(--font-pixel);
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
 
 .chart-line {
   fill: none;
   stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  stroke-linecap: square;
+  stroke-linejoin: miter;
 }
 
 .chart-line.is-drawn {
@@ -113,7 +120,7 @@
 
 .chart-dot {
   opacity: 0;
-  transition: opacity 0.25s ease 1.0s;
+  transition: opacity 0.25s steps(3, end) 1.0s;
 }
 
 .chart-dot.is-drawn {
@@ -121,11 +128,12 @@
 }
 
 .chart-end-label {
-  fill: #c3c2b7;
+  fill: var(--ink-primary);
+  font-family: var(--font-pixel);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   opacity: 0;
-  transition: opacity 0.25s ease 1.0s;
+  transition: opacity 0.25s steps(3, end) 1.0s;
 }
 
 .chart-end-label.is-drawn {

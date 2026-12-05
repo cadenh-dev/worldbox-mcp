@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,7 @@ from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Event
 from aigod.contracts.overlay import (
     EventMessage,
+    GodStateMessage,
     OverlayMessage,
     SpeakEndMessage,
     SpeakStartMessage,
@@ -42,8 +44,14 @@ class Scheduled:
     message: OverlayMessage
 
 
+@dataclass(frozen=True)
+class _ReplayedGodState:
+    at_s: float
+    message: OverlayMessage
+
+
 def load_replay(path: str | Path) -> list[Scheduled]:
-    """Read a JSONL file of events, cues, or a mix of both."""
+    """Read a JSONL file of events, cues, `god_state` messages, or a mix."""
     file_path = Path(path)
     if not file_path.is_file():
         raise HubError(HubErrorCode.NOT_FOUND, f"replay file not found: {file_path}")
@@ -64,8 +72,12 @@ def load_replay(path: str | Path) -> list[Scheduled]:
     return scheduled
 
 
-def schedule_record(record: Event | Cue, order: int) -> tuple[list[Scheduled], int]:
+def schedule_record(
+    record: Event | Cue | _ReplayedGodState, order: int
+) -> tuple[list[Scheduled], int]:
     """Convert one record. `order` is the next free sequence number."""
+    if isinstance(record, _ReplayedGodState):
+        return [Scheduled(at_s=record.at_s, order=order, message=record.message)], order + 1
     if isinstance(record, Cue):
         return _schedule_cue(record, order)
     return _schedule_event(record, order)
@@ -94,7 +106,7 @@ async def play(hub: OverlaySink, items: list[Scheduled], speed: float) -> None:
         await hub.send(item.message)
 
 
-def _parse_line(line: str, number: int) -> Event | Cue:
+def _parse_line(line: str, number: int) -> Event | Cue | _ReplayedGodState:
     try:
         data = json.loads(line)
     except json.JSONDecodeError as exc:
@@ -106,12 +118,36 @@ def _parse_line(line: str, number: int) -> Event | Cue:
             return Cue.model_validate(data)
         except ValidationError as exc:
             raise HubError(HubErrorCode.BAD_ARGS, f"replay line {number} is not a cue") from exc
+    if data.get("type") == "god_state":
+        return _parse_god_state(data, number)
     try:
         return Event.model_validate(data)
     except ValidationError as exc:
         raise HubError(
             HubErrorCode.BAD_ARGS, f"replay line {number} is not an event or a cue"
         ) from exc
+
+
+def _parse_god_state(data: dict[str, object], number: int) -> _ReplayedGodState:
+    rec_time = data.get("rec_time")
+    if rec_time is not None and (
+        isinstance(rec_time, bool)
+        or not isinstance(rec_time, int | float)
+        or not math.isfinite(rec_time)
+        or rec_time < 0
+    ):
+        raise HubError(HubErrorCode.BAD_ARGS, f"replay line {number} has invalid rec_time")
+    payload = {key: value for key, value in data.items() if key != "rec_time"}
+    try:
+        message = OverlayMessage.model_validate(payload)
+    except ValidationError as exc:
+        raise HubError(
+            HubErrorCode.BAD_ARGS, f"replay line {number} is not a god_state message"
+        ) from exc
+    if not isinstance(message.root, GodStateMessage):
+        raise HubError(HubErrorCode.BAD_ARGS, f"replay line {number} is not a god_state message")
+    at_s = 0.0 if rec_time is None else float(rec_time)
+    return _ReplayedGodState(at_s=at_s, message=message)
 
 
 def _schedule_event(event: Event, order: int) -> tuple[list[Scheduled], int]:

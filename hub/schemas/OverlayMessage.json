@@ -354,6 +354,17 @@
           "title": "Color Hex",
           "type": "string"
         },
+        "cooldowns": {
+          "additionalProperties": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "propertyNames": {
+            "$ref": "#/$defs/TierName"
+          },
+          "title": "Cooldowns",
+          "type": "object"
+        },
         "god_id": {
           "pattern": "^[a-z][a-z0-9_]{1,31}$",
           "title": "God Id",
@@ -387,6 +398,18 @@
           "default": null,
           "title": "Patron Kingdom Id"
         },
+        "patron_kingdom_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Patron Kingdom Name"
+        },
         "portrait_urls": {
           "additionalProperties": {
             "type": "string"
@@ -396,6 +419,14 @@
           },
           "title": "Portrait Urls",
           "type": "object"
+        },
+        "recent_actions": {
+          "items": {
+            "$ref": "#/$defs/_RecentAction"
+          },
+          "maxItems": 3,
+          "title": "Recent Actions",
+          "type": "array"
         },
         "role": {
           "default": "god",
@@ -754,6 +785,18 @@
       "title": "TickerMessage",
       "type": "object"
     },
+    "TierName": {
+      "description": "Mana cost band.",
+      "enum": [
+        "free",
+        "minor",
+        "moderate",
+        "major",
+        "cataclysm"
+      ],
+      "title": "TierName",
+      "type": "string"
+    },
     "TitleCardMessage": {
       "additionalProperties": false,
       "description": "A full-frame title.",
@@ -807,6 +850,45 @@
       ],
       "title": "TitleStyle",
       "type": "string"
+    },
+    "_RecentAction": {
+      "additionalProperties": false,
+      "description": "One recent acting-tool summary on a god card.",
+      "properties": {
+        "cost": {
+          "minimum": 0,
+          "title": "Cost",
+          "type": "integer"
+        },
+        "ok": {
+          "title": "Ok",
+          "type": "boolean"
+        },
+        "tool": {
+          "minLength": 1,
+          "title": "Tool",
+          "type": "string"
+        },
+        "year": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Year"
+        }
+      },
+      "required": [
+        "tool",
+        "ok",
+        "cost"
+      ],
+      "title": "_RecentAction",
+      "type": "object"
     }
   },
   "description": "One websocket JSON object, either hub to page or the page's `hello`.",

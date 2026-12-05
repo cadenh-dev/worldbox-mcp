@@ -12,12 +12,17 @@ from __future__ import annotations
 import asyncio
 import logging
 import stat
+import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
+from weakref import WeakKeyDictionary
 
 from pydantic import ValidationError
 
 from aigod.contracts.common import Emotion, Role
+from aigod.contracts.config import TierName
 from aigod.contracts.errors import HubError
+from aigod.contracts.logs import ActionRecord
 from aigod.contracts.overlay import GodStateMessage, OverlayGod, OverlayMessage
 from aigod.contracts.studio import CharacterSheet
 from aigod.overlay.portraits import portrait_urls_for_god, portrait_urls_for_sheet
@@ -25,19 +30,174 @@ from aigod.overlay.portraits import portrait_urls_for_god, portrait_urls_for_she
 logger = logging.getLogger(__name__)
 
 FALLBACK_COLOR = "#888888"
+DEFAULT_KINGDOM_CACHE_TTL_S = 10.0
+DEFAULT_KINGDOM_REFRESH_TIMEOUT_S = 1.5
+MAX_RECENT_ACTIONS = 3
+_WARN_THROTTLE_S = 60.0
 _SPEAKING_ROLES = frozenset({Role.god.value, Role.narrator.value, Role.director.value})
 _SHEET_CACHE: dict[Path, tuple[int, int, CharacterSheet | None]] = {}
 _FAILED_BALANCE_GODS: set[str] = set()
+_KINGDOM_CACHES: WeakKeyDictionary[object, KingdomNameCache] = WeakKeyDictionary()
+
+
+class _WarningThrottle:
+    """Log once per failure streak, and at most once per `interval_s` during a streak."""
+
+    def __init__(
+        self,
+        interval_s: float = _WARN_THROTTLE_S,
+        monotonic: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._interval_s = interval_s
+        self._monotonic = monotonic
+        self._warned_at: dict[object, float] = {}
+
+    def warn(self, key: object, message: str, *args: object) -> None:
+        now = self._monotonic()
+        last = self._warned_at.get(key)
+        if last is not None and (now - last) < self._interval_s:
+            return
+        if len(self._warned_at) >= 256 and key not in self._warned_at:
+            self._warned_at.clear()
+        self._warned_at[key] = now
+        logger.warning(message, *args)
+
+    def clear(self, key: object) -> None:
+        self._warned_at.pop(key, None)
+
+
+_COOLDOWN_WARNINGS = _WarningThrottle()
+_ACTION_WARNINGS = _WarningThrottle()
+
+
+class KingdomNameCache:
+    """Cache patron kingdom names from `aigod_meta_get` via background refreshes."""
+
+    def __init__(
+        self,
+        ttl_s: float = DEFAULT_KINGDOM_CACHE_TTL_S,
+        monotonic: Callable[[], float] = time.monotonic,
+        timeout_s: float = DEFAULT_KINGDOM_REFRESH_TIMEOUT_S,
+    ) -> None:
+        self._ttl_s = max(0.0, ttl_s)
+        self._monotonic = monotonic
+        self._timeout_s = max(0.01, timeout_s)
+        self._names: dict[int, str] = {}
+        self._last_refresh_at: float | None = None
+        self._refresh_task: asyncio.Task[None] | None = None
+        self._failed = False
+        self._last_warn_at: float | None = None
+
+    def get_names(
+        self,
+        bridge: object,
+        kingdom_ids: Iterable[int] = (),
+    ) -> dict[int, str]:
+        """Return the last good `{kingdom_id: name}` and refresh in the background if due."""
+        distinct = tuple(
+            sorted(
+                {
+                    kid
+                    for kid in kingdom_ids
+                    if isinstance(kid, int) and not isinstance(kid, bool) and kid >= 1
+                }
+            )
+        )
+        if not distinct or not callable(getattr(bridge, "call", None)):
+            return dict(self._names)
+        if self._refresh_task is not None and not self._refresh_task.done():
+            return dict(self._names)
+        now = self._monotonic()
+        if self._last_refresh_at is not None and (now - self._last_refresh_at) < self._ttl_s:
+            return dict(self._names)
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return dict(self._names)
+        self._last_refresh_at = now
+        self._refresh_task = loop.create_task(self._refresh(bridge, distinct))
+        return dict(self._names)
+
+    async def wait_for_refresh(self) -> None:
+        """Wait for the active background refresh task, if one is running."""
+        task = self._refresh_task
+        if task is not None and not task.done():
+            await task
+
+    async def aclose(self) -> None:
+        """Cancel any active background refresh task."""
+        task = self._refresh_task
+        if task is not None and not task.done():
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        self._refresh_task = None
+
+    async def _refresh(self, bridge: object, kingdom_ids: tuple[int, ...]) -> None:
+        call = getattr(bridge, "call", None)
+        if not callable(call):
+            return
+        try:
+            outcomes = await asyncio.wait_for(
+                asyncio.gather(
+                    *(
+                        call("aigod_meta_get", {"type": "kingdom", "id": kid})
+                        for kid in kingdom_ids
+                    ),
+                    return_exceptions=True,
+                ),
+                timeout=self._timeout_s,
+            )
+        except asyncio.CancelledError:
+            raise
+        except TimeoutError:
+            self._warn_failure(self._monotonic())
+            return
+        except Exception:
+            self._warn_failure(self._monotonic())
+            return
+
+        updated = dict(self._names)
+        had_failure = False
+        for kid, outcome in zip(kingdom_ids, outcomes, strict=True):
+            if isinstance(outcome, asyncio.CancelledError):
+                raise outcome
+            if isinstance(outcome, BaseException):
+                had_failure = True
+                continue
+            name = _parse_kingdom_name(outcome)
+            if name is not None:
+                updated[kid] = name
+        self._names = updated
+        if had_failure:
+            self._warn_failure(self._monotonic())
+        else:
+            self._failed = False
+            self._last_warn_at = None
+
+    def _warn_failure(self, now: float) -> None:
+        if not self._failed or (
+            self._last_warn_at is not None and (now - self._last_warn_at) >= _WARN_THROTTLE_S
+        ):
+            self._failed = True
+            self._last_warn_at = now
+            logger.warning("kingdom name lookup failed for god_state")
 
 
 async def build_god_state(
     registry: object,
     ledger: object,
     data_dir: str | Path | None = None,
+    *,
+    bridge: object | None = None,
+    decision_log: object | None = None,
+    kingdom_cache: KingdomNameCache | None = None,
 ) -> OverlayMessage:
     """One `god_state` for every enabled speaking identity in `registry`."""
     root = None if data_dir is None else Path(data_dir)
-    gods: list[OverlayGod] = []
+    selected: list[tuple[object, str, str]] = []
     for identity in registry.identities():  # type: ignore[attr-defined]
         god_id = getattr(identity, "god_id", None)
         if not isinstance(god_id, str):
@@ -47,7 +207,27 @@ async def build_god_state(
             continue
         if not registry.is_enabled(god_id):  # type: ignore[attr-defined]
             continue
-        god = await _one_god(identity, god_id, role, ledger, root)
+        selected.append((identity, god_id, role))
+
+    patron_ids = sorted(
+        {pid for identity, _, _ in selected if (pid := _patron(identity)) is not None and pid >= 1}
+    )
+    kingdom_names: dict[int, str] = {}
+    if bridge is not None and patron_ids:
+        cache = kingdom_cache if kingdom_cache is not None else _cache_for_bridge(bridge)
+        kingdom_names = cache.get_names(bridge, patron_ids)
+
+    gods: list[OverlayGod] = []
+    for identity, god_id, role in selected:
+        god = await _one_god(
+            identity,
+            god_id,
+            role,
+            ledger,
+            root,
+            kingdom_names=kingdom_names,
+            decision_log=decision_log,
+        )
         if god is not None:
             gods.append(god)
     return OverlayMessage(GodStateMessage(type="god_state", gods=gods))
@@ -59,6 +239,9 @@ async def _one_god(
     role: str,
     ledger: object,
     data_dir: Path | None,
+    *,
+    kingdom_names: dict[int, str],
+    decision_log: object | None,
 ) -> OverlayGod | None:
     identity_portraits = _portraits(identity)
     sheet, portrait_urls = await asyncio.to_thread(
@@ -67,6 +250,10 @@ async def _one_god(
     name = _name(identity, sheet, god_id)
     title = None if sheet is None else _text(sheet.title)
     color = _color(identity, sheet)
+    patron_id = _patron(identity)
+    patron_name = kingdom_names.get(patron_id) if patron_id is not None else None
+    cooldowns = _cooldowns(ledger, god_id)
+    recent_actions = _recent_actions(decision_log, god_id)
     try:
         return OverlayGod(
             god_id=god_id,
@@ -76,8 +263,11 @@ async def _one_god(
             color_hex=color,
             mana=await _balance(ledger, god_id),
             mana_max=_mana_max(identity),
-            patron_kingdom_id=_patron(identity),
+            patron_kingdom_id=patron_id,
+            patron_kingdom_name=patron_name,
             portrait_urls=portrait_urls,
+            cooldowns=cooldowns,
+            recent_actions=recent_actions,  # type: ignore[arg-type]
         )
     except ValidationError:
         logger.warning("skipped god_state row for %s", god_id)
@@ -232,3 +422,81 @@ def _text(value: object) -> str | None:
 
 def _nonneg_int(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _cache_for_bridge(bridge: object) -> KingdomNameCache:
+    try:
+        cached = _KINGDOM_CACHES.get(bridge)
+    except TypeError:
+        return KingdomNameCache()
+    if cached is None:
+        cached = KingdomNameCache()
+        _KINGDOM_CACHES[bridge] = cached
+    return cached
+
+
+def _parse_kingdom_name(result: object) -> str | None:
+    if not isinstance(result, Mapping):
+        return None
+    name = _text(result.get("name"))
+    return None if name is None else name.strip()
+
+
+def _cooldowns(ledger: object, god_id: str) -> dict[TierName, int]:
+    cooldowns_left = getattr(ledger, "cooldowns_left", None)
+    if not callable(cooldowns_left):
+        return {}
+    try:
+        raw = cooldowns_left(god_id)
+    except Exception:
+        _COOLDOWN_WARNINGS.warn(god_id, "cooldowns lookup failed for %s", god_id)
+        return {}
+    _COOLDOWN_WARNINGS.clear(god_id)
+    if not isinstance(raw, Mapping):
+        return {}
+    cooling: dict[TierName, int] = {}
+    for key, value in raw.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            continue
+        try:
+            tier = key if isinstance(key, TierName) else TierName(str(key))
+        except ValueError:
+            continue
+        cooling[tier] = value
+    return cooling
+
+
+def _recent_actions(
+    decision_log: object | None,
+    god_id: str,
+) -> list[dict[str, object]]:
+    query = getattr(decision_log, "query", None)
+    if not callable(query):
+        return []
+    try:
+        rows = query(god_id=god_id, limit=MAX_RECENT_ACTIONS)
+    except Exception:
+        _ACTION_WARNINGS.warn(god_id, "recent actions lookup failed for %s", god_id)
+        return []
+    _ACTION_WARNINGS.clear(god_id)
+    if not isinstance(rows, Sequence) or isinstance(rows, str | bytes):
+        return []
+    parsed: list[ActionRecord] = []
+    for row in rows:
+        if isinstance(row, ActionRecord) and row.god_id == god_id:
+            parsed.append(row)
+        elif isinstance(row, Mapping) and row.get("god_id") == god_id:
+            try:
+                parsed.append(ActionRecord.model_validate(row))
+            except ValidationError:
+                continue
+    parsed.sort(key=lambda item: item.seq, reverse=True)
+    return [
+        {
+            "tool": item.tool,
+            "ok": item.ok,
+            "year": item.year,
+            "cost": item.cost,
+        }
+        for item in parsed[:MAX_RECENT_ACTIONS]
+    ]
