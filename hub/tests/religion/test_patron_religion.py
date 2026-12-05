@@ -270,13 +270,12 @@ async def test_failed_kingdom_preserves_current_without_grant(make_hub):
     assert await hub.ledger.balance("nix") == 116
 
 
-@pytest.mark.parametrize("code", [HubErrorCode.BAD_ARGS, HubErrorCode.NOT_FOUND])
-async def test_destroyed_kingdom_clears_auto_and_leaves_full_share(make_hub, code):
+async def test_destroyed_kingdom_clears_auto_and_leaves_full_share(make_hub):
     hub = make_hub(God(), God("nix", 3, 2))
     hub.bridge.convert(1, 3)
     await hub.tick(1)
     await hub.tick(2)
-    hub.bridge.destroyed_kingdoms[1] = code
+    hub.bridge.destroyed_kingdoms[1] = HubErrorCode.BAD_ARGS
     await hub.tick(3)
     await hub.tick(4)
 
@@ -291,6 +290,26 @@ async def test_destroyed_kingdom_clears_auto_and_leaves_full_share(make_hub, cod
         for row in hub.rows("mana")
         if row["kind"] == "religion" and row["year"] >= 3
     ] == [("nix", 6), ("nix", 6)]
+
+
+@pytest.mark.parametrize(
+    "code",
+    [HubErrorCode.NOT_FOUND, HubErrorCode.BRIDGE_UNAVAILABLE, HubErrorCode.GAME_REJECTED],
+)
+async def test_kingdom_read_outage_keeps_the_last_religion(make_hub, code):
+    hub = make_hub(God(), God("nix", 3, 2))
+    hub.bridge.convert(1, 3)
+    await hub.tick(1)
+    await hub.tick(2)
+    hub.bridge.destroyed_kingdoms[1] = code
+    await hub.tick(3)
+
+    assert service.current("ignis").id == 3
+    assert not [
+        row
+        for row in hub.changes()
+        if row["caused_by"] == "ignis" and row["params"]["religion_id"] is None
+    ]
 
 
 async def test_null_patron_kingdom_resolves_once_without_bonus(make_hub):

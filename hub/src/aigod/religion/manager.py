@@ -201,10 +201,10 @@ class ReligionManager:
             try:
                 self._kingdoms[kingdom_id] = await kingdom_religion(self._bridge, kingdom_id)
             except Exception as exc:  # noqa: BLE001 - preserve the last resolution on read errors
-                if isinstance(exc, HubError) and exc.code in (
-                    HubErrorCode.BAD_ARGS,
-                    HubErrorCode.NOT_FOUND,
-                ):
+                # Only BAD_ARGS ("kingdom <id> not found") means the kingdom is gone.
+                # The bridge client raises NOT_FOUND only for an unreadable token
+                # file, which is an outage like BRIDGE_UNAVAILABLE.
+                if isinstance(exc, HubError) and exc.code == HubErrorCode.BAD_ARGS:
                     self._kingdoms[kingdom_id] = None
                     continue
                 logger.debug("kingdom %d religion unavailable", kingdom_id, exc_info=True)
