@@ -115,6 +115,14 @@ Naming (orchestrator, 2026-12-05): folders and namespaces are plural (`AiGodBrid
 
    Use a fake bridge handler for the stats read.
 
+**Decisions (orchestrator, 2026-12-05, before launch)**
+- Bonus timing: one bonus per yearly tick that pays at least one year (`ManaLedger.observe_year` returns `years >= 1`). A jump of several years pays the bonus once, not `years` times (one stats snapshot; money-safe). A repeated year or a world that went back in time pays nothing.
+- Locking: read `aigod_religion_stats` outside the ledger lock, then grant under it. Never hold the ledger lock across a bridge call. Each grant is clamped to `max` at grant time.
+- Auto mode reads the patron kingdom's religion from the same tick (one bridge read per tick for all auto gods, never per god per call). If the read fails, auto gods keep their last religion for that tick and get no bonus.
+- `adopt_religion` uses the normal act-tool pricing pipeline: validate the id (BAD_ARGS, nothing reserved) and the cooldown (RATE_LIMITED, nothing reserved) before the reservation; a failure after the reservation refunds it.
+- `religion_adopted` uses the default importance (30, `config/importance.toml` is not in scope).
+- State across a hub restart (fixed id, cooldown) is not required by this WP; the builder reports where it would live.
+
 **Acceptance**: all tests above; `make check` passes; CONTRACTS sections updated exactly as specified (no other contract changes); `gods.example.toml` and `balance.toml` show the new keys with comments.
 
 **Commands**: `cd hub && uv run pytest -q tests/religion tests/mana tests/rules`; `make check`.
