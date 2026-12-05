@@ -116,6 +116,35 @@ async def test_power_stop_charges_only_work_done_except_deadline(
     assert ledger.open_reservations() == 0
 
 
+@pytest.mark.parametrize("second", ["stop", "error"])
+async def test_area_with_nothing_accepted_refunds_after_a_completed_stamp(
+    money_hub, bridge, monkeypatch, second
+) -> None:
+    """A first stamp that completed with 0 pulses changed nothing, so a later failure refunds."""
+    original = bridge.call
+    power_calls = 0
+
+    async def empty_then_fail(name, args=None):
+        nonlocal power_calls
+        if name != "invoke_power":
+            return await original(name, args)
+        power_calls += 1
+        if power_calls == 1:
+            return {"accepted": False}
+        if second == "stop":
+            return {"stopped": "turn_ended", "accepted_count": 0}
+        raise HubError(HubErrorCode.GAME_REJECTED, "pulse refused")
+
+    monkeypatch.setattr(bridge, "call", empty_then_fail)
+    ledger = money_hub.get("mana_ledger")
+    with pytest.raises(HubError) as error:
+        await call(money_hub, "cast_area", AREA)
+    assert error.value.code == HubErrorCode.GAME_REJECTED
+    assert power_calls == 2
+    assert await ledger.balance("ignis") == 100
+    assert ledger.open_reservations() == 0
+
+
 @pytest.mark.parametrize("changes_traits", [True, False])
 async def test_edit_actor_set_failure_charges_only_if_traits_changed(
     money_hub, bridge, fake_world, monkeypatch, changes_traits

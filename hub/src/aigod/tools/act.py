@@ -372,7 +372,8 @@ async def _sweep(ctx: ToolContext, calls: Sequence[dict[str, Any]]) -> _Sweep:
         try:
             result = await _bridge(ctx, "invoke_power", args)
         except HubError as error:
-            if sweep.completed == 0:
+            # Nothing accepted yet means nothing changed: raise so the pipeline refunds.
+            if sweep.accepted == 0:
                 raise
             sweep.error = {"code": error.code.value, "message": error.message}
             break
@@ -381,7 +382,7 @@ async def _sweep(ctx: ToolContext, calls: Sequence[dict[str, Any]]) -> _Sweep:
             sweep.via = result["via"]
         stopped = _stopped(result)
         if stopped is not None and stopped in SWEEP_STOPS:
-            if sweep.accepted == 0 and sweep.completed == 0:
+            if sweep.accepted == 0:
                 raise _rejected_stop(result, stopped)
             sweep.stopped = stopped
             sweep.error = _stop_error(result, stopped)

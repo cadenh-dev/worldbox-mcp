@@ -151,7 +151,7 @@ async def write_book(ctx: ToolContext, raw_args: BaseModel) -> ToolResult:
             year=year,
             record_rate_limit=ctx.god.role != Role.human,
         )
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         logger.warning("could not save book %s (%s)", book_id, type(exc).__name__)
         return ToolResult(
             {

@@ -1,13 +1,22 @@
 """A game book still costs mana when saving the local text fails."""
 
+import pytest
 from test_act_money_paths import call, rows
 from test_act_money_paths import money_hub as money_hub
 
 from aigod.lore.books.store import BookStore
 
 
+@pytest.mark.parametrize(
+    "failure",
+    [
+        PermissionError("cannot save book text"),
+        UnicodeEncodeError("utf-8", "\ud800", 0, 1, "surrogates not allowed"),
+    ],
+    ids=["permission", "encoding"],
+)
 async def test_book_save_permission_error_keeps_charge_and_skips_bible(
-    money_hub, bridge, fake_world, caplog
+    money_hub, bridge, fake_world, caplog, failure
 ) -> None:
     bible = money_hub.get("bible_store")
     history_before = bible.read_section("history")
@@ -16,7 +25,7 @@ async def test_book_save_permission_error_keeps_charge_and_skips_bible(
         async def save(self, *, book_id, **kwargs):
             listing = await bridge.call("aigod_books_list", {})
             assert any(book["id"] == book_id for book in listing["books"])
-            raise PermissionError("cannot save book text")
+            raise failure
 
     money_hub.set("book_store", FailingStore(bible.data_dir))
     actor = next(actor for actor in fake_world.actors if actor.alive and actor.city_id is not None)
