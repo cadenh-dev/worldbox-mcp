@@ -37,21 +37,23 @@ Order: g15 → r08 → o09. o08 can run at any time; o09 needs o08 and r08, beca
 
 **Objective.** One bridge read that gives, for each living religion, its followers, cities, kingdoms and temples, so the hub can turn faith into mana without walking all units or buildings itself.
 
-**Write scope**: `mods/AiGodBridge/src/Commands/Religion/**` (new), `mods/AiGodBridge/src/Core/Religion/**` (new), `mods/AiGodBridge/tests/AiGodBridge.Tests/Religion/**` (new), `hub/tests/fakes/handlers/religion_stats.py` (new), `docs/plan/CONTRACTS.md` (one new row in §2, the `ReligionStats` shape), `docs/plan/GAME_API.md` (a short "Religion and temples" note).
+**Write scope**: `mods/AiGodBridge/src/Commands/Religions/**` (new), `mods/AiGodBridge/src/Core/Religions/**` (new), `mods/AiGodBridge/src/Game/Religions/**` (new), `mods/AiGodBridge/src/Game/NamespaceCanary.cs` (add the `Religion` and `Building` lines only), `mods/AiGodBridge/tests/AiGodBridge.Tests/Religions/**` (new), `hub/tests/fakes/handlers/aigod_religions.py` (new), `hub/tests/test_fake_religions.py` (new), `docs/plan/CONTRACTS.md` (one new subsection §2.14 with the command row and the `ReligionStats` shape), `docs/plan/GAME_API.md` (a short "Religion and temples" note).
+
+Naming (orchestrator, 2026-12-05): folders and namespaces are plural (`AiGodBridge.Commands.Religions`), like `Kingdoms` and `Actors`. A namespace segment named `Religion` or `Building` would hide the game types of that name; refer to game types as `global::Religion`, `global::Building`, as `Game/MetaObjects/MetaAdapters.cs` does. The fake handler and its test follow the `aigod_<area>.py` / `test_fake_<area>.py` pattern.
 
 **Spec**
 1. **Research first** and write the result into GAME_API.md:
    - how the game tells that a building is a temple (asset id pattern or a building asset flag) in 0.51.2;
    - which religion a temple belongs to. Use the city's religion if the game has one. Otherwise use the religion of the city's kingdom. State which one you used and why.
    - Count only finished temples that still stand. Ruins and construction sites do not count.
-2. New command `aigod_religion_stats`, args `religion_id?` (int), `limit` (1..200, default 50), `offset` (≥ 0). Result: `{items:[ReligionStats], has_more}`. `ReligionStats = {religion_id, name, color_hex?, followers, cities, kingdoms, temples}`, sorted by `religion_id`. All counts are ints ≥ 0. `followers` must match `aigod_meta_get` `population` for the same religion. With `religion_id` set, the result has one item, or `BAD_ARGS "religion <id> not found"`.
+2. New command `aigod_religion_stats`, args `religion_id?` (int), `limit` (1..200, default 50), `offset` (≥ 0). Result: `{items:[ReligionStats], has_more}`. `ReligionStats = {religion_id, name, color_hex?, followers, cities, kingdoms, temples}`, sorted by `religion_id`. All counts are ints ≥ 0. `followers` must match `aigod_meta_get` `population` for the same religion (both use `Religion.countUnits()`, see `Game/MetaObjects/MetaAdapters.cs`). With `religion_id` set, the result has one item, or `BAD_ARGS "religion <id> not found"`.
 3. Main thread only. One pass over cities and buildings per call. Do not build any per-unit list.
 4. Put the counting and paging logic in `src/Core/Religion/` with xUnit tests (temples of two religions, a ruined temple, a city with no religion, paging).
 5. The fake bridge handler returns fixed data for 2 religions, so hub tests can use it.
 
 **Acceptance**: `dotnet build` with 0 errors; `dotnet test` passes with the new Core tests; the fake handler loads (a hub test calls it); CONTRACTS row and GAME_API note added.
 
-**Commands**: `make check-cs`; `cd hub && uv run pytest -q tests/fakes`.
+**Commands**: `make check-cs`; `cd hub && uv run pytest -q tests/test_fake_religions.py tests/test_fake_bridge.py`.
 
 **Live check (human)**: in a world with at least one religion, `aigod_religion_stats` lists it. `followers` equals the religion window's member count, and `temples` equals the number of temples you count on the map for that religion.
 
