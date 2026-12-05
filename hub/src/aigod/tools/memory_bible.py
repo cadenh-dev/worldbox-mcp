@@ -22,10 +22,10 @@ from aigod.memory.bible.store import (
 )
 from aigod.tools._registry import ToolContext, ToolRegistry, ToolResult, ToolSpec
 
-MAX_PROPOSALS_PER_IDENTITY_EPISODE = 20
 DEFAULT_READ_MAX_CHARS = 4000
 READ_MAX_CHARS_RANGE = (200, 20000)
 PROPOSALS_LIMIT_RANGE = (1, 100)
+_EVENT_YEAR_TAIL_BYTES = 256 * 1024
 
 ACCEPT_ROLES = frozenset({Role.narrator, Role.human})
 
@@ -146,22 +146,13 @@ async def bible_propose(ctx: ToolContext, raw_args: BaseModel) -> ToolResult:
     args = cast(BibleProposeArgs, raw_args)
     store = _get_store(ctx)
     section = check_section(args.section)
-    episode_id = ctx.episode.record.episode_id
-    god_id = ctx.god.god_id
-    count = await asyncio.to_thread(store.count_author_episode, god_id, episode_id)
-    if count >= MAX_PROPOSALS_PER_IDENTITY_EPISODE:
-        raise HubError(
-            HubErrorCode.RATE_LIMITED,
-            f"bible proposal limit ({MAX_PROPOSALS_PER_IDENTITY_EPISODE}) reached for "
-            f"{god_id} in episode {episode_id}",
-        )
     year = await _latest_known_year(ctx)
     proposal = await store.propose(
         section=section,
         text=args.text,
-        author=god_id,
+        author=ctx.god.god_id,
         role=ctx.god.role,
-        episode_id=episode_id,
+        episode_id=ctx.episode.record.episode_id,
         year=year,
         wall_time=ctx.clock.now_wall(),
     )
@@ -238,15 +229,15 @@ async def _latest_known_year(ctx: ToolContext) -> int:
 
 
 def _year_from_events_jsonl(path: Path, chunk_size: int = 8192) -> int:
+    """Return the newest nonzero year in complete lines from the last 256 KiB."""
     if not path.is_file():
         return 0
     with path.open("rb") as handle:
         offset = handle.seek(0, os.SEEK_END)
-        if offset == 0:
-            return 0
+        tail_start = max(0, offset - _EVENT_YEAR_TAIL_BYTES)
         remainder = b""
-        while offset > 0:
-            read_start = max(0, offset - chunk_size)
+        while offset > tail_start:
+            read_start = max(tail_start, offset - chunk_size)
             handle.seek(read_start)
             chunk = handle.read(offset - read_start) + remainder
             offset = read_start

@@ -5,12 +5,13 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from collections import Counter
 
 from aigod.contracts.config import HubConfig
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
-from aigod.memory.bible.store import BibleStore, clean_lore_text
+from aigod.memory.bible.store import MAX_TEXT_LENGTH, BibleStore, normalize_lore_text
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +23,7 @@ MIN_IMPORTANCE = 80
 MAX_LINES_PER_EPISODE = 200
 
 _EPISODE_HEADING_RE = re.compile(r"^## Episode (\S+)$")
+_HISTORY_LINE_RE = re.compile(r"^- Y-?\d+: ")
 
 
 def provide(container: ServiceContainer, config: HubConfig) -> None:
@@ -64,13 +66,14 @@ async def follow_important_events(
     """Append each event with `importance >= min_importance` to `history.md`.
 
     Lines look like `- Y<year>: <text>` under a `## Episode <episode_id>` heading
-    written once per episode. Dedupe by `seq` within the episode; written lines are
-    rebuilt from the episode's section first, so a restart does not duplicate them.
+    written once per episode. Dedupe by `seq` within the episode. On restart, each
+    existing line can match one replayed event.
     At most `max_lines_per_episode` lines per episode; past the cap, or when the
     section is full, the logger stops and logs once.
     """
     episode_id = episode.record.episode_id
-    written_lines, line_count = _scan_episode_section(store, episode_id)
+    replay_lines = _scan_episode_section(store, episode_id)
+    line_count = replay_lines.total()
     seen_seqs: set[int] = set()
 
     subscribe = getattr(bus, "subscribe", None)
@@ -83,13 +86,16 @@ async def follow_important_events(
             if stopped:
                 continue
             seq = getattr(event, "seq", None)
-            text = str(getattr(event, "text", "")).strip()
-            if not text:
-                continue
             if seq is not None and seq in seen_seqs:
                 continue
-            line = f"- Y{getattr(event, 'year', 0)}: {clean_lore_text(text)}"
-            if line in written_lines:
+            text = normalize_lore_text(str(getattr(event, "text", "")))
+            if not text:
+                continue
+            if len(text) > MAX_TEXT_LENGTH:
+                text = text[: MAX_TEXT_LENGTH - 1] + "…"
+            line = f"- Y{getattr(event, 'year', 0)}: {text}"
+            if replay_lines[line] > 0:
+                replay_lines[line] -= 1
                 if seq is not None:
                     seen_seqs.add(seq)
                 continue
@@ -113,7 +119,6 @@ async def follow_important_events(
                     stopped = True
                     continue
                 raise
-            written_lines.add(line)
             if seq is not None:
                 seen_seqs.add(seq)
             line_count += 1
@@ -123,21 +128,16 @@ async def follow_important_events(
             await aclose()
 
 
-def _scan_episode_section(store: BibleStore, episode_id: str) -> tuple[set[str], int]:
-    """Return `(written bullet lines, their count)` from the episode's section.
-
-    A seq counts as seen when its rendered line is already present, because events
-    are immutable per seq within an episode.
-    """
+def _scan_episode_section(store: BibleStore, episode_id: str) -> Counter[str]:
+    """Count the auto-history lines already written for this episode."""
     content = store.read_section(HISTORY_SECTION)
     in_section = False
-    bullets: list[str] = []
-    for raw_line in content.split("\n"):
-        stripped = raw_line.rstrip("\r").strip()
-        heading = _EPISODE_HEADING_RE.fullmatch(stripped)
+    lines: Counter[str] = Counter()
+    for line in content.splitlines():
+        heading = _EPISODE_HEADING_RE.fullmatch(line.rstrip())
         if heading is not None:
             in_section = heading.group(1) == episode_id
             continue
-        if in_section and stripped.startswith("- "):
-            bullets.append(stripped)
-    return set(bullets), len(bullets)
+        if in_section and _HISTORY_LINE_RE.match(line):
+            lines[line] += 1
+    return lines

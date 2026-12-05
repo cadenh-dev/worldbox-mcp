@@ -81,6 +81,25 @@ def test_section_files_created_with_heading_on_first_write(tmp_path: Path) -> No
     assert store.read_section("rules") == "# Rules\n\n- no gods above the world\n"
 
 
+async def test_history_episode_heading_matches_full_id(tmp_path: Path) -> None:
+    store = BibleStore(tmp_path / "data")
+    await store.append_history_line(EPISODE + "0", "- Y1: First episode")
+    await store.append_history_line(EPISODE, "- Y2: Second episode")
+    await store.append_history_line(EPISODE, "- Y3: Still the second episode")
+
+    assert store.read_section("history").splitlines() == [
+        "# History",
+        "",
+        f"## Episode {EPISODE}0",
+        "",
+        "- Y1: First episode",
+        f"## Episode {EPISODE}",
+        "",
+        "- Y2: Second episode",
+        "- Y3: Still the second episode",
+    ]
+
+
 def test_unknown_section_raises_bad_args_listing_sections(tmp_path: Path) -> None:
     store = BibleStore(tmp_path / "data")
     with pytest.raises(HubError) as excinfo:

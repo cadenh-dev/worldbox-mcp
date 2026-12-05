@@ -83,8 +83,9 @@ class RecordingBridge:
 
 
 class _FakeStream:
-    def __init__(self, queue: asyncio.Queue) -> None:
+    def __init__(self, queue: asyncio.Queue, unsubscribe: Callable[[], None]) -> None:
         self._queue = queue
+        self._unsubscribe = unsubscribe
         self._closed = False
 
     def __aiter__(self) -> _FakeStream:
@@ -99,6 +100,8 @@ class _FakeStream:
         return item
 
     async def aclose(self) -> None:
+        if not self._closed:
+            self._unsubscribe()
         self._closed = True
 
 
@@ -108,10 +111,15 @@ class FakeBus:
     def __init__(self) -> None:
         self._subs: list[tuple[Callable[[Event], bool], asyncio.Queue]] = []
 
+    @property
+    def subscriber_count(self) -> int:
+        return len(self._subs)
+
     def subscribe(self, predicate: Callable[[Event], bool] | None = None) -> _FakeStream:
         queue: asyncio.Queue = asyncio.Queue()
-        self._subs.append((predicate or (lambda event: True), queue))
-        return _FakeStream(queue)
+        subscription = (predicate or (lambda event: True), queue)
+        self._subs.append(subscription)
+        return _FakeStream(queue, lambda: self._subs.remove(subscription))
 
     async def publish(self, event: Event) -> None:
         for predicate, queue in self._subs:

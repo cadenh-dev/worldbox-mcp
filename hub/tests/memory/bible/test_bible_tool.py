@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from aigod.core.app import build_app
 from aigod.core.testing import FixedClock, write_test_importance
 from aigod.gods.registry import DASHBOARD_TOKEN_ENV
 from aigod.memory.bible import MAX_OPEN_PROPOSALS, SECTIONS, BibleStore
-from aigod.tools import load_all
+from aigod.tools import load_all, memory_bible
 
 _GODS_TOML = """\
 [[god]]
@@ -323,6 +324,48 @@ async def test_propose_per_identity_episode_limit(bible_app) -> None:
     assert excinfo.value.code == HubErrorCode.RATE_LIMITED
 
 
+async def test_concurrent_proposes_share_the_last_identity_slot(
+    bible_app, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    container = bible_app.container
+    pipeline = container.get("tool_pipeline")
+    ignis = _identities(bible_app)["ignis"]
+    for idx in range(19):
+        await pipeline.call(
+            ignis, "bible_propose", {"section": "places", "text": f"Place {idx}"}, via="mcp"
+        )
+
+    # Ensure both tool calls reach the year lookup before either can write.
+    both_ready = asyncio.Event()
+    arrivals = 0
+
+    async def wait_for_both(_ctx) -> int:
+        nonlocal arrivals
+        arrivals += 1
+        if arrivals == 2:
+            both_ready.set()
+        await asyncio.wait_for(both_ready.wait(), timeout=5)
+        return 0
+
+    monkeypatch.setattr(memory_bible, "_latest_known_year", wait_for_both)
+    results = await asyncio.gather(
+        *(
+            pipeline.call(
+                ignis, "bible_propose", {"section": "places", "text": f"Last {idx}"}, via="mcp"
+            )
+            for idx in range(2)
+        ),
+        return_exceptions=True,
+    )
+
+    errors = [result for result in results if isinstance(result, Exception)]
+    assert len(errors) == 1
+    assert isinstance(errors[0], HubError)
+    assert errors[0].code == HubErrorCode.RATE_LIMITED
+    store: BibleStore = container.get("bible_store")
+    assert len(store.read_proposals()) == 20
+
+
 async def test_propose_open_cap_200_rate_limited(bible_app) -> None:
     container = bible_app.container
     pipeline = container.get("tool_pipeline")
@@ -437,3 +480,12 @@ async def test_latest_known_year_is_zero_without_event_bus(tmp_path: Path) -> No
         episode=SimpleNamespace(path=tmp_path),
     )
     assert await _latest_known_year(ctx) == 0
+
+
+def test_year_lookup_ignores_events_outside_bounded_tail(tmp_path: Path) -> None:
+    events_path = tmp_path / "events.jsonl"
+    older = make_event(1, "city_new", "City founded", year=15).model_dump_json()
+    unknown = make_event(2, "god_spoke", "Unknown year", year=0).model_dump_json()
+    events_path.write_text(older + "\n" + (unknown + "\n") * 1400, encoding="utf-8")
+    assert events_path.stat().st_size - len(older) > 256 * 1024
+    assert memory_bible._year_from_events_jsonl(events_path) == 0

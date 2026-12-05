@@ -32,6 +32,7 @@ SECTIONS = ("factions", "gods", "history", "places", "rules")
 SECTION_CAP = 50_000
 MAX_TEXT_LENGTH = 1000
 MAX_OPEN_PROPOSALS = 200
+MAX_PROPOSALS_PER_IDENTITY_EPISODE = 20
 MAX_DECIDED_KEPT = 500
 PROPOSALS_FILENAME = "proposals.json"
 
@@ -68,16 +69,19 @@ def section_heading(section: str) -> str:
     return f"# {section.capitalize()}"
 
 
-def clean_lore_text(value: object) -> str:
-    """Clean proposal/event text: strip, collapse whitespace, escape a leading `#`.
+def normalize_lore_text(text: str) -> str:
+    """Strip and collapse whitespace, then escape a leading `#`."""
+    collapsed = " ".join(text.split())
+    if collapsed.startswith("#"):
+        return "\\" + collapsed
+    return collapsed
 
-    The result is 1..1000 characters after cleaning.
-    """
+
+def clean_lore_text(value: object) -> str:
+    """Normalize proposal text and require 1..1000 characters."""
     if not isinstance(value, str):
         raise ValueError("text must be a string")
-    collapsed = " ".join(value.split())
-    if collapsed.startswith("#"):
-        collapsed = "\\#" + collapsed[1:]
+    collapsed = normalize_lore_text(value)
     if not collapsed:
         raise ValueError(f"text must be 1..{MAX_TEXT_LENGTH} characters after cleaning")
     if len(collapsed) > MAX_TEXT_LENGTH:
@@ -329,7 +333,7 @@ class BibleStore:
         path = self.section_path("history")
         content = self._read_section_file(path)
         lines: list[str] = []
-        if content == "" or heading not in content:
+        if re.search(rf"^{re.escape(heading)}[^\S\n]*$", content, re.MULTILINE) is None:
             lines.append(heading)
             lines.append("")
         lines.append(line)
@@ -366,6 +370,15 @@ class BibleStore:
             raise HubError(
                 HubErrorCode.RATE_LIMITED,
                 f"{MAX_OPEN_PROPOSALS} open bible proposals reached; wait for a decision",
+            )
+        author_count = sum(
+            1 for item in proposals if item.author == author and item.episode_id == episode_id
+        )
+        if author_count >= MAX_PROPOSALS_PER_IDENTITY_EPISODE:
+            raise HubError(
+                HubErrorCode.RATE_LIMITED,
+                f"bible proposal limit ({MAX_PROPOSALS_PER_IDENTITY_EPISODE}) reached for "
+                f"{author} in episode {episode_id}",
             )
         next_number = max((int(item.proposal_id[1:]) for item in proposals), default=0) + 1
         proposal = Proposal(

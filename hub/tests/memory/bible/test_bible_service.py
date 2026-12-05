@@ -159,6 +159,91 @@ async def test_seq_dedupe_after_restart(tmp_path: Path) -> None:
     )
 
 
+async def test_same_text_events_with_distinct_seqs_are_logged(tmp_path: Path) -> None:
+    store = BibleStore(tmp_path / "data")
+    bus = FakeBus()
+    task = await _run_logger(bus, store, _episode(tmp_path))
+    first = make_event(1, "king_killed", "King slain", importance=90)
+    second = make_event(2, "king_killed", "King slain", importance=90)
+    try:
+        for event in (first, second, first):
+            await bus.publish(event)
+        await bus.publish(make_event(3, "city_destroyed", "City burned", importance=90))
+        await _wait_for(lambda: "- Y10: City burned" in _bullets(store))
+    finally:
+        await _stop(task)
+
+    assert _bullets(store) == ["- Y10: King slain", "- Y10: King slain", "- Y10: City burned"]
+
+
+async def test_restart_consumes_each_existing_copy_once(tmp_path: Path) -> None:
+    store = BibleStore(tmp_path / "data")
+    episode = _episode(tmp_path)
+    line = "- Y10: King slain"
+    for _ in range(2):
+        await store.append_history_line(episode.record.episode_id, line)
+
+    bus = FakeBus()
+    task = await _run_logger(bus, store, episode)
+    try:
+        for seq in (1, 1, 2, 3):
+            await bus.publish(make_event(seq, "king_killed", "King slain", importance=90))
+        await bus.publish(make_event(4, "city_destroyed", "City burned", importance=90))
+        await _wait_for(lambda: "- Y10: City burned" in _bullets(store))
+    finally:
+        await _stop(task)
+
+    assert _bullets(store) == [line, line, line, "- Y10: City burned"]
+
+
+async def test_oversized_event_is_truncated_and_logger_continues(tmp_path: Path) -> None:
+    store = BibleStore(tmp_path / "data")
+    bus = FakeBus()
+    task = await _run_logger(bus, store, _episode(tmp_path))
+    try:
+        long_text = "#\n\t" + "x" * 1497
+        await bus.publish(make_event(1, "king_killed", long_text, importance=90))
+        await bus.publish(make_event(2, "city_destroyed", "City burned", importance=90))
+        await _wait_for(lambda: task.done() or len(_bullets(store)) == 2)
+    finally:
+        await _stop(task)
+
+    assert _bullets(store) == ["- Y10: \\# " + "x" * 996 + "…", "- Y10: City burned"]
+
+
+async def test_cancelling_history_closes_subscription(tmp_path: Path) -> None:
+    store = BibleStore(tmp_path / "data")
+    bus = FakeBus()
+    task = await _run_logger(bus, store, _episode(tmp_path))
+    assert bus.subscriber_count == 1
+    await _stop(task)
+    assert bus.subscriber_count == 0
+
+
+async def test_restart_line_cap_excludes_accepted_proposals(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    store = BibleStore(tmp_path / "data")
+    episode = _episode(tmp_path)
+    await store.append_history_line(episode.record.episode_id, "- Y4: City founded")
+    await store.append_line("history", "- Local lore _(ignis, year 4)_")
+
+    bus = FakeBus()
+    task = await _run_logger(bus, store, episode, max_lines_per_episode=2)
+    try:
+        for seq, body in enumerate(("City founded", "City burned", "King slain"), start=1):
+            await bus.publish(make_event(seq, "world_log", body, year=seq + 3, importance=90))
+        await _wait_for(lambda: any("line cap" in record.message for record in caplog.records))
+    finally:
+        await _stop(task)
+
+    assert _bullets(store) == [
+        "- Y4: City founded",
+        "- Local lore _(ignis, year 4)_",
+        "- Y5: City burned",
+    ]
+
+
 async def test_line_cap_per_episode_stops_logging(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
