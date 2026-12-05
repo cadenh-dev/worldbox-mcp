@@ -347,6 +347,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean`, `set_scene` (OBS scene preset or raw name; NOT_FOUND when OBS is not enabled) | director, human |
 | history, charts (o04) | `show_chart` (meta, ids 1..5, field, from_year?, to_year?, title?, duration_s 3..20 = 8); tool group `history` with explicit roles | director, narrator, human |
 | snapshots (h11) | `snapshots`, `branch_from` | director, human |
+| interviews (p11) | `interview_unit` (event_seq?; free, read-only for the world) | director, narrator, human |
 | lore (l01, l02) | `write_book` (god, narrator, human); `suggest_names` (l02; god, narrator, director, human; free, read-only) | see tools |
 
 Every acting tool accepts an optional `intent` string (§4.1). The `human` role (§8.1) appears in every row: it may use every tool group.
