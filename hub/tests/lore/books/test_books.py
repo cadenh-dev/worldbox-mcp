@@ -647,7 +647,7 @@ async def test_read_book_by_id_list_paging_unknown_and_roles(
     assert not can_use(Role.observer, registry.get("write_book"))
     assert not can_use(Role.director, registry.get("write_book"))
     for role in Role:
-        assert can_use(role, registry.get("read_book"))
+        assert can_use(role, registry.get("read_book")) is (role != Role.audience)
 
 
 async def test_write_book_without_bible_store_still_succeeds(

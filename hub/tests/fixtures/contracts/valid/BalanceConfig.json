@@ -1,4 +1,9 @@
 {
+  "audience": {
+    "start": 100,
+    "max": 200,
+    "regen_per_year": 15
+  },
   "tiers": {
     "free": 0,
     "minor": 0,

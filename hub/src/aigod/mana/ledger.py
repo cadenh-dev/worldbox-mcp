@@ -41,7 +41,7 @@ from aigod.contracts.events import Attribution, Event, EventSource, HubEventType
 from aigod.contracts.logs import ManaEntry, ManaKind
 from aigod.contracts.ports import Clock, EventBus
 from aigod.core.episode import JsonlWriter
-from aigod.gods.registry import HUMAN_GOD_ID, GodIdentity
+from aigod.gods.registry import AUDIENCE_GOD_ID, HUMAN_GOD_ID, GodIdentity
 from aigod.mana import pricing
 from aigod.mana.pricing import OwnerAt
 
@@ -72,14 +72,15 @@ class GodLookup(Protocol):
 
 
 @dataclass(frozen=True, slots=True)
-class _HumanRef:
-    """Costing identity of the dashboard human: no patron kingdom."""
+class _SyntheticRef:
+    """Costing identity for a caller without a patron kingdom."""
 
-    role: Role = Role.human
+    role: Role
     patron_kingdom_id: int | None = None
 
 
-HUMAN_REF = _HumanRef()
+HUMAN_REF = _SyntheticRef(Role.human)
+AUDIENCE_REF = _SyntheticRef(Role.audience)
 
 
 @dataclass
@@ -104,9 +105,8 @@ class ManaLedger:
     """`ManaLedger` for the hub: balances, reservations, cooldowns, regen.
 
     Balances start at `mana.start` of each god that has a `mana` pool in
-    `gods.toml` and never exceed `mana.max`. A god without a pool, and every
-    non-god role, pays 0. The human is answered before any registry lookup,
-    because `GodRegistry.get("human")` raises NOT_FOUND.
+    `gods.toml`. The human and audience have separate optional pools.
+    Callers without a pool pay 0. Every pool is capped at its maximum.
     """
 
     def __init__(
@@ -120,6 +120,7 @@ class ManaLedger:
         clock: Clock | None = None,
         human_uses_mana: bool = False,
         human_pool: ManaPool | None = None,
+        audience_pool: ManaPool | None = None,
         monotonic: Callable[[], float] = time.monotonic,
     ) -> None:
         self._balance = balance
@@ -147,6 +148,9 @@ class ManaLedger:
         if human_uses_mana and human_pool is not None:
             self._pools[HUMAN_GOD_ID] = human_pool
             self._balances[HUMAN_GOD_ID] = human_pool.start
+        if audience_pool is not None:
+            self._pools[AUDIENCE_GOD_ID] = audience_pool
+            self._balances[AUDIENCE_GOD_ID] = audience_pool.start
 
     # Reading.
 
@@ -200,7 +204,7 @@ class ManaLedger:
         return self._quote(god, tool, args, price_key=price_key, units=units, remember=False)
 
     async def balance(self, god: str) -> int:
-        """Current mana. Answers for gods, observers, and `human`."""
+        """Current mana for configured and synthetic callers."""
         self._costed_god(god)
         return self._balances.get(god, 0)
 
@@ -230,6 +234,8 @@ class ManaLedger:
 
     async def reserve(self, god: str, amount: int, tool: str, ref_seq: int | None = None) -> str:
         """Hold `amount` for `tool`. Raises COOLDOWN or INSUFFICIENT_MANA."""
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
+            raise HubError(HubErrorCode.BAD_ARGS, "reserved mana must be a whole number >= 0")
         async with self._lock:
             self._costed_god(god)
             pool = self._pool_for(god)
@@ -384,16 +390,20 @@ class ManaLedger:
     def _costed_god(self, god_id: str) -> pricing.CostedGod | None:
         """Costing identity, or None for a caller that does not spend mana.
 
-        The human is answered first: `registry.get("human")` raises NOT_FOUND.
+        Synthetic callers are resolved before looking in the registry.
         """
         if god_id == HUMAN_GOD_ID:
             return HUMAN_REF if HUMAN_GOD_ID in self._pools else None
+        if god_id == AUDIENCE_GOD_ID:
+            return AUDIENCE_REF if AUDIENCE_GOD_ID in self._pools else None
         identity = self._registry.get(god_id)
         return identity if identity.god_id in self._pools else None
 
     def _pool_for(self, god_id: str) -> ManaPool | None:
         if god_id == HUMAN_GOD_ID:
             return self._pools.get(HUMAN_GOD_ID) if self._human_uses_mana else None
+        if god_id == AUDIENCE_GOD_ID:
+            return self._pools.get(AUDIENCE_GOD_ID)
         self._registry.get(god_id)
         return self._pools.get(god_id)
 
@@ -478,6 +488,8 @@ class ManaLedger:
     def _enabled(self, god_id: str) -> bool:
         if god_id == HUMAN_GOD_ID:
             return self._human_uses_mana
+        if god_id == AUDIENCE_GOD_ID:
+            return AUDIENCE_GOD_ID in self._pools
         return self._registry.is_enabled(god_id)
 
     async def _record(self, god_id: str, kind: ManaKind, amount: int, ref_seq: int | None) -> None:

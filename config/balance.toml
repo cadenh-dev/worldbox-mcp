@@ -50,3 +50,8 @@ major = 30
 
 [destructive]    # these trigger a pre-action snapshot (h11)
 powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
+
+[audience]      # Mana for poll winners.
+start = 100
+max = 200
+regen_per_year = 15

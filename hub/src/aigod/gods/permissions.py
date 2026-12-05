@@ -16,6 +16,7 @@ from typing import Protocol
 from aigod.contracts.common import Role
 
 ROLE_GROUPS: dict[Role, frozenset[str]] = {
+    Role.audience: frozenset({"act"}),
     Role.god: frozenset(
         {
             "observe",
@@ -91,5 +92,5 @@ class ToolPermission(Protocol):
 def can_use(role: Role, spec: ToolPermission) -> bool:
     """True when `role` may call the tool described by `spec`."""
     if spec.roles is not None:
-        return role in spec.roles
+        return role != Role.audience and role in spec.roles
     return spec.group in ROLE_GROUPS[role]
