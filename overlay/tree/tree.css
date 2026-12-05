@@ -1,0 +1,189 @@
+/* 1920x1080 transparent dynasty family tree scene for OBS. */
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+  overflow: hidden;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+#stage {
+  position: relative;
+  width: 1920px;
+  height: 1080px;
+  background: transparent;
+  transform-origin: top left;
+}
+
+#tree-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.tree-edge {
+  fill: none;
+  stroke: rgba(173, 184, 209, 0.56);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: opacity 300ms ease;
+}
+
+.tree-edge.is-entering {
+  animation: tree-fade-in 380ms ease both;
+  animation-delay: var(--row-delay, 0ms);
+}
+
+.tree-edge.is-exiting {
+  animation: tree-fade-out 300ms ease forwards;
+}
+
+.tree-node {
+  transition: transform 400ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.tree-node-body.is-entering {
+  animation: tree-node-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: var(--row-delay, 0ms);
+}
+
+.tree-node-body.is-exiting {
+  animation: tree-fade-out 300ms ease forwards;
+}
+
+.tree-card {
+  fill: rgba(24, 29, 42, 0.92);
+  stroke: #5b6c92;
+  stroke-width: 2;
+  transition: fill 250ms ease, stroke 250ms ease, opacity 250ms ease;
+}
+
+.tree-node.is-king .tree-card {
+  fill: rgba(36, 31, 22, 0.94);
+  stroke: #eab308;
+  stroke-width: 2.5;
+}
+
+.tree-node.is-root .tree-card {
+  stroke-width: 3;
+  filter: drop-shadow(0 0 10px rgba(234, 179, 8, 0.35));
+}
+
+.tree-node.is-root:not(.is-king) .tree-card {
+  stroke: #7ca7f5;
+  filter: drop-shadow(0 0 10px rgba(124, 167, 245, 0.32));
+}
+
+.tree-node.is-dead {
+  opacity: 0.62;
+}
+
+.tree-node.is-dead .tree-card {
+  fill: rgba(25, 26, 30, 0.78);
+  stroke: #494b54;
+  filter: none;
+}
+
+.tree-name {
+  fill: #f4f2ec;
+  font-size: 16px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.tree-node.is-dead .tree-name {
+  fill: #a1a4ad;
+  font-weight: 500;
+}
+
+.tree-crown {
+  fill: #f5c542;
+  stroke: #8a6207;
+  stroke-width: 0.9;
+}
+
+.tree-node.is-dead .tree-crown {
+  fill: #9b8c59;
+  stroke: #5a5238;
+}
+
+.tree-dead-mark {
+  fill: #a1a4ad;
+  font-size: 16px;
+  font-weight: 700;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+#tree-overflow {
+  position: absolute;
+  right: 48px;
+  bottom: 36px;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: rgba(20, 23, 32, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #e4e1d8;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+}
+
+.tree-crown[hidden],
+.tree-dead-mark[hidden],
+#tree-overflow[hidden],
+#tree-error[hidden] {
+  display: none;
+}
+
+#tree-error {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 640px;
+  padding: 20px 28px;
+  border-radius: 12px;
+  background: rgba(20, 22, 30, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f0efec;
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: center;
+  pointer-events: none;
+}
+
+@keyframes tree-node-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes tree-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes tree-fade-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}

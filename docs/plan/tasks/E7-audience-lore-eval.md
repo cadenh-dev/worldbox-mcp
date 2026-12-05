@@ -68,16 +68,46 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ---
 
-## l01-books-authoring — Gods write the books (needs-refine)
+## l01-books-authoring — Gods write the books
 
-| Phase 4 · implementation · 2 · Antigravity Hydrogen (medium) · depends on g09, c06 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 2 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=medium) |
+| Depends on | g09-books, c06-world-bible (also h05's acting-tool pattern) |
+| Read | CONTRACTS.md §2.8 (`aigod_book_create`, `aigod_book_set`, refusals), §2.3 name rule, §8 (lore row, errors), §9.3 (`[tool_tiers]` `write_book`), §10 (`data/books/<book_id>.md`); GAME_API.md §9 (books); `hub/src/aigod/tools/act.py` (acting tool with `price_key`); `aigod.memory.bible.store.BibleStore` (`append_line`, port `bible_store`); `aigod.studio.characters.store.CharacterStore` |
 
-**Objective.** A god or the narrator writes a short book. The hub stores the text. The game gets a matching book object, so units read it in the world.
+**Objective.** A god or the narrator writes a short book. The game gets a real book object (units read it in libraries), the hub keeps the text, and the world bible's history gets an index line.
 
-**Scope sketch**: `lore/books/**`, `tools/lore_books.py`. Tool `write_book(title ≤ 60, text 200..4000 chars, city_id?, kind = history|scripture|poem|tale)` for gods and narrator (CONTRACTS.md §8.2, row "lore"). Calls `aigod_book_create` (g09) and stores `data/world_bible/books/<book_id>.md` with the god, year and title. Publishes `god_action`. Cost tier `minor`. Book text is also added to the world bible `history.md` index (c06).
+**Write scope**: `hub/src/aigod/lore/books/**` (new package), `hub/src/aigod/tools/lore_books.py`, `hub/tests/lore/books/**`. Not `hub/src/aigod/lore/__init__.py`. The orchestrator adds `write_book = "minor"` to `config/balance.toml` (done with this refine).
 
-**Refine questions**: the book `kind` to game `BookTypeAsset` id mapping (read g09's result); one book per god per 10 years?
+**Decisions (Opus refine; CONTRACTS §8.2 and §9.3 updated)**
+- The game picks the book type and title on create (g09); `kind` (`history|scripture|poem|tale`) is hub metadata only, not mapped to a `BookTypeAsset`.
+- The author is a real unit: `write_book` takes `author_actor_id` (a civilized unit with a language and culture in a city with a free book slot; the game refuses otherwise and the refusal passes through as `GAME_REJECTED`). No `city_id` argument.
+- One book per god per 10 in-game years (`GAME_REJECTED` naming the year it is allowed again; year 0 = unknown never blocks and never counts). The human has no limit.
+- Storage follows CONTRACTS §10: `data/books/<book_id>.md` (not under `world_bible/`).
+
+**Spec**
+1. Tool `write_book(author_actor_id, title, text, kind="tale")` in `tools/lore_books.py`: group `lore`, roles god, narrator, human; **acting** with `price_key="write_book"` (tier `minor`; the narrator has no mana pool and pays nothing). `title` 1..40 characters after trimming, no control characters (the game's name rule); `text` 200..4000 characters after cleaning (strip control characters except `
+`, normalize line endings, escape a leading `#` on any line as `\#`). Steps: rate-limit check; `aigod_book_create {author_actor_id}` (failure raises, the pipeline refunds); `aigod_book_set {book_id, name: title}` (on failure keep the game's name, report `renamed: false`); write the file; append the bible index line; return `{book_id, name, game_name, renamed, kind, file}`.
+2. `lore/books/store.py`: `BookStore(data_dir)`; file `data/books/<book_id>.md`: `# <name>` line, an italic line `_<kind> by <author display name>, year <year>; written by <god display name>_`, a blank line, then the text. Atomic write (temp file + `os.replace`, retried on `PermissionError`). `read(book_id)` and `list(limit, offset)` (newest first by file mtime, `{book_id, name, kind, god_id, year}` from a sidecar `data/books/index.json` the store keeps, rewritten atomically under a lock).
+3. Bible index: when the `bible_store` port exists, `append_line("history", "- Y<year>: Book \"<name>\" (<kind>) by <god display name>")` (errors logged, never raised).
+4. Tool `read_book(book_id=None, limit=10, offset=0)` (all roles, free, read-only): with an id → `{book_id, name, kind, god_id, year, text}` (unknown → `NOT_FOUND`); without → `{books, total, has_more}`.
+5. Rate state: last book year per god, kept in `index.json` (survives restarts).
+
+**Acceptance** (each a test; fake bridge with the g09 fake handler, temp data folders, `write_test_importance`)
+- write_book success: create then set called with the right args, the file content exact, the index line in `history.md`, the result shape, the god charged the minor tier.
+- Refusals: create `GAME_REJECTED` (not civilized, no slot) → error, mana unchanged, no file; set failure → `renamed: false`, file uses the game name.
+- Validation: title and text bounds, control characters, `#` escape, kind enum.
+- Rate limit: a second book within 10 years → `GAME_REJECTED` with the year; allowed after; year 0 never blocks; the human is not limited; restart keeps the state.
+- read_book by id and list paging; unknown id `NOT_FOUND`; roles (observer can read, cannot write).
+- No `bible_store` → book still written.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/lore/books`; `make check`.
+
+**Live check (human)**: a god writes a book with a civilized author; the book appears on the language shelf with the given title; `data/books/<id>.md` holds the text.
 
 ---
 

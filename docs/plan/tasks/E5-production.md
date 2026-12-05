@@ -174,12 +174,42 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 **From p01 (2026-12-04)**: same crash fallback as p03: read `cues.jsonl` when `cues.closed.jsonl` is missing.
 
-## p05-timelapse — Political map timelapse (needs-refine)
+## p05-timelapse — Political map timelapse
 
-| Phase 3 · implementation · 3 · Cursor Grok 4.7 (high) · depends on g10, g11 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 3 |
+| Role · depth | implementation · 3 |
+| Target | Cursor · Grok 4.7 (high) → builds on Mistral Vibe DeepSeek V4.1 Flash (thinking=max) per the HANDOFF 2 user rule |
+| Depends on | g10-camera-director, g11-ui-layers (also p07's capture helper and p02's OBS controller) |
+| Read | CONTRACTS.md §2.9, §2.10, §3.1, §9.1 (`[obs.scenes]`), §10 (`images/`, `exports/`); `aigod.studio.thumbnails.capture.capture_atlas` (hide UI, fit world, kingdoms layer, full-size PNG, restore — reuse it, do not edit it); `aigod.studio.obs.controller` (`record_status`, `set_scene`, `current_scene`; container port `"obs_port"`); `aigod.studio.cues.service` (bus-follow pattern); p06's `studio/shorts/render.py` (ffmpeg run pattern: worker thread, cwd, timeout, UTF-8 decoding, no stdin) |
 
-**Objective.** Every N in-game years, briefly: hide UI, fit world, enable the kingdom layer, take a full-size screenshot, restore the view; then render frames to an MP4 with a year counter (ffmpeg drawtext). Frames in `images/timelapse/`. Must not disturb recording: only run while recording is paused or into a separate OBS scene, or when no recording is active (refine).
+**Objective.** Every 10 in-game years, capture the whole political map as a PNG frame; afterwards render the frames into an MP4 with a year counter.
+
+**Write scope**: `hub/src/aigod/studio/timelapse/**` (`__init__.py` exists), `hub/src/aigod/core/commands/timelapse.py`, `hub/tests/studio/timelapse/**`.
+
+**Decisions (Opus refine)**
+- Capturing changes the game view for about 1–2 s. While OBS is recording, the capture runs only behind the OBS scene preset `map` (switch to it, capture, switch back to the scene that was showing); without a `map` preset, or when the switch fails, the frame is skipped and counted. With OBS disabled or not recording, the capture runs directly.
+- The year counter is burned with an ASS subtitle file (like p06), not `drawtext`, so there are no font paths.
+- Constants, no config section: `EVERY_YEARS = 10`, `MIN_GAP_S = 20` wall seconds between captures.
+
+**Spec**
+1. `scheduler.py` (pure): boundary rule like p10 (first observed year > 0 sets the baseline; a capture when `year // 10` grows; year 0 never; a skipped decade still triggers on a later event).
+2. `service.py` (`PRIORITY = 42`): follows the bus; on a boundary (and `MIN_GAP_S` passed, one capture at a time) runs `capture_frame`: decide by OBS state (above); call `capture_atlas(bridge)`; write `images/timelapse/<year:05d>.png` atomically; append `{year, file, wall_time, mode: direct|map_scene}` to `images/timelapse/frames.jsonl`; on skip append `{year, skipped: "recording_without_map_scene"|"scene_switch_failed"|"capture_failed", error?}`. Errors are logged, never raised; the scene is switched back in a `finally`.
+3. `render.py`: `render_timelapse(episode, fps=4, hold_last_s=2.0) -> Path`: frames from `frames.jsonl` (non-skipped, files that exist, sorted by year); none → `HubError(NOT_FOUND)`. ffmpeg concat demuxer list (each frame `duration 1/fps`, the last repeated for `hold_last_s`), scaled to fit 1920×1080 with padding (`scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2`), an ASS file with one event per frame showing `Year <year>` bottom-right, `libx264 -pix_fmt yuv420p -crf 20`, output `exports/timelapse.mp4` (atomic: write to a temp name, then replace). Run like p06 (worker thread, cwd = temp folder, bare file names, timeout 600 s, UTF-8 replace decoding, stdin DEVNULL).
+4. CLI `aigod timelapse render <episode> [--fps N] [--dry-run]` (episode by id or folder like `aigod subtitles`): prints the output path and frame count; `--dry-run` prints the ffmpeg command and the frame list. Exit 1 on `HubError`.
+
+**Acceptance** (each a test; fake bridge, fake OBS controller, fake clock)
+- Scheduler boundary rule cases.
+- Capture modes: no OBS → direct; OBS not recording → direct; recording + `map` preset → scene switched and restored (also when the capture fails); recording without `map` → skipped and logged in `frames.jsonl`; scene switch failure → skipped.
+- Frame file and `frames.jsonl` contents; one capture at a time; `MIN_GAP_S`.
+- Render: concat list and ASS golden strings for 3 frames; ffmpeg args exact; no frames → NOT_FOUND; real ffmpeg end-to-end on 3 tiny generated PNGs, skipped without ffmpeg (output 1920×1080 by ffprobe).
+- CLI `--dry-run` and exit codes.
+- `make check` passes (E2 tests rule for config folders).
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/timelapse`; `make check`.
+
+**Live check (human)**: run an episode through two decades with OBS recording and a `map` scene: two frames appear in `images/timelapse/`, the recording shows the map scene for a moment; `aigod timelapse render` makes a playable MP4.
 
 ---
 
@@ -338,18 +368,72 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ---
 
-## p10-news — News segment writer (needs-refine)
+## p10-news — News segment writer
 
-| Phase 5 · implementation · 2 · Antigravity Hydrogen (medium) · depends on h08, o05 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 2 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=medium) |
+| Depends on | h08-event-bus, o05-ticker (also uses c04's speech queue and o03's title cards) |
+| Read | CONTRACTS.md §3.1, §3.2, §5.2 (SpeechRequest), §9.2 (roles), §11 (`title_card`); `aigod.studio.speech.queue.SpeechQueue.enqueue` (rate limit, `RATE_LIMITED`), `aigod.studio.speech.service` (port `speech_queue`, PRIORITY 35), `aigod.overlay.ticker.core.trim_ticker_text`, `aigod.studio.cues.service` (how a service follows the bus) |
 
-**Objective.** Every N in-game years, write a short "WorldBox Nightly News" bulletin from recent events, voice it with the narrator, and push headlines to the ticker.
+**Objective.** Every 10 in-game years, the narrator reads a short "WorldBox Nightly News" bulletin about the biggest recent events.
+
+**Write scope**: `hub/src/aigod/studio/news/**` (new package), `hub/tests/studio/news/**`.
+
+**Decisions (Opus refine)**
+- No ticker push: o05 owns the ticker and would overwrite it on its next update, and its items already come from important events. The bulletin shows as a `title_card` and the narrator's speech (c04 makes the audio, cue, subtitles and `god_spoke`).
+- No config section: `NEWS_EVERY_YEARS = 10`, `MIN_GAP_S = 120` (wall seconds), `MIN_IMPORTANCE = 50`, `MAX_HEADLINES = 3` are module constants. No LLM: a template behind a `NewsWriter` Protocol.
+
+**Spec**
+1. `bulletin.py` (pure): `pick_headlines(events, max=3)`: events with `importance >= 50`, a non-empty `text`, and `type` not in `{god_spoke, god_action, mana_changed, time_changed, snapshot_taken, character_needed, runner_stopped}`; order by importance desc, then newest (`seq` desc); one headline per `type` + first kingdom id (dedupe repeats). `TemplateNewsWriter.write(year, headlines) -> list[str]`: `"This is WorldBox Nightly News for year <year>."`, one line per headline (`trim_ticker_text(text, 200)`, ending with a period), `"Back to you, gods."`. Every line ≤ 280 characters. No headlines → no bulletin. A custom writer that raises or returns no lines falls back to the template (logged).
+2. `service.py` (`PRIORITY = 40`, after speech): needs `event_bus` and `speech_queue`, and a narrator (first enabled identity with role `narrator`); otherwise logs once and does nothing. A task follows the bus and keeps the events since the last bulletin (at most 500, oldest dropped). On an event whose `year > 0` crosses a boundary (`year // 10` greater than at the last bulletin; the first observed year only sets the baseline, so a start mid-decade waits), and when at least `MIN_GAP_S` passed since the last bulletin (`clock.now_wall()`), it runs one bulletin: send `title_card {title: "WorldBox Nightly News", subtitle: "Year <boundary year>", duration_s: 4, style: "chapter"}` through `overlay_sink` when that port exists, then enqueue the lines in order as the narrator (`SpeechRequest(text, emotion=neutral)`). `enqueue` has a per-speaker rate limit: wait it out (sleep for the queue's limit, from its `RATE_LIMITED` error or a constructor value; retry each line at most 3 times) so the whole bulletin is queued; a line that still fails, or any other `HubError`, stops the bulletin and is logged. Then reset the event buffer. One bulletin runs at a time; a boundary during a running bulletin is skipped.
+3. Nothing is written to disk by this WP (the speech queue writes cues and audio).
+
+**Acceptance** (each a test; fake bus, fake speech queue, fake sink, fake clock)
+- Headline filter, order, dedupe, max 3; template lines exact; 280-char bound; fallback writer.
+- Boundary rule: baseline on the first year, a bulletin at the next decade, none at year 0, none within `MIN_GAP_S`, a skipped year still triggers.
+- Service: title card then the narrator's lines in order; `RATE_LIMITED` retried; another error stops the bulletin; no narrator / no speech queue → no-op; no overlay sink → speech only; the buffer resets.
+- `make check` passes (E2 tests rule for config folders).
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/news`; `make check`.
 
 ---
 
-## p11-interviews — Unit interviews (needs-refine)
+## p11-interviews — Unit interviews
 
-| Phase 5 · implementation · 2 · Antigravity Hydrogen (medium) · depends on g02, c03, g12 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 2 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=medium) |
+| Depends on | g02-actor-editor, c03-tts-engine, g12-markers (also c04's speech pieces and p01's cue log) |
+| Read | CONTRACTS.md §2.3 (`aigod_actor_get`, `ActorDetail`), §2.11 (`bubble` marker), §3.1, §5.3 (Cue), §8 (roles, errors), §10 (`audio/<cue_id>.wav`), §11 (`subtitle`); upstream `query_actors` (`in_rect`, `alive`, `limit`) in `docs/upstream/worldbox-mcp/command-reference.md`; `aigod.studio.speech.queue` (how c04 synthesizes, copies the WAV to `audio/<cue_id>.wav` and records the cue; copy the pattern, do not edit it), `aigod.studio.tts` (`tts_engine` port, `default_voice`, `wav_duration`), `aigod.studio.cues.log.CueLog`, `aigod.overlay.sink` |
 
-**Objective.** Pick a random notable unit near a recent event, write 1–2 in-character lines from its traits, kingdom and recent events, voice them with a generic voice, and show a bubble over the unit.
+**Objective.** On request, pick a living unit near a recent event, write 1–2 in-character lines from its traits, kingdom and that event, voice them with a generic voice, and show a speech bubble over the unit.
+
+**Write scope**: `hub/src/aigod/studio/interviews/**` (new package), `hub/src/aigod/tools/interviews.py`, `hub/tests/studio/interviews/**`.
+
+**Decisions (Opus refine; CONTRACTS §8.2 updated)**
+- Tool-driven, not automatic: `interview_unit(event_seq?)` for director, narrator and human (registered in the existing group `speech` with explicit roles director, narrator, human, like `show_chart`; free, acting=False). The director decides when an interview fits.
+- Upstream `query_actors` and `get_tile` return no actor ids (decided 2026-12-04 after the builder's question). The unit comes first from the event's own living actors (real id via `aigod_actor_get`); only when none is alive, from a `query_actors` row near the event, which has no id: then `actor_id` is null, traits are empty, and the bubble is placed at the row's `x`/`y`.
+- No LLM: lines come from templates keyed by the event type family and the unit's traits, behind an `InterviewWriter` Protocol.
+- Generic voice: the `tts_engine` port with `default_voice(config.tts.engine)`; one voice per species family is a later idea. The speech cue has `god_id` null and `params.speaker` = the unit's name, `params.actor_id`.
+
+**Spec**
+1. Event choice (`pick.py`): `event_seq` given → that event from the bus's recent events (`NOT_FOUND` if gone); else the newest event in the last 50 with `x`/`y` set, `importance >= 40`, and a type not in `{god_action, god_spoke, mana_changed, time_changed, snapshot_taken}`. None → `NOT_FOUND "no recent event to ask about"`.
+2. Unit choice: (a) the living actors among `event.actor_ids` (read each with `aigod_actor_get`; `BAD_ARGS` not found = dead, skip), pick one with `random.Random(event.seq)`; (b) else `query_actors {in_rect: {x, y, w: 17, h: 17} centred on the event (clamped at 0), alive: true, limit: 200}` (the fake's and upstream's rect shape; upper bound exclusive), prefer rows with a `kingdom_id`, pick with `random.Random(event.seq)`; the result is an `IdlessUnit{name, species_id (= asset_id), kingdom_id?, x, y}` with `actor_id` null and no traits. None → `NOT_FOUND "nobody lives near there"`.
+3. Lines (`writer.py`, pure): `TemplateInterviewWriter.write(actor: ActorDetail, kingdom_name: str|None, event) -> list[str]` (1–2 lines, each ≤ 140 chars): an opener chosen by the event family (war, disaster, death of a ruler, new kingdom/city, other) and a second line coloured by one of the unit's traits from a small table (e.g. `brave`, `coward`, `greedy`, `wise`; unknown traits → neutral). Deterministic for `(event.seq, actor.id)`. A custom writer that raises or returns nothing → template (logged).
+4. Voice and output (`service.py` holds an `InterviewService`, `PRIORITY = 41`, port `interviews`): synthesize the joined lines once; copy to `audio/<cue_id>.wav`; add a `speech` cue (`god_id` null, `text`, `x`/`y` of the unit, `params {speaker, actor_id, event_seq, duration_s}`); send an overlay `subtitle {text, speaker, duration_s}` when the `overlay_sink` exists; show `aigod_marker_show {kind: bubble, actor_id (or x, y for an id-less unit), text: first line (≤120), color_hex: "#FFFFFF", duration_s: min(duration, 20)}` (marker errors logged). No `god_spoke` event (it is not a god). One interview at a time (`RATE_LIMITED` while one runs) and at most one per 20 wall seconds.
+5. Tool `interview_unit(event_seq?)` returns `{actor_id (null for an id-less unit), name, kingdom_id?, lines, cue_id, duration_s, event_seq}`. Missing `tts_engine`, `cue_log` or `bridge` → `NOT_FOUND` naming the missing piece.
+
+**Acceptance** (each a test; fake bridge, `null` TTS engine, fake sink)
+- Event choice: given seq, newest qualifying, exclusions, none → NOT_FOUND.
+- Unit choice: event actors first (dead ones skipped); fallback rect clamped, kingdom rows preferred, id-less unit with the bubble at x/y; deterministic pick; empty area → NOT_FOUND.
+- Writer: exact lines for fixed inputs per event family and trait; length bounds; fallback.
+- Output: WAV at `audio/<cue_id>.wav`, the speech cue fields, the subtitle message, the bubble marker (and its error ignored); no `god_spoke`.
+- Limits: concurrent call → RATE_LIMITED; 20 s spacing with a fake clock; roles (a god is refused).
+- `make check` passes (E2 tests rule for config folders).
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/interviews`; `make check`.

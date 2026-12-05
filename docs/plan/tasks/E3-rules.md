@@ -81,16 +81,44 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ---
 
-## r03-prayers — Prayers (needs-refine)
+## r03-prayers — Prayers
 
-| Phase 4 · implementation · 3 · Cursor Grok 4.7 (high) · depends on h12, h06, r01 · contracts §6.4 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 3 |
+| Target | Cursor · Grok 4.7 (high) → builds on Mistral Vibe DeepSeek V4.1 Flash (thinking=max) per the HANDOFF 2 user rule |
+| Depends on | h12-stats-reader, h06-mana, r01-triggers |
+| Read | CONTRACTS.md §3.2 (`prayer`, `prayer_answered`), §4.2 (ManaEntry kind `answer_prayer`), §6.4 (Prayer), §8 (rules row, errors); **money-safety reference: `hub/src/aigod/rules/bets/manager.py`** (lock, shielded finish, payout after save, retry once); `aigod.rules.engine`, `aigod.rules.state`; `aigod.mcp_server.pipeline.ToolPipeline.call` (port `tool_pipeline`) and how `rules/triggers/manager.py` calls it; `aigod.mana.ledger.ManaLedger.price` and `.grant`; `aigod.mana.ownership.OwnershipGrid` (public; make your own instance); `aigod.stats` (`stats_reader` port: `latest`, `series`) and the column names in `hub/tests/fixtures/stats/build_fixture.py` |
 
-**Objective.** Kingdoms in trouble send prayers to their patron god (or any god); gods may answer by acting nearby and gain mana/renown.
+**Objective.** Kingdoms in trouble send prayers; a god may answer by acting inside that kingdom, and gets back half the action's price plus a bonus, and renown.
 
-**Scope sketch**: `rules/prayers/**`, `tools/rules_prayers.py`. Every 5 in-game years, check each kingdom's latest stats (starving/sick/army losses/war deaths) and recent disaster events; create a prayer with need and severity; text from templates (optionally LLM-written later by p-writers). Tools `prayers(open_only)`, `answer_prayer(prayer_id, tool, args)` → runs the action with a 50 % discount, marks answered, grants renown and a mana refund of `severity × 5`. Unanswered prayers expire after 10 years and lower the patron god's renown.
+**Write scope**: `hub/src/aigod/rules/prayers/**` (new package), `hub/src/aigod/tools/rules_prayers.py`, `hub/tests/rules/prayers/**`.
 
-**Refine questions**: thresholds per need; how renown is stored and shown.
+**Decisions (Opus refine; CONTRACTS §3.2 updated)**
+- The "50 % discount" is a **rebate**: the action runs through the normal pipeline at full price (mana checks, cooldowns and refunds stay in one place); after it succeeds, the god is granted `ceil(quote × 0.5) + severity × 5` with ManaEntry kind `answer_prayer`, where `quote` is `ledger.price(...)` for the same call taken just before it.
+- "Nearby" = the action's tile is owned by the prayer's kingdom (own `OwnershipGrid`, refreshed at most every 10 s before the check). A tool call without a tile (`x`/`y`, or the first point of `points`) is refused with `BAD_ARGS "answer with an action at a place in the kingdom"`.
+- Renown: per-god integers in rules state key `prayers` (`renown`), separate from prophecy renown; shown by `prayers()`. +1 to the answering god; −1 (floor 0) to the patron when its kingdom's prayer expires unanswered.
+
+**Spec**
+1. Detection (`detect.py`, pure functions over stats rows): every in-game year where `year % 5 == 0` (rules engine `on_year`), for each kingdom with a stats row: `famine` when `starving / population` ≥ 0.10; `plague` when `sick / population` ≥ 0.05; `war` when the sum of `deaths_weapon` over the last 5 yearly rows ≥ 10 % of population; `monsters` when the sum of `deaths_eaten` over the last 5 rows ≥ 5 %; `disaster` when an event of type `worldlog_disaster_*` (or `god_action` with `params.category == "disaster"`) named the kingdom in the last 5 years (from the engine's events). Severity 1..5 by ratio bands (famine 10/20/30/40/50 %, plague 5/10/20/30/40 %, war and monsters 10/20/30/40/50 % and 5/10/20/30/40 %, disaster 1 + number of such events, max 5). Population 0 or missing → skip. One prayer per kingdom per check: the need with the highest severity (ties: the order famine, plague, war, monsters, disaster); no new prayer when that kingdom already has an open one; at most 20 open prayers overall.
+2. Prayer records (§6.4): `prayer_id` `pr000001`…, `patron_god_id` = the god whose `patron_kingdom_id` is that kingdom (else null), `text` from a template per need with the kingdom name, `expires_year = created_year + 10`. Publish `prayer` (params `prayer_id, kingdom_id, need, severity, patron_god_id?`). On each year tick, open prayers with `year >= expires_year` become `expired` (and lower the patron's renown); `ignored` is not used by this WP.
+3. Tool `prayers(open_only=true, limit=20, offset=0)` (all roles, free): `{prayers, total, has_more, renown: {god_id: int}}`, newest first.
+4. Tool `answer_prayer(prayer_id, tool, args)` (god, human; free itself, `price_key=None`). Money-safety checklist (Sonnet reviews against it):
+   - Under one manager lock: the prayer exists (`NOT_FOUND`), is `open` (`BAD_ARGS`), not being answered by another call (`RATE_LIMITED "being answered"`); `tool` is an acting tool other than `answer_prayer` and the rules tools (`BAD_ARGS`); the tile check passes. Mark it `answering` in memory, take the `quote`, release the lock.
+   - Run `tool_pipeline.call(identity, tool, args, via)` (same via as the outer call). A `HubError` clears `answering` and re-raises; the pipeline has already refunded its own reservation. Cancellation also clears `answering` (in a `finally`).
+   - On success, re-take the lock, set `answered`, `answered_by`, `answered_year`, renown +1, and save rules state (shielded, like `_finish_shielded` in the pipeline). Only after the save succeeds: `ledger.grant(god, rebate, "answer_prayer", ref_seq)`, retried exactly once; a second failure is logged and never raised. The human (no mana pool) gets no rebate.
+   - No mana is ever granted by time alone; expiry only changes state and renown.
+   - Publish `prayer_answered` (params `prayer_id, god_id, tool, rebate, renown`). Return `{prayer_id, result: <the action's data>, rebate, renown}`.
+5. `service.py` (`PRIORITY = 57`): creates the manager, registers it as `"prayers"`; needs `stats_reader`, `mana_ledger`, `tool_pipeline`; without `stats_reader` no prayers are created (logged once).
+
+**Acceptance** (each a test; fake bridge, fake stats reader, temp config folders with `write_test_importance`)
+- Detection: each need at its threshold and bands; highest severity wins with the tie order; skip at population 0; no duplicate open prayer; the 20 cap; only on years divisible by 5.
+- Expiry and patron renown −1 (floor 0); `prayers()` output and paging.
+- answer_prayer: success path (action ran at full price, then the exact rebate granted after the save, renown +1, `prayer_answered`); refused tool / non-acting tool / no tile / tile outside the kingdom → `BAD_ARGS` and no action; a failing action leaves the prayer open and grants nothing; a concurrent second answer → `RATE_LIMITED`; cancellation clears `answering`; a failing save grants nothing; a failing first grant is retried once; the human gets no rebate.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/rules/prayers`; `make check`.
 
 ---
 
@@ -134,27 +162,87 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ---
 
-## r05-scenarios — Scenarios and objectives (needs-refine)
+## r05-scenarios — Scenarios and objectives
 
-| Phase 4 · implementation · 3 · Cursor Grok 4.7 (high) · depends on r01, h11 · contracts §6.6 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 3 |
+| Target | Cursor · Grok 4.7 (high) → builds on Mistral Vibe DeepSeek V4.1 Flash (thinking=max) per the HANDOFF 2 user rule |
+| Depends on | r01-triggers, h11-snapshots |
+| Read | CONTRACTS.md §3.2 (`objective_progress`), §6.1, §6.6, §8.2 (rules row), §10 (`episode.json` `scenario_id`, `exports/scoreboard.json`); `aigod.contracts.config.ScenarioConfig` and `aigod.core.config.load_scenario` (already exist); `aigod.rules.engine.RulesEngine` (`register`, `evaluate`, `publish`, `current_year`), `aigod.rules.state.RulesState`, `aigod.rules.prophecies.service` (service pattern); `aigod.core.commands.serve` and `aigod.core.episode.Episode.create(scenario_id=…)`; upstream `docs/upstream/worldbox-mcp/command-reference.md` rows `generate_world`, `load_world`, `dismiss_window`, `set_speed`, `pause` |
 
-**Objective.** Start an episode from a scenario file (world, gods, speed, length) and score objectives.
+**Objective.** Start an episode from a scenario file (world, gods, speed, length) and score its objectives.
 
-**Scope sketch**: `rules/scenarios/**`, `core/commands/scenario.py`, `tools/rules_objectives.py`, example files in `hub/src/aigod/rules/scenarios/examples/` (`last_pantheon.toml`, `save_the_last_people.toml`, `biggest_empire_by_300.toml`, `sandbox.toml`). CLI `aigod scenario run <id>`: generate or load the world (upstream `generate_world` / `load_world`), dismiss windows, set speed, resolve patrons (`$patron` placeholder), start the episode, stop at `max_years`, write `exports/scoreboard.json`. Tool `objectives()` shows progress.
+**Write scope**: `hub/src/aigod/rules/scenarios/**` (new package, incl. `examples/*.toml`), `hub/src/aigod/core/commands/scenario.py`, `hub/src/aigod/tools/rules_objectives.py`, `hub/tests/rules/scenarios/**`. Not `aigod.contracts` (the `ScenarioConfig` model exists), not `core/commands/serve.py`.
 
-**Refine questions**: what "generate" parameters upstream supports (read command-reference); tie-breaks.
+**Decisions (Opus refine; CONTRACTS §3.2 and §10 updated)**
+- Upstream `generate_world` takes only `zone_x`/`zone_y`. `size` maps to zones: `small` 4×4, `medium` 6×6, `large` 8×8 (any other → `BAD_ARGS`; live check confirms the feel). `template` must be `"default"` (else `BAD_ARGS`). `seed` is recorded in `episode.json` `state.scenario_seed` but the game cannot apply it (say so in the CLI output).
+- Scenario lookup: `<config>/scenarios/<id>.toml`, then the package `examples/<id>.toml`.
+- `check = "at_end"`: evaluated once at the end. `check = "always"`: an achievement, awarded once, the first time it is true (on any event or year tick), with its year.
+- Scoreboard order: points desc, then the earlier year of the god's last award, then god id.
+- The scenario run ends at `start_year + max_years`: score, write the scoreboard, pause the game, log "scenario finished; stop the hub". The hub keeps serving (no self-shutdown).
+
+**Spec**
+1. `rules/scenarios/load.py`: `find_scenario(config_dir, id) -> ScenarioConfig` (lookup above; unknown → `NOT_FOUND` listing the ids found); `expand_objectives(scenario, patrons: dict[god_id, kingdom_id|None]) -> list[BoundObjective{objective_id, god_id, predicate, check, points}]`: `god = "*"` → one per scenario god; `$patron` in any `exists.id` or `stat.id` (and `event.kingdom_id`) is replaced by that god's patron kingdom id; a god without a patron gets the objective marked `unscorable` (0 points, reason in the scoreboard).
+2. Four examples in `examples/`: `sandbox.toml` (no objectives, `max_years = 200`), `last_pantheon.toml` (§6.6 example), `save_the_last_people.toml` (one `always` objective on a city count via `stat`, one `at_end` `exists`), `biggest_empire_by_300.toml` (`at_end` `stat` population of `$patron` ≥ a value; `max_years = 300`). Each loads with `load_scenario` (test).
+3. `rules/scenarios/manager.py` (`ScenarioManager`, registered with the rules engine as `"scenario"`): built only when `episode.json` has `scenario_id`. On start: load the scenario, read patrons from the god registry, record `start_year` (first known year > 0) in rules state key `scenario`. `on_event` / `on_year`: evaluate unawarded `always` objectives with `engine.evaluate`; an award publishes `objective_progress` (params `objective_id, god_id, points, achieved: true, year, final: false`) and saves state. When `year >= start_year + max_years` (once): evaluate `at_end` objectives (no event), publish one `objective_progress` per bound objective with `final: true`, write `exports/scoreboard.json` atomically, call the bridge `pause` (errors logged), mark finished in state. Restart-safe: awards and `finished` come from rules state.
+4. `scoreboard.json`: `{scenario_id, title, start_year, end_year, finished: bool, gods: [{god_id, points, rank, objectives: [{objective_id, points, achieved, year?, unscorable?}]}]}`.
+5. `service.py` (`PRIORITY = 58`, after the other rules): creates the manager when the episode has a `scenario_id`; otherwise nothing.
+6. Tool `objectives()` in `tools/rules_objectives.py` (all roles, free, read-only): `{scenario_id, title, years_left, finished, scoreboard: [...]}` as above; no scenario → `NOT_FOUND`.
+7. CLI `aigod scenario list` (ids and titles from both places) and `aigod scenario run <id> [--slug S]`: load the config and the scenario; every scenario god and the director must be enabled in `gods.toml` with the right role, and every enabled `god`-role identity must be in the scenario (`BAD_ARGS` naming the mismatch). Then through the bridge: `generate_world {zone_x, zone_y}` or `load_world {path: save}`; wait until `aigod_ping.world_loaded` and `list_kingdoms` returns at least one kingdom (poll every 2 s, 120 s timeout → exit 1); `dismiss_window`; `set_speed {speed}`; create the episode with `Episode.create(..., scenario_id=id)` and `state.scenario_seed`; then run the same server as `aigod serve --episode <folder>` (call the serve module's function; do not edit it). `--dry-run` validates and prints the plan without bridge calls.
+
+**Acceptance** (each a test; fake bridge, temp config folders with `write_test_importance`)
+- Lookup order and NOT_FOUND; all four examples load; size→zones and the template/size errors.
+- Objective expansion: `*`, a named god, `$patron` replacement in exists/stat/event leaves, no patron → unscorable.
+- `always` awarded once with its year and an `objective_progress` event; `at_end` only at the end; the end runs once (restart-safe), writes the exact scoreboard (order and tie-breaks) and pauses the game.
+- `objectives()` output; no scenario → NOT_FOUND.
+- CLI: gods mismatch errors; `--dry-run`; `run` calls generate/load, waits for the world (timeout path), dismisses, sets speed, and creates the episode with `scenario_id` (serve start replaced by a stub in tests).
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/rules/scenarios`; `make check`.
+
+**Live check (human)**: `aigod scenario run sandbox` on a running game: a medium world generates, the welcome window closes, speed is x5 (or the file's), the episode folder has `scenario_id`.
 
 ---
 
-## r06-champions — Champions (needs-refine)
+## r06-champions — Champions
 
-| Phase 4 · implementation · 3 · Cursor Grok 4.7 (high) · depends on g02, g04, g12, h05 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 3 |
+| Target | Cursor · Grok 4.7 (high) → builds on Mistral Vibe DeepSeek V4.1 Flash (thinking=max) per the HANDOFF 2 user rule |
+| Depends on | g02-actor-editor, g04-actor-orders, g12-markers, h05-tools-act |
+| Read | CONTRACTS.md §2.3 (`aigod_actor_get`, `aigod_actor_set`, `aigod_actor_traits`, `aigod_traits_list`, `aigod_actor_order` and its notes), §2.11 (markers), §3.2 (`champion_named`, `champion_fell`), §8 (rules row, errors), §9.3 (`[tool_tiers]` `name_champion`, `command_champion`); `aigod.rules.engine.RulesEngine` (`register`, `publish`, `current_year`), `aigod.rules.state.RulesState`, `aigod.rules.prophecies.service` (service pattern); `aigod.tools.act` (how an acting tool is priced through the pipeline with `price_key`); `aigod.studio.characters.store.CharacterStore` (god `color_hex`) |
 
-**Objective.** Each god may name one mortal champion, buff it, and give it standing orders.
+**Objective.** Each god may name one mortal champion, buff it, and give it orders that the hub re-issues until done.
 
-**Scope sketch**: `rules/champions/**`, `tools/rules_champions.py`. `name_champion(actor_id, title)`: costs `major`; sets favorite, renames to "<name>, <title>", adds a god-chosen trait set (max 3 positive traits from a whitelist), shows a label marker. `command_champion(action, x?, y?, target?)`: re-issues `aigod_actor_order` every 5 s for up to 60 s while the order is not done. On champion death publish `champion_named`-pair event `champion_fell` (add to §3.2 when refined) and let the god name a new one after 10 years.
+**Write scope**: `hub/src/aigod/rules/champions/**` (new package), `hub/src/aigod/tools/rules_champions.py`, `hub/tests/rules/champions/**`. The orchestrator adds the two `[tool_tiers]` rows to `config/balance.toml` (done with this refine).
+
+**Decisions (Opus refine; CONTRACTS §3.2 and §9.3 updated)**
+- Money: both tools are acting tools priced only by the pipeline (`price_key` = the tool name, tiers `major` and `minor`). The WP never reserves, grants or refunds mana itself. A failure in the **first** bridge write raises, so the pipeline refunds; later partial failures (a rejected trait, a marker error) still count as success and are reported.
+- Death: detected from `favorite_dead` / `favorite_killed` events naming the champion in `actor_ids` (a champion is a favorite), and on each year tick by `aigod_actor_get` (`BAD_ARGS "… not found"` = dead).
+- Trait whitelist: a module constant of positive actor traits, intersected at call time with `aigod_traits_list(kind="actor")` (cached per episode); unknown ids are dropped and reported. The live check confirms the ids.
+
+**Spec**
+1. `rules/champions/manager.py` (`ChampionManager`, registered with the rules engine as `"champions"`; state in rules state key `champions`: per god `{actor_id, name, title, named_year, state: alive|fallen, fell_year?}` plus a history list). One live champion per god; an actor can be the champion of only one god; after a fall the god may name a new one only when `current_year >= fell_year + 10` (else `GAME_REJECTED` with the year it is allowed). Year 0 (unknown) never unlocks.
+2. `name_champion(actor_id, title, traits=[])` (god, human): `title` 1..24 characters after trimming, no control characters; `traits` at most 3, from the whitelist (`BAD_ARGS` otherwise). Steps: `aigod_actor_get` (alive; dead or unknown → `BAD_ARGS`), `aigod_actor_set {name: "<current name>, <title>" trimmed to 40, favorite: true}` (failure raises → refund), `aigod_actor_traits {add: traits}` (rejections reported), `aigod_marker_show {kind: label, actor_id, text: "<god display name>'s champion", color_hex: the god's sheet color or "#FFD700", duration_s: 8, god_id}` (errors logged). Saves state, publishes `champion_named` (params `god_id, actor_id, name, title, traits`), returns `{actor_id, name, traits_added, traits_rejected}`.
+3. `command_champion(action: go_to|attack|stop, x?, y?, target_actor_id?)` (god, human): argument rules exactly as `aigod_actor_order` (§2.3). No live champion → `NOT_FOUND`. The first order is sent synchronously and its `{accepted, reason}` returned. For `go_to` and `attack`, a background task (one per god; a new command cancels the old one) re-issues the same order every 5 s for up to 60 s, and stops early when done: `go_to` when the champion is within 2 tiles (Chebyshev) of the target; `attack` when the target is dead or gone; either when the champion dies. `stop` sends once and cancels the task. Task errors are logged, never raised; all tasks are cancelled on hub shutdown (`add_shutdown_hook`).
+4. On death (event or year tick, once per champion): state `fallen`, `fell_year`, cancel its order task, publish `champion_fell` (params `god_id, actor_id, name, year, event_seq?`).
+5. Tool `champions()` (all roles, free, read-only): every god's champion and state, plus when a fallen god may name again.
+6. `service.py` (`PRIORITY = 59`).
+
+**Acceptance** (each a test; fake bridge; temp config folders with `write_test_importance`)
+- name_champion: rename and favorite, traits added and rejected, the label marker (and its error ignored), `champion_named`, state saved; dead actor `BAD_ARGS`; one champion per god and per actor; title and trait validation; a failed `aigod_actor_set` leaves mana unchanged (pipeline refund) and saves nothing; the god was charged the `major` tier on success.
+- command_champion: arg errors; no champion `NOT_FOUND`; re-issue every 5 s until done or 60 s (fake clock or patched sleep; no real waiting); early stop for go_to (within 2 tiles) and attack (target dead); a new command cancels the old task; stop; shutdown cancels tasks.
+- Death by event and by year tick, published once; the 10-year cooldown and its error; year 0 never unlocks.
+- `champions()` output; restart restores state.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/rules/champions`; `make check`.
+
+**Live check (human)**: name a champion on a unit, see the new name, favorite star, traits and the label; order it to walk 20 tiles and see it arrive; kill it and see `champion_fell`.
 
 ---
 
