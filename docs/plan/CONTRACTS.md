@@ -344,7 +344,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | speech (c04, c01) | `speak`; `create_character` (c01: god, narrator, director; explicit roles; refused with `GAME_REJECTED` once the caller has a sheet; listed for every allowed role, per-identity hiding is a later registry feature) | god, narrator, director, human |
 | memory (c05, c06) | `journal_write`, `journal_read`, `bible_read`, `bible_propose` | all |
 | rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god, human (list tools: all) |
-| camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean` | director, human |
+| camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean`, `set_scene` (OBS scene preset or raw name; NOT_FOUND when OBS is not enabled) | director, human |
 | history, charts (o04) | `show_chart` (meta, ids 1..5, field, from_year?, to_year?, title?, duration_s 3..20 = 8); tool group `history` with explicit roles | director, narrator, human |
 | snapshots (h11) | `snapshots`, `branch_from` | director, human |
 | lore (l01) | `write_book` | god, narrator, human |
