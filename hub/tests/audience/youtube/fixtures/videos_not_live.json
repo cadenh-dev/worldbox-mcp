@@ -1,0 +1,19 @@
+{
+  "kind": "youtube#videoListResponse",
+  "etag": "fixture-etag-videos-not-live",
+  "items": [
+    {
+      "kind": "youtube#video",
+      "etag": "fixture-etag-video-2",
+      "id": "dQw4w9WgXcQ",
+      "liveStreamingDetails": {
+        "actualStartTime": "2026-12-04T11:30:00Z",
+        "actualEndTime": "2026-12-04T14:00:00Z"
+      }
+    }
+  ],
+  "pageInfo": {
+    "totalResults": 1,
+    "resultsPerPage": 1
+  }
+}
