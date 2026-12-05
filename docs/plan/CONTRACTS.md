@@ -204,7 +204,7 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
 | `importance` | int 0..100 | From `config/importance.toml`; default 30 |
 
 ### 3.2 Hub event types
-`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired` (params: rule_id, god_id, tool, ok, fires, max_fires, state, error_code?, event_seq?; source `rules`, caused_by the owner; r01), `prayer`, `prayer_answered`, `bet_placed`, `bet_settled`, `objective_progress`, `audience_message`, `audience_vote_result`, `champion_named`, `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet)), `runner_stopped` (params: god_id, reason: `god_budget|episode_budget|auth|config|accounting`, detail?; source `hub`, caused_by the god; h14 publishes it when a god's runner loop stops for good; transient provider errors do not stop a loop).
+`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired` (params: rule_id, god_id, tool, ok, fires, max_fires, state, error_code?, event_seq?; source `rules`, caused_by the owner; r01), `prayer` (params: prayer_id, kingdom_id, need, severity, patron_god_id?; source `rules`; r03), `prayer_answered` (params: prayer_id, god_id, tool, rebate, renown; source `rules`; r03), `bet_placed`, `bet_settled`, `objective_progress` (params: objective_id, god_id, points, achieved, year?, final; source `rules`; r05), `audience_message`, `audience_vote_result`, `champion_named` (params: god_id, actor_id, name, title, traits; source `rules`; r06), `champion_fell` (params: god_id, actor_id, name, year, event_seq?; source `rules`; r06), `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet)), `runner_stopped` (params: god_id, reason: `god_budget|episode_budget|auth|config|accounting`, detail?; source `hub`, caused_by the god; h14 publishes it when a god's runner loop stops for good; transient provider errors do not stop a loop).
 
 Attribution category: `params.category` when the tool sets it; otherwise h08 derives it for `cast*` tools from `power_id` with the `[power_categories]` glob table in `config/importance.toml` (power id glob → §3.3 category).
 
@@ -347,6 +347,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean`, `set_scene` (OBS scene preset or raw name; NOT_FOUND when OBS is not enabled) | director, human |
 | history, charts (o04) | `show_chart` (meta, ids 1..5, field, from_year?, to_year?, title?, duration_s 3..20 = 8); tool group `history` with explicit roles | director, narrator, human |
 | snapshots (h11) | `snapshots`, `branch_from` | director, human |
+| speech (p11) | `interview_unit` (event_seq?; free, read-only for the world; registered in group `speech` with explicit roles) | director, narrator, human |
 | lore (l01, l02) | `write_book` (god, narrator, human); `suggest_names` (l02; god, narrator, director, human; free, read-only) | see tools |
 
 Every acting tool accepts an optional `intent` string (§4.1). The `human` role (§8.1) appears in every row: it may use every tool group.
@@ -410,6 +411,7 @@ observe = "free"   speak = "free"   edit_actor = "minor"   equip = "minor"
 set_law = "moderate"   set_age = "cataclysm"   start_war = "major"   incite_rebellion = "major"
 spawn = "minor"   paint = "minor"   order_actor = "minor"   rename = "minor"   cancel_plot = "minor"
 end_war = "moderate"   make_alliance = "moderate"   dissolve_alliance = "moderate"   start_plot = "major"
+name_champion = "major"   command_champion = "minor"   # r06
 # Every acting tool has a row; a tool name with no row and no power price_key is free.
 
 [modifiers]
@@ -446,6 +448,7 @@ episodes/<episode_id>/
   audio/<cue_id>.wav
   images/             timelapse frames, thumbnails
   exports/            highlights.json, subtitles.srt, timeline.otio, timeline.fcpxml, shorts/*.mp4, wiki/
+                      scoreboard.json (r05): {scenario_id, title, start_year, end_year, finished, gods:[{god_id, points, rank, objectives:[{objective_id, points, achieved, year?, unscorable?}]}]}
 data/
   gods/<god_id>/character.json, portraits/*.png, journal.jsonl, summary.md
   world_bible/<section>.md   (factions, gods, history, places, rules; c06)
@@ -477,3 +480,4 @@ Pages subscribe with `{"type": "hello", "page": "overlay|dashboard|tree", "token
 | `GET /api/costs` | `{costs:[{god_id, usd, tokens_in, tokens_out, budget_usd?}]}` |
 | `POST /api/control` | a union on `action`: `{action: "pause"}`, `{action: "resume"}`, `{action: "speed", speed_id}`, `{action: "kill_god", god_id}`, `{action: "revive_god", god_id}`, `{action: "approve", request_id}`, `{action: "reject", request_id}`. `request_id` is a string naming a queued `request_time_change` (h07). |
 | `POST /api/human/act` | `{tool, args}`, run as the `human` role. |
+| `GET /api/family_tree?actor_id=\|kingdom_id=&up=3&down=2` | o07. Bearer = dashboard **or overlay** token (also `?token=`). Exactly one id; `kingdom_id` resolves to its king. `{root_id, kingdom_id?, nodes, edges}` as `aigod_family_tree`. Errors `{error: {code, message}}` with 400/401/404/502/503. |
