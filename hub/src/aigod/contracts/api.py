@@ -67,6 +67,7 @@ class ApiGod(ContractModel):
     mana: int = Field(ge=0)
     mana_max: int = Field(ge=0)
     patron_kingdom_id: int | None = Field(default=None, ge=1)
+    enabled: bool = True
 
 
 class ApiTime(ContractModel):
@@ -187,6 +188,23 @@ ControlUnion = Annotated[
 
 class ControlRequest(RootModel[ControlUnion]):
     """`POST /api/control` body. `action` picks the variant; extra fields are rejected."""
+
+
+class ApiTimeRequest(ContractModel):
+    """One open `request_time_change` item in `GET /api/time_requests`."""
+
+    request_id: str = Field(min_length=1)
+    god_id: GodId
+    action: Literal["pause", "resume", "speed"]
+    speed_id: str | None = Field(default=None, min_length=1)
+    reason: str | None = Field(default=None, min_length=1)
+    wall_time: WallTime
+
+
+class ApiTimeRequests(ContractModel):
+    """`GET /api/time_requests` body."""
+
+    requests: list[ApiTimeRequest]
 
 
 class HumanActRequest(ContractModel):

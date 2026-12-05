@@ -1,0 +1,84 @@
+{
+  "$defs": {
+    "ApiTimeRequest": {
+      "additionalProperties": false,
+      "description": "One open `request_time_change` item in `GET /api/time_requests`.",
+      "properties": {
+        "action": {
+          "enum": [
+            "pause",
+            "resume",
+            "speed"
+          ],
+          "title": "Action",
+          "type": "string"
+        },
+        "god_id": {
+          "pattern": "^[a-z][a-z0-9_]{1,31}$",
+          "title": "God Id",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "request_id": {
+          "minLength": 1,
+          "title": "Request Id",
+          "type": "string"
+        },
+        "speed_id": {
+          "anyOf": [
+            {
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Speed Id"
+        },
+        "wall_time": {
+          "format": "date-time",
+          "title": "Wall Time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "god_id",
+        "action",
+        "wall_time"
+      ],
+      "title": "ApiTimeRequest",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "`GET /api/time_requests` body.",
+  "properties": {
+    "requests": {
+      "items": {
+        "$ref": "#/$defs/ApiTimeRequest"
+      },
+      "title": "Requests",
+      "type": "array"
+    }
+  },
+  "required": [
+    "requests"
+  ],
+  "title": "ApiTimeRequests",
+  "type": "object"
+}
