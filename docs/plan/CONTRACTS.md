@@ -199,12 +199,16 @@ Legend values are strings: asset ids for `terrain` and `biome`, decimal kingdom 
 | `seq` | int | Hub sequence, starts at 1 per episode |
 | `type` | str | WorldLog `asset_id` for game events, or a hub type from §3.2 |
 | `source` | `game\|hub\|rules\|audience\|stats` | |
-| `caused_by` | god_id \| `"nature"` \| null | |
+| `caused_by` | god_id \| `"nature"` \| null | god ids include the synthetic `human` and `audience` (§8.1) |
 | `attribution` | `direct\|heuristic\|none` | D-16 |
 | `importance` | int 0..100 | From `config/importance.toml`; default 30 |
 
 ### 3.2 Hub event types
-`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired` (params: rule_id, god_id, tool, ok, fires, max_fires, state, error_code?, event_seq?; source `rules`, caused_by the owner; r01), `prayer` (params: prayer_id, kingdom_id, need, severity, patron_god_id?; source `rules`; r03), `prayer_answered` (params: prayer_id, god_id, tool, rebate, renown; source `rules`; r03), `bet_placed`, `bet_settled`, `objective_progress` (params: objective_id, god_id, points, achieved, year?, final; source `rules`; r05), `audience_message`, `audience_vote_result`, `champion_named` (params: god_id, actor_id, name, title, traits; source `rules`; r06), `champion_fell` (params: god_id, actor_id, name, year, event_seq?; source `rules`; r06), `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet)), `runner_stopped` (params: god_id, reason: `god_budget|episode_budget|auth|config|accounting`, detail?; source `hub`, caused_by the god; h14 publishes it when a god's runner loop stops for good; transient provider errors do not stop a loop).
+`episode_started`, `episode_ended`, `world_loaded`, `god_action` (params: tool, args, cost, category?; the event also carries `year`, `game_time` and the target tile `x`, `y` (null for tools without a tile) so h08 can attribute effects; the pipeline (h03) fills them; `year` and `game_time` are 0 when the world time could not be read, and consumers treat 0 as unknown), `god_spoke` (params: text, emotion, cue_id), `mana_changed`, `time_changed`, `age_changed` (params: age_id, previous_age_id?; h08 normalizes the game's age log lines to it), `snapshot_taken`, `prophecy_declared`, `prophecy_resolved`, `trigger_fired` (params: rule_id, god_id, tool, ok, fires, max_fires, state, error_code?, event_seq?; source `rules`, caused_by the owner; r01), `prayer` (params: prayer_id, kingdom_id, need, severity, patron_god_id?; source `rules`; r03), `prayer_answered` (params: prayer_id, god_id, tool, rebate, renown; source `rules`; r03), `bet_placed`, `bet_settled`, `objective_progress` (params: objective_id, god_id, points, achieved, year?, final; source `rules`; r05), `audience_message` (params: platform: `twitch|youtube`, user, user_id?, text, command?, args?; source `audience`, caused_by null, attribution `none`; a01, a02; see "Audience events" below), `audience_vote_result` (params: poll_id, question, winner_index, winner_label, tool, args, counts, total_votes, executed, error_code?; source `audience`; a03; see below), `champion_named` (params: god_id, actor_id, name, title, traits; source `rules`; r06), `champion_fell` (params: god_id, actor_id, name, year, event_seq?; source `rules`; r06), `human_action`, `character_needed` (params: god_ids:[str]; c01 publishes it once per episode start for gods without a character sheet)), `runner_stopped` (params: god_id, reason: `god_budget|episode_budget|auth|config|accounting`, detail?; source `hub`, caused_by the god; h14 publishes it when a god's runner loop stops for good; transient provider errors do not stop a loop).
+
+Audience events (a01-a03; user decisions 2026-12-05):
+- `audience_message`: `params.text` is the cleaned chat text: URLs (`http://…`, `https://…`, `www.…`) removed, Unicode control and format characters (categories Cc, Cf) removed, whitespace collapsed, stripped, then cut to 200 characters. A message that is empty after cleaning is dropped. `params.user` is the display name, cleaned the same way and cut to 40 characters; `user_id` is the platform's stable id when known. `Event.text` is `"[<platform>] <user>: <text>"`. `command` and `args` are present only when the cleaned text starts with `[audience].command_prefix` and the first token after it matches `^[A-Za-z0-9_]{1,32}$`: `command` is that token lowercased, `args` the remaining whitespace-separated tokens (at most 8; more are dropped). Otherwise the message is plain chat (no `command`, no `args`). Known commands: `vote <n>` (a03); `pray <god>` and `favor <god>` have no built-in effect: they are events that gods, overlays and rules may read, and no mana moves (`!favor` grants nothing). Importance 10.
+- `audience_vote_result`: `poll_id` (`poll-<n>`, n from 1 per hub run), `question`, `winner_index` (1-based, null when nobody voted), `winner_label`, `tool` and `args` (the winning option's; all three null without a winner), `counts` (one int per option, in option order), `total_votes`, `executed` (true when the winner ran through the pipeline and was committed), `error_code` (the `HubErrorCode` when the pipeline refused the winner; absent otherwise). No votes: no winner, nothing runs. A tie: the lowest index wins. `caused_by` is `audience` when executed, else null; attribution `direct`. Importance 45.
 
 Attribution category: `params.category` when the tool sets it; otherwise h08 derives it for `cast*` tools from `power_id` with the `[power_categories]` glob table in `config/importance.toml` (power id glob → §3.3 category).
 
@@ -219,7 +223,7 @@ Attribution category: `params.category` when the tool sets it; otherwise h08 der
 | `blessing` / `curse` | `king_new`, `king_dead`, `favorite_dead` |
 
 ### 3.4 Default importance (excerpt; full list in `config/importance.toml`)
-`kingdom_destroyed 90`, `king_killed 70`, `diplomacy_war_started 65`, `total_war_started 80`, `city_destroyed 70`, `log_city_revolted 60`, `kingdom_new 55`, `alliance_new 45`, `king_new 40`, `city_new 25`, `worldlog_disaster_* 60`, `god_spoke 35`, `prophecy_resolved 75`.
+`kingdom_destroyed 90`, `king_killed 70`, `diplomacy_war_started 65`, `total_war_started 80`, `city_destroyed 70`, `log_city_revolted 60`, `kingdom_new 55`, `alliance_new 45`, `king_new 40`, `city_new 25`, `worldlog_disaster_* 60`, `god_spoke 35`, `prophecy_resolved 75`, `audience_message 10`, `audience_vote_result 45`.
 
 ## 4. Logs
 
@@ -316,7 +320,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | `BridgePort` | `call(name, args) -> dict`, `health() -> dict` | `aigod.bridge.client` | `fake_bridge` |
 | `Clock` | `now_wall()`, `rec_time() -> float|None` (sync) | `aigod.studio.cues.clock` | `FixedClock` |
 | `EventBus` | `publish(Event)`, `subscribe(filter) -> AsyncIterator[Event]` | `aigod.events.bus` | in-memory |
-| `ManaLedger` | `price(god, tool, args, *, price_key: str\|None = None, units: int = 1) -> int` (sync; patron checks use a cached ownership grid; the pipeline passes the tool's `price_key` and `units = spec.cost_units(validated_params)` or 1; the ledger multiplies by `units`). The human (`god = "human"`) is handled before any registry lookup: price 0 and a no-op reservation unless `human_uses_mana`. `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id) -> None`, `refund(reservation_id) -> None`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None) -> None` | `aigod.mana` | – |
+| `ManaLedger` | `price(god, tool, args, *, price_key: str\|None = None, units: int = 1) -> int` (sync; patron checks use a cached ownership grid; the pipeline passes the tool's `price_key` and `units = spec.cost_units(validated_params)` or 1; the ledger multiplies by `units`). The human (`god = "human"`) is handled before any registry lookup: price 0 and a no-op reservation unless `human_uses_mana`. The audience (`god = "audience"`, a05) is also handled before any registry lookup: it pays from the `[audience]` pool of balance.toml (§9.3), priced like a god with no patron kingdom (tier, radius and pulses; no patron discount; the rival multiplier inside any god's patron kingdom), with its own tier cooldowns and yearly regen; without an `[audience]` pool it pays 0. `reserve(god, amount, tool, ref_seq=None) -> str` (returns a reservation id; checks balance and the tool's tier cooldown), `commit(reservation_id) -> None`, `refund(reservation_id) -> None`, `balance(god) -> int`, `grant(god, amount, kind, ref_seq=None) -> None` | `aigod.mana` | – |
 | `ServiceContainer` | `get(port_name)`, `set(port_name, impl)` (sync) | `aigod.core.container` | plain dict |
 | `TurnGate` | `check(identity, spec) -> None` (raises `NOT_YOUR_TURN`); optional sync `settled(identity, spec, ok: bool) -> None`, called once after the call settles, only for calls that passed `check` (`ok` is true when the action was committed) | `aigod.time` (h07) | – |
 | `DecisionLog` | `next_seq() -> int` (sync), `record(ActionRecord) -> None` | `aigod.decisions` (h10) | – |
@@ -330,13 +334,15 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 ## 8. Hub MCP tools and errors
 
 ### 8.1 Roles
-`god` (acts, spends mana), `director` (time control, camera, cannot act on the world), `narrator` (observe + speak), `observer` (observe only), `human` (everything; no mana unless `human_uses_mana = true`).
+`god` (acts, spends mana), `director` (time control, camera, cannot act on the world), `narrator` (observe + speak), `observer` (observe only), `human` (everything; no mana unless `human_uses_mana = true`), `audience` (a05: the synthetic viewer identity, `god_id = "audience"`).
+
+The `audience` identity has no token: it never authenticates on `/mcp` or `/api`, and `gods.toml` may not use the id `audience` (like `human`). Only the poll manager (a03) calls the tool pipeline with it, in process, with `via = runner`, to run a closed poll's winner. It may use only tools of group `act` whose `roles` is unset (the group table); a tool with its own `roles` set never admits it, even when that set holds every role. It pays mana from the `[audience]` pool (§9.3) with its own tier cooldowns; the turn gate does not apply (it is not role `god`). Its actions are logged and published like any other (`decisions.jsonl` with `god_id = "audience"`, `god_action` with `caused_by = "audience"`).
 
 ### 8.2 Tool list (names gods see)
 | Group (WP) | Tools | Roles |
 |---|---|---|
-| observe (h04) | `world_overview`, `map_summary`, `list_kingdoms`, `list_cities`, `kingdom_detail`, `find_actors`, `actor_detail`, `list_wars`, `list_alliances`, `list_meta`, `family_tree`, `look` (screenshot), `catalog` (powers/actors/traits/items/laws/ages/plots) | all |
-| act (h05) | `cast` (any power; x, y, radius?, pulses?, to?), `cast_path` (power along points), `cast_area` (rect/circle fill), `spawn`, `paint`, `edit_actor` (name/favorite/traits), `equip`, `order_actor`, `set_law`, `set_age`, `start_war`, `end_war`, `make_alliance`, `dissolve_alliance`, `incite_rebellion`, `start_plot`, `cancel_plot`, `rename` | god, human |
+| observe (h04) | `world_overview`, `map_summary`, `list_kingdoms`, `list_cities`, `kingdom_detail`, `find_actors`, `actor_detail`, `list_wars`, `list_alliances`, `list_meta`, `family_tree`, `look` (screenshot), `catalog` (powers/actors/traits/items/laws/ages/plots), `list_plots` (h16b: limit 1..50 = 20, offset; the active plots from `aigod_plots_list`; free) | all |
+| act (h05) | `cast` (any power; x, y, radius?, pulses?, to?), `cast_path` (power along points), `cast_area` (rect/circle fill), `spawn`, `paint`, `edit_actor` (name/favorite/traits), `equip`, `order_actor`, `set_law`, `set_age`, `start_war`, `end_war`, `make_alliance`, `dissolve_alliance`, `incite_rebellion`, `start_plot`, `cancel_plot`, `rename`, `unequip` (h16b: actor_id, slot `weapon|helmet|armor|boots|ring|amulet`), `recolor_kingdom` (h16b: kingdom_id, color_index ≥ 0; the bridge checks the upper bound) | god, human (and `audience` through a poll, §8.1) |
 | time (h07) | `pause`, `resume`, `set_speed` (director, human); `request_time_change` (others) | see D-11 |
 | mana (h06) | `mana_status` | all |
 | events (h09) | `subscribe`, `unsubscribe`, `wait_events` (long poll ≤ 60 s), `recent_events` | all |
@@ -348,6 +354,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | history, charts (o04) | `show_chart` (meta, ids 1..5, field, from_year?, to_year?, title?, duration_s 3..20 = 8); tool group `history` with explicit roles | director, narrator, human |
 | snapshots (h11) | `snapshots`, `branch_from` | director, human |
 | speech (p11) | `interview_unit` (event_seq?; free, read-only for the world; registered in group `speech` with explicit roles) | director, narrator, human |
+| audience (a03) | `poll_open` (question 1..120 chars, options 2..4 of `{label 1..40 chars, tool, args = {}}`, duration_s 20..120 = 60), `poll_close`, `poll_status`; free, not acting. The winner runs later as the `audience` identity (§8.1) | director, human (`poll_status`: all) |
 | lore (l01, l02) | `write_book` (author_actor_id, title, text, kind; acting, tier minor; god, narrator, human), `read_book` (all, free); `suggest_names` (l02; god, narrator, director, human; free, read-only) | see tools |
 
 Every acting tool accepts an optional `intent` string (§4.1). The `human` role (§8.1) appears in every row: it may use every tool group.
@@ -370,7 +377,9 @@ Every acting tool accepts an optional `intent` string (§4.1). The `human` role 
 [images]   backend = "local_file"   model = ""      # model: openai_images only; empty = the backend default
 [timectl]  turns = false   turn_timeout_s = 60   auto_apply_every_s = 30   # h07; D-11
 [runner]   episode_budget_usd = 0.0   models_file = "models.toml"   # h14; optional section (default: absent). The runner refuses to start any god loop unless episode_budget_usd > 0 and every enabled runner god has budget_usd > 0 and no CHOOSE_MODEL placeholder; models_file is relative to the config folder
+[audience] enabled = false   platforms = []   command_prefix = "!"   user_cooldown_s = 5.0   banned_users = []   twitch_channel = ""   youtube_video_id = ""   youtube_mode = "auto"   youtube_poll_interval_s = 5.0   # a01, a02; optional section (absent = these defaults, so chat is off)
 ```
+`[audience]` (`AudienceConfig`, a01): `platforms` is a list of `twitch|youtube` without repeats; `command_prefix` is 1..4 characters with no whitespace; `user_cooldown_s` is finite and >= 0 (one accepted message per user per window); `banned_users` are user names or ids, matched case-insensitively; `twitch_channel` is the broadcaster login (`""` normalizes to null); `youtube_video_id` is an 11-character video id or a `youtube.com/watch?v=`, `youtube.com/live/` or `youtu.be/` URL (`""` normalizes to null; `${ENV}` expands); `youtube_mode` is `auto|official|pytchat` (`auto`: the official YouTube Data API v3 when `YOUTUBE_API_KEY` is set, else pytchat); `youtube_poll_interval_s` is finite and >= 5.0. A chat adapter runs only when `enabled` is true, its platform is listed, its channel or video is set, and its secrets are present; otherwise it logs one INFO line and stays off.
 The hub runs on Windows and Linux (DECISIONS D-17). `"auto"` paths resolve per OS; an explicit path always wins, and `~` and `${ENV}` expand:
 - `game.dir = "auto"`: the first folder that contains `worldbox_Data` among the Steam libraries listed in `libraryfolders.vdf` (Steam root on Windows from `HKCU\Software\Valve\Steam\SteamPath`, default `C:/Program Files (x86)/Steam`; on Linux `~/.local/share/Steam`, then `~/.steam/steam`), each plus `steamapps/common/worldbox`. Not found: the hub still starts; commands that need the game folder fail with a clear message.
 - `game.stats_db = "auto"`: Windows `~/AppData/LocalLow/mkarpenko/WorldBox/stats.s3db`; Linux `~/.config/unity3d/mkarpenko/WorldBox/stats.s3db`.
@@ -413,7 +422,11 @@ spawn = "minor"   paint = "minor"   order_actor = "minor"   rename = "minor"   c
 end_war = "moderate"   make_alliance = "moderate"   dissolve_alliance = "moderate"   start_plot = "major"
 name_champion = "major"   command_champion = "minor"   # r06
 write_book = "minor"   # l01
+unequip = "minor"   recolor_kingdom = "minor"   # h16b
 # Every acting tool has a row; a tool name with no row and no power price_key is free.
+
+[audience]      # a05: mana pool of the audience identity (§8.1); optional (absent: the audience pays 0, with a startup warning)
+start = 100   max = 200   regen_per_year = 15
 
 [modifiers]
 radius_cost_per_unit = 2       # extra mana per radius above 1
@@ -429,7 +442,9 @@ powers = ["tsar_bomba", "grey_goo", "meteorite*", "plague*", "zombie*", "acid*"]
 ```
 
 ### 9.4 Environment variables
-`WORLDBOX_MCP_TOKEN` (optional override), `AIGOD_TOKEN_<GODID>` (per god bearer), `AIGOD_DASHBOARD_TOKEN` (the human, dashboard and overlay pages), `AIGOD_OVERLAY_TOKEN` (overlay pages only, optional), `OBS_PASSWORD`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TWITCH_TOKEN`, `YOUTUBE_API_KEY`. Code reads them; it never logs them.
+`WORLDBOX_MCP_TOKEN` (optional override), `AIGOD_TOKEN_<GODID>` (per god bearer), `AIGOD_DASHBOARD_TOKEN` (the human, dashboard and overlay pages), `AIGOD_OVERLAY_TOKEN` (overlay pages only, optional), `OBS_PASSWORD`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`, `TWITCH_TOKEN`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`, `TWITCH_REFRESH_TOKEN`, `YOUTUBE_API_KEY`. Code reads them; it never logs them.
+
+Twitch (a01, twitchio 3.3.2 EventSub; user decision 2026-12-05): `TWITCH_TOKEN` is the bot account's user access token with the `user:read:chat` scope; `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` belong to the Twitch app that issued it; `TWITCH_REFRESH_TOKEN` is optional (without it the adapter stops cleanly when the token expires). The first three are required for the Twitch adapter to start.
 
 ### 9.5 `config/models.toml` (example: `hub/src/aigod/runner/models.example.toml`; h14)
 One table per model id used in gods.toml `runner` blocks: `[models."<provider>:<model>"]` with `adapter = "openai"|"anthropic"` (default `openai`, the OpenAI-compatible API), `api_key_env` (one of the §9.4 key names), `base_url?`, `output_token_parameter?`, `disable_thinking?`, `max_input_tokens` (int > 0), `input_usd_per_million`, `output_usd_per_million` (finite, >= 0). The runner refuses to start a god whose model has no table.
@@ -484,7 +499,8 @@ data/
 | `ticker` | `items:[{text, importance, year?, god_id?}]` (newest first, at most 8; `year` 0 or absent = unknown; `god_id` is the event's `caused_by` when it is a god, else absent; pages color the dot from the latest `god_state`) |
 | `chart` | `chart_id, title, series:[{name, color_hex, points:[[year, value]]}], duration_s` |
 | `event` | `event: Event` |
-| `clear` | `what: all\|subtitle\|chart\|title_card` |
+| `poll` | a03. `poll_id, question, state: open\|closed, options:[{index (1..4), label, votes}], total_votes, seconds_left (>= 0; 0 when closed), winner_index? (closed only; null when nobody voted), executed? (closed only)`. Sent when a poll opens, at most once per second while votes arrive, and once when it closes |
+| `clear` | `what: all\|subtitle\|chart\|title_card\|poll` |
 
 Pages subscribe with `{"type": "hello", "page": "overlay|dashboard|tree", "token": "<dashboard token>"}` as the first message.
 

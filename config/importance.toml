@@ -63,8 +63,8 @@ prayer_answered = 30
 bet_placed = 30
 bet_settled = 30
 objective_progress = 30
-audience_message = 30
-audience_vote_result = 30
+audience_message = 10
+audience_vote_result = 45
 champion_named = 30
 human_action = 30
 
