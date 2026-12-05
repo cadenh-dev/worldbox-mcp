@@ -2,6 +2,7 @@
 
 import tomllib
 from decimal import Decimal
+from importlib import import_module
 from pathlib import Path
 from typing import Annotated
 
@@ -100,6 +101,13 @@ def validate_config(bench: BenchConfig, directory: Path, hub: HubConfig) -> list
                     ) from exc
                 except LlmRequestError as exc:
                     raise HubError(HubErrorCode.BAD_ARGS, f"{model}: {exc}") from exc
+                try:
+                    import_module(price.adapter)
+                except ImportError as exc:
+                    raise HubError(
+                        HubErrorCode.BAD_ARGS,
+                        f"install the llm extra to use the {price.adapter} adapter",
+                    ) from exc
                 input_costs[model] = price.cost(price.max_input_tokens, 0)
             if input_costs[model] > budgets[budget_seat]:
                 raise HubError(

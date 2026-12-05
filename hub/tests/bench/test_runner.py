@@ -77,7 +77,10 @@ class ScenarioLauncher:
         hub = load_hub_config(config / "hub.toml")
         self.assignments.append(load_gods(config / "gods.toml").god)
         slug = cmd[cmd.index("--slug") + 1]
-        process = FakeProcess(next(self.modes), log)
+        mode = next(self.modes)
+        if mode == "launch-error":
+            raise OSError("fake launch failed")
+        process = FakeProcess(mode, log)
         self.processes.append(process)
         if process.mode == "crash":
             return process
@@ -208,6 +211,57 @@ def test_second_interrupt_forces_stop_and_propagates():
     with pytest.raises(KeyboardInterrupt):
         runner.stop_process(process)
     assert process.killed
+
+
+def test_interrupt_sending_signal_forces_stop_and_propagates(monkeypatch):
+    process = FakeProcess("hang")
+
+    def interrupt(_sig):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(process, "send_signal", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        runner.stop_process(process)
+    assert process.killed
+
+
+def test_interrupted_run_is_recorded_and_skipped_on_resume(configured, monkeypatch):
+    bench, fake = new_runner(configured, ["hang"])
+
+    def interrupt_on_second_poll(seconds):
+        fake.sleep(seconds)
+        if fake.polls == 2:
+            raise KeyboardInterrupt
+
+    monkeypatch.setattr(bench, "sleep", interrupt_on_second_poll)
+    with pytest.raises(KeyboardInterrupt):
+        bench.run(confirmed=True)
+
+    assert fake.processes[0].killed
+    assert fake.logs[0].closed
+    (destination,) = (Path(configured[2].hub.data_dir) / "bench").iterdir()
+    marker = destination / "1" / "run.json"
+    record = RunRecord.model_validate_json(marker.read_bytes())
+    assert record.exit_reason == "killed"
+    assert not record.finished
+    assert record.ended_wall == START + timedelta(seconds=10)
+
+    resumed, resumed_fake = new_runner(configured, ["finish", "crash", "crash"])
+    _, records = resumed.run(confirmed=True, resume=destination)
+    assert records[0] == record
+    assert [Path(log.name).parent.name for log in resumed_fake.logs] == ["2", "3", "4"]
+
+
+def test_launch_error_closes_log_records_exit_and_continues(configured):
+    bench, fake = new_runner(configured, ["launch-error", "finish", "crash", "crash"])
+    destination, records = bench.run(confirmed=True)
+    assert fake.logs[0].closed
+    marker = destination / "1" / "run.json"
+    assert RunRecord.model_validate_json(marker.read_bytes()) == records[0]
+    assert records[0].exit_reason == "exited"
+    assert records[0].episode_id is None
+    assert records[1].exit_reason == "finished"
+    assert len(records) == 4
 
 
 def test_finished_score_counts_when_hub_needs_forced_stop(configured):

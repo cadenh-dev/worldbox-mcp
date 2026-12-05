@@ -87,6 +87,7 @@ predicate = { exists = { meta = "kingdom", id = "$patron" } }
 @pytest.fixture
 def files(tmp_path, monkeypatch):
     monkeypatch.setenv("OPENAI_API_KEY", "present-for-test")
+    monkeypatch.setattr("aigod.bench.config.import_module", lambda _adapter: None)
     directory = tmp_path / "config"
     directory.mkdir()
     (directory / "gods.toml").write_bytes((IGNIS + UNSEATED + NIX).encode())

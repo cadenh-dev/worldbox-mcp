@@ -64,14 +64,14 @@ def launch_process(cmd: list[str], cwd: Path, env: dict[str, str], log: BinaryIO
 
 def stop_process(process: Process) -> bool:
     """Return true if the child needed a forced stop."""
-    if process.poll() is not None:
-        return False
     try:
-        process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
-    except OSError:
-        # The process may have exited between poll and signal.
-        pass
-    try:
+        if process.poll() is not None:
+            return False
+        try:
+            process.send_signal(signal.CTRL_BREAK_EVENT if os.name == "nt" else signal.SIGINT)
+        except OSError:
+            # The process may have exited between poll and signal.
+            pass
         process.wait(timeout=STOP_S)
     except subprocess.TimeoutExpired:
         process.kill()
@@ -178,32 +178,37 @@ class BenchRunner:
             reason: ExitReason = "exited"
             with (folder / "hub.log").open("wb") as log:
                 try:
-                    process = self.launch(cmd, Path.cwd(), dict(os.environ), log)
-                except OSError:
-                    pass
-                else:
                     try:
-                        reason = self._poll(process, episodes, slug, deadline)
-                    finally:
-                        if stop_process(process) and reason != "finished":
+                        process = self.launch(cmd, Path.cwd(), dict(os.environ), log)
+                    except OSError:
+                        pass
+                    else:
+                        try:
+                            try:
+                                reason = self._poll(process, episodes, slug, deadline)
+                            finally:
+                                if stop_process(process) and reason != "finished":
+                                    reason = "killed"
+                        except BaseException:
                             reason = "killed"
-            ended = self.wall()
-
-        episode = _episode(episodes, slug)
-        record = RunRecord(
-            n=run.n,
-            seats=run.seats,
-            episode_id=episode.name if episode else None,
-            slug=slug,
-            started_wall=started,
-            ended_wall=ended,
-            exit_reason=reason,
-            finished=_finished(episode),
-        )
-        try:
-            _copy_outputs(episode, folder)
-        finally:
-            write_json(folder / "run.json", record.model_dump_json(indent=2))
+                            raise
+                finally:
+                    ended = self.wall()
+                    episode = _episode(episodes, slug)
+                    record = RunRecord(
+                        n=run.n,
+                        seats=run.seats,
+                        episode_id=episode.name if episode else None,
+                        slug=slug,
+                        started_wall=started,
+                        ended_wall=ended,
+                        exit_reason=reason,
+                        finished=_finished(episode),
+                    )
+                    try:
+                        _copy_outputs(episode, folder)
+                    finally:
+                        write_json(folder / "run.json", record.model_dump_json(indent=2))
         return record
 
     def _rebase_hub(self, config: Path) -> None:

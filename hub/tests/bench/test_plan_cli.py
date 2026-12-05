@@ -57,6 +57,17 @@ def test_missing_model_key_fails_before_launch(files, capsys, monkeypatch, value
     assert "OPENAI_API_KEY is unset" in error
 
 
+def test_missing_model_adapter_fails_before_launch(files, capsys, monkeypatch):
+    def missing_adapter(adapter):
+        assert adapter == "openai"
+        raise ImportError(adapter)
+
+    monkeypatch.setattr("aigod.bench.config.import_module", missing_adapter)
+    assert bench_run(files, "--yes") == 1
+    assert "BAD_ARGS" in (error := capsys.readouterr().err)
+    assert "install the llm extra to use the openai adapter" in error
+
+
 def test_input_budget_preflight_checks_rotated_assignments(files, capsys):
     path, directory = files
     models = directory / "models.toml"
