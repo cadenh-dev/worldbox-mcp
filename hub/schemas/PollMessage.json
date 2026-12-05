@@ -1,0 +1,118 @@
+{
+  "$defs": {
+    "PollOption": {
+      "additionalProperties": false,
+      "description": "One option in a viewer poll.",
+      "properties": {
+        "index": {
+          "maximum": 4,
+          "minimum": 1,
+          "title": "Index",
+          "type": "integer"
+        },
+        "label": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "votes": {
+          "minimum": 0,
+          "title": "Votes",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index",
+        "label",
+        "votes"
+      ],
+      "title": "PollOption",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "Live viewer poll state.",
+  "properties": {
+    "executed": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Executed"
+    },
+    "options": {
+      "items": {
+        "$ref": "#/$defs/PollOption"
+      },
+      "maxItems": 4,
+      "minItems": 2,
+      "title": "Options",
+      "type": "array"
+    },
+    "poll_id": {
+      "minLength": 1,
+      "title": "Poll Id",
+      "type": "string"
+    },
+    "question": {
+      "maxLength": 120,
+      "minLength": 1,
+      "title": "Question",
+      "type": "string"
+    },
+    "seconds_left": {
+      "minimum": 0,
+      "title": "Seconds Left",
+      "type": "number"
+    },
+    "state": {
+      "enum": [
+        "open",
+        "closed"
+      ],
+      "title": "State",
+      "type": "string"
+    },
+    "total_votes": {
+      "minimum": 0,
+      "title": "Total Votes",
+      "type": "integer"
+    },
+    "type": {
+      "const": "poll",
+      "title": "Type",
+      "type": "string"
+    },
+    "winner_index": {
+      "anyOf": [
+        {
+          "maximum": 4,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Winner Index"
+    }
+  },
+  "required": [
+    "type",
+    "poll_id",
+    "question",
+    "state",
+    "options",
+    "total_votes",
+    "seconds_left"
+  ],
+  "title": "PollMessage",
+  "type": "object"
+}

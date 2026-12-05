@@ -1,0 +1,30 @@
+{
+  "additionalProperties": false,
+  "description": "One option in a viewer poll.",
+  "properties": {
+    "index": {
+      "maximum": 4,
+      "minimum": 1,
+      "title": "Index",
+      "type": "integer"
+    },
+    "label": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+    },
+    "votes": {
+      "minimum": 0,
+      "title": "Votes",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "index",
+    "label",
+    "votes"
+  ],
+  "title": "PollOption",
+  "type": "object"
+}

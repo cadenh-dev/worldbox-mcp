@@ -29,6 +29,7 @@ class ClearTarget(StrEnum):
     subtitle = "subtitle"
     chart = "chart"
     title_card = "title_card"
+    poll = "poll"
 
 
 class OverlayPage(StrEnum):
@@ -143,6 +144,28 @@ class EventMessage(ContractModel):
     event: Event
 
 
+class PollOption(ContractModel):
+    """One option in a viewer poll."""
+
+    index: int = Field(ge=1, le=4)
+    label: str = Field(min_length=1, max_length=40)
+    votes: int = Field(ge=0)
+
+
+class PollMessage(ContractModel):
+    """Live viewer poll state."""
+
+    type: Literal["poll"]
+    poll_id: str = Field(min_length=1)
+    question: str = Field(min_length=1, max_length=120)
+    state: Literal["open", "closed"]
+    options: list[PollOption] = Field(min_length=2, max_length=4)
+    total_votes: int = Field(ge=0)
+    seconds_left: float = Field(ge=0, allow_inf_nan=False)
+    winner_index: int | None = Field(default=None, ge=1, le=4)
+    executed: bool | None = None
+
+
 class ClearMessage(ContractModel):
     """Remove overlay elements."""
 
@@ -167,6 +190,7 @@ OverlayUnion = Annotated[
     | TickerMessage
     | ChartMessage
     | EventMessage
+    | PollMessage
     | ClearMessage
     | HelloMessage,
     Field(discriminator="type"),

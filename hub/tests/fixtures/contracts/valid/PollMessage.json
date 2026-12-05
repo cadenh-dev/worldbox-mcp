@@ -1,0 +1,20 @@
+{
+  "type": "poll",
+  "poll_id": "poll-1",
+  "question": "What happens next?",
+  "state": "open",
+  "options": [
+    {
+      "index": 1,
+      "label": "Rain",
+      "votes": 0
+    },
+    {
+      "index": 2,
+      "label": "Lightning",
+      "votes": 0
+    }
+  ],
+  "total_votes": 0,
+  "seconds_left": 60.0
+}

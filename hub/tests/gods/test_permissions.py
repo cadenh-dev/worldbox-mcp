@@ -26,6 +26,7 @@ GROUP_ROLES: dict[str, frozenset[Role]] = {
     "camera": frozenset({Role.director, Role.human}),
     "snapshots": frozenset({Role.director, Role.human}),
     "lore": frozenset({Role.god, Role.narrator, Role.human}),
+    "audience": frozenset({Role.director, Role.human}),
 }
 
 TIME_REQUEST_ROLES = frozenset({Role.god, Role.narrator, Role.observer})
