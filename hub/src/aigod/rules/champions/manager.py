@@ -148,7 +148,12 @@ class ChampionManager:
             )
             await checkpoint_if_cancelled()
             # Wait for the bridge outcome and finish a confirmed rename before settling mana.
-            result, _ = await _finish_shielded(self._finish_naming(record, args.traits))
+            result, cancelled = await _finish_shielded(self._finish_naming(record, args.traits))
+            if cancelled is not None:
+                task = asyncio.current_task()
+                if task is not None:
+                    task.uncancel()
+                logger.info("completed champion naming for %s after cancellation", god_id)
             return result
         finally:
             del self._claims[god_id]
@@ -163,7 +168,11 @@ class ChampionManager:
         added, rejected = await self._add_traits(record.actor_id, traits)
         await self._show_marker(god_id, record.actor_id)
         async with self._lock:
-            self._check_may_name(god_id, record.actor_id, record.named_year, owns_claim=True)
+            try:
+                self._check_may_name(god_id, record.actor_id, record.named_year, owns_claim=True)
+            except HubError as error:
+                # The claim already makes this confirmed rename exclusive.
+                logger.warning("champion check after rename for %s failed: %s", god_id, error)
             records = {**self._records, god_id: record}
             try:
                 await self._save(self._dump(records, self._history))

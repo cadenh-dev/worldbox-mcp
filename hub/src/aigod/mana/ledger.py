@@ -273,16 +273,18 @@ class ManaLedger:
         async with self._lock:
             reservation = self._open(reservation_id)
             pool = self._pool_for(reservation.god_id)
+            credited = 0
             if not reservation.free and pool is not None:
                 before = self._balances.get(reservation.god_id, 0)
                 after = min(pool.max, before + reservation.amount)
                 self._balances[reservation.god_id] = after
-                if after > before:
-                    await self._record(
-                        reservation.god_id, ManaKind.refund, after - before, reservation.ref_seq
-                    )
+                credited = after - before
             self._release_cooldown(reservation)
             self._settle(reservation_id, reservation, _REFUNDED)
+            if credited > 0:
+                await self._record(
+                    reservation.god_id, ManaKind.refund, credited, reservation.ref_seq
+                )
 
     async def grant(self, god: str, amount: int, kind: str, ref_seq: int | None = None) -> None:
         """Add mana, up to the god's maximum."""

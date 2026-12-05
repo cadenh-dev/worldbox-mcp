@@ -7,12 +7,16 @@ later tool needs it (`war_id`, `alliance_id`, `plot_id`).
 
 `cast_path` and `cast_area` run one `invoke_power` per segment or stamp, in order. The
 first failure raises, so the pipeline refunds the mana. A failure after the first
-success returns `ok: false` with `error`, `completed` and the total: the world already
-changed, so the call counts as acted and the mana stays spent. So does a call the bridge
-stops early (`stopped` of `turn_ended`, `world_changed` or `error`): the sweep ends there and
-`error` carries the bridge's `error_code` and `error_message` (or the `stopped` value).
-A `stopped: deadline` only reports `stopped`; the sweep goes on. `cast` passes `stopped`,
-`error_code` and `error_message` through when the bridge sends them.
+success returns `ok: false` with `error`, `completed` and the total, so the mana stays spent.
+A bridge stop of `turn_ended`, `world_changed` or `error` ends the sweep. If no pulse was
+accepted and no call completed, it raises GAME_REJECTED so the pipeline refunds the mana.
+Otherwise the sweep returns a charged partial result with the stop code and message.
+`cast` also raises GAME_REJECTED for those stops with zero accepted pulses. With accepted
+pulses it returns `ok: false` and keeps the charge, passing through the bridge stop fields.
+A `stopped: deadline` only reports `stopped` and the sweep goes on.
+
+If `edit_actor` changed traits and the following actor set fails, it returns a charged
+partial result with the trait changes and the bridge error.
 
 Bridge errors pass through unchanged (BAD_ARGS carries `detail.did_you_mean`). A bridge
 that lacks a command raises `HubError(INTERNAL, "bridge command missing: <name>")`.
@@ -339,6 +343,14 @@ def _stop_error(result: dict[str, Any], stopped: str) -> dict[str, str]:
     }
 
 
+def _rejected_stop(result: dict[str, Any], stopped: str) -> HubError:
+    detail = {"stopped": stopped}
+    code = result.get("error_code")
+    if isinstance(code, str) and code:
+        detail["bridge_code"] = code
+    return HubError(HubErrorCode.GAME_REJECTED, _stop_error(result, stopped)["message"], detail)
+
+
 @dataclass
 class _Sweep:
     """Outcome of a run of `invoke_power` calls.
@@ -360,7 +372,8 @@ async def _sweep(ctx: ToolContext, calls: Sequence[dict[str, Any]]) -> _Sweep:
         try:
             result = await _bridge(ctx, "invoke_power", args)
         except HubError as error:
-            if sweep.completed == 0:
+            # Nothing accepted yet means nothing changed: raise so the pipeline refunds.
+            if sweep.accepted == 0:
                 raise
             sweep.error = {"code": error.code.value, "message": error.message}
             break
@@ -368,7 +381,9 @@ async def _sweep(ctx: ToolContext, calls: Sequence[dict[str, Any]]) -> _Sweep:
         if sweep.via is None and isinstance(result.get("via"), str):
             sweep.via = result["via"]
         stopped = _stopped(result)
-        if stopped in SWEEP_STOPS:
+        if stopped is not None and stopped in SWEEP_STOPS:
+            if sweep.accepted == 0:
+                raise _rejected_stop(result, stopped)
             sweep.stopped = stopped
             sweep.error = _stop_error(result, stopped)
             break
@@ -399,11 +414,16 @@ async def cast_power(ctx: ToolContext, raw: BaseModel) -> ToolResult:
         "invoke_power",
         _power_args(args.power_id, args.x, args.y, radius=args.radius, pulses=args.pulses, end=end),
     )
+    accepted = _accepted(result)
+    stopped = _stopped(result)
+    if stopped is not None and stopped in SWEEP_STOPS and accepted == 0:
+        raise _rejected_stop(result, stopped)
     return await _reply(
         ctx,
-        _accepted(result),
+        accepted,
+        ok=stopped not in SWEEP_STOPS,
         via=result.get("via"),
-        stopped=_stopped(result),
+        stopped=stopped,
         error_code=result.get("error_code"),
         error_message=result.get("error_message"),
     )
@@ -496,21 +516,32 @@ async def edit_actor(ctx: ToolContext, raw: BaseModel) -> ToolResult:
             traits_args["remove"] = args.remove_traits
         traits = await _bridge(ctx, "aigod_actor_traits", traits_args)
         accepted += len(traits.get("added") or []) + len(traits.get("removed") or [])
-    if args.name is not None or args.favorite is not None:
-        set_args: dict[str, Any] = {"actor_id": args.actor_id}
-        if args.name is not None:
-            set_args["name"] = args.name
-            accepted += 1
-        if args.favorite is not None:
-            set_args["favorite"] = args.favorite
-            accepted += 1
-        await _bridge(ctx, "aigod_actor_set", set_args)
+    updates: dict[str, Any] = {}
+    if args.name is not None:
+        updates["name"] = args.name
+    if args.favorite is not None:
+        updates["favorite"] = args.favorite
+    partial: dict[str, Any] = {}
+    if updates:
+        try:
+            await _bridge(ctx, "aigod_actor_set", {"actor_id": args.actor_id, **updates})
+        except HubError as error:
+            if accepted == 0:
+                raise
+            partial = {
+                "ok": False,
+                "error": {"code": error.code.value, "message": error.message},
+                "completed": ["traits"],
+            }
+        else:
+            accepted += len(updates)
     return await _reply(
         ctx,
         accepted,
         added=traits.get("added") or None,
         removed=traits.get("removed") or None,
         rejected=traits.get("rejected") or None,
+        **partial,
     )
 
 
