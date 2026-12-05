@@ -444,7 +444,7 @@ max_wall_s = 3600                 # per run, 60..86400
 seeds = []                        # recorded only; the game cannot apply a seed
 [seats]                           # god_id -> model id, or {routine = "...", major = "..."}
 ignis = "openai:CHOOSE_MODEL"
-nix = { routine = "deepseek:CHOOSE_MODEL", major = "openai:CHOOSE_MODEL" }
+mira = { routine = "deepseek:CHOOSE_MODEL", major = "openai:CHOOSE_MODEL" }
 ```
 Every seat names a `role = "god"` entry in `gods.toml`; every model exists in `models.toml` and is not a placeholder (else `BAD_ARGS` before any run).
 
@@ -470,7 +470,7 @@ data/
   world_bible/<section>.md   (factions, gods, history, places, rules; c06)
   world_bible/proposals.json   c06 proposals: [{proposal_id, section, text, author, role, episode_id, year, wall_time, state: open|accepted|rejected, decided_by?, decided_wall?}]
   books/<book_id>.md
-  bench/<bench_id>-<UTC stamp>/   v01: bench.json, summary.json, report.html, <n>/{run.json, scoreboard.json, decisions.jsonl, mana.jsonl, runner_usage.jsonl, events.jsonl}
+  bench/<bench_id>-<UTC stamp>/   v01: bench.json, summary.json, report.html, <n>/{run.json, scoreboard.json, decisions.jsonl, mana.jsonl, runner_usage.jsonl, events.jsonl, hub.log}
 ```
 
 ## 11. Overlay websocket messages (`/ws`, JSON, hub → page)
