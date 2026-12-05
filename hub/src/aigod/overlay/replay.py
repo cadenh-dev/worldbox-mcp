@@ -73,18 +73,11 @@ def load_replay(path: str | Path) -> list[Scheduled]:
 
 
 def schedule_record(
-    record: Event | Cue | OverlayMessage | _ReplayedGodState, order: int
+    record: Event | Cue | _ReplayedGodState, order: int
 ) -> tuple[list[Scheduled], int]:
     """Convert one record. `order` is the next free sequence number."""
     if isinstance(record, _ReplayedGodState):
         return [Scheduled(at_s=record.at_s, order=order, message=record.message)], order + 1
-    if isinstance(record, OverlayMessage):
-        if isinstance(record.root, GodStateMessage):
-            return [Scheduled(at_s=0.0, order=order, message=record)], order + 1
-        raise HubError(
-            HubErrorCode.BAD_ARGS,
-            f"unsupported overlay replay type: {record.root.type}",
-        )
     if isinstance(record, Cue):
         return _schedule_cue(record, order)
     return _schedule_event(record, order)

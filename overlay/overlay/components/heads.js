@@ -8,54 +8,64 @@ const RMS_FULL_SCALE = 0.2;
 const SVG_NS = "http://www.w3.org/2000/svg";
 const EMOTIONS = ["neutral", "angry", "pleased", "shocked"];
 const TIER_ORDER = ["cataclysm", "major", "moderate", "minor", "free"];
-const FALLBACK_COLORS = ["#E8572A", "#44AAFF", "#57C878", "#D9A441"];
+const FALLBACK_COLOR_VARS = [
+  "--god-fallback-1",
+  "--god-fallback-2",
+  "--god-fallback-3",
+  "--god-fallback-4",
+];
 
 const PIXEL_ICONS = {
   patron: [
-    [1, 1, 1, 1, "#f2cb68"],
-    [6, 1, 1, 1, "#f2cb68"],
-    [3, 0, 2, 2, "#f2cb68"],
-    [1, 2, 1, 3, "#f2cb68"],
-    [6, 2, 1, 3, "#f2cb68"],
-    [2, 3, 4, 2, "#f2cb68"],
-    [1, 5, 6, 2, "#c89638"],
-    [3, 3, 2, 1, "#e2544a"],
+    [1, 1, 1, 1, "--gold-bright"],
+    [6, 1, 1, 1, "--gold-bright"],
+    [3, 0, 2, 2, "--gold-bright"],
+    [1, 2, 1, 3, "--gold-bright"],
+    [6, 2, 1, 3, "--gold-bright"],
+    [2, 3, 4, 2, "--gold-bright"],
+    [1, 5, 6, 2, "--gold-mid"],
+    [3, 3, 2, 1, "--status-fail"],
   ],
   cataclysm: [
-    [3, 0, 2, 1, "#f2cb68"],
-    [2, 1, 4, 2, "#e2544a"],
-    [1, 3, 6, 3, "#e8572a"],
-    [2, 4, 4, 3, "#f2cb68"],
-    [3, 5, 2, 2, "#fff5cc"],
+    [3, 0, 2, 1, "--gold-bright"],
+    [2, 1, 4, 2, "--status-fail"],
+    [1, 3, 6, 3, "--tier-cataclysm-core"],
+    [2, 4, 4, 3, "--gold-bright"],
+    [3, 5, 2, 2, "--tier-cataclysm-spark"],
   ],
   major: [
-    [4, 0, 2, 2, "#f2cb68"],
-    [3, 2, 2, 1, "#f2cb68"],
-    [1, 3, 5, 2, "#ffe28a"],
-    [3, 5, 2, 1, "#f2cb68"],
-    [2, 6, 2, 2, "#c89638"],
+    [4, 0, 2, 2, "--gold-bright"],
+    [3, 2, 2, 1, "--gold-bright"],
+    [1, 3, 5, 2, "--tier-major-glow"],
+    [3, 5, 2, 1, "--gold-bright"],
+    [2, 6, 2, 2, "--gold-mid"],
   ],
   moderate: [
-    [2, 0, 4, 1, "#72b7ff"],
-    [1, 1, 6, 4, "#44aaff"],
-    [2, 2, 2, 2, "#bfe4ff"],
-    [2, 5, 4, 2, "#2f7ad4"],
-    [3, 7, 2, 1, "#2f7ad4"],
+    [2, 0, 4, 1, "--tier-moderate-light"],
+    [1, 1, 6, 4, "--tier-moderate"],
+    [2, 2, 2, 2, "--tier-moderate-bright"],
+    [2, 5, 4, 2, "--tier-moderate-dark"],
+    [3, 7, 2, 1, "--tier-moderate-dark"],
   ],
   minor: [
-    [3, 0, 2, 8, "#58c964"],
-    [0, 3, 8, 2, "#58c964"],
-    [2, 2, 4, 4, "#9ef0a6"],
-    [3, 3, 2, 2, "#f6eed9"],
+    [3, 0, 2, 8, "--status-ok"],
+    [0, 3, 8, 2, "--status-ok"],
+    [2, 2, 4, 4, "--tier-minor-light"],
+    [3, 3, 2, 2, "--ink-primary"],
   ],
   free: [
-    [1, 0, 6, 1, "#d3c5aa"],
-    [2, 1, 4, 2, "#9a907d"],
-    [3, 3, 2, 2, "#f2cb68"],
-    [2, 5, 4, 2, "#9a907d"],
-    [1, 7, 6, 1, "#d3c5aa"],
+    [1, 0, 6, 1, "--ink-secondary"],
+    [2, 1, 4, 2, "--ink-muted"],
+    [3, 3, 2, 2, "--gold-bright"],
+    [2, 5, 4, 2, "--ink-muted"],
+    [1, 7, 6, 1, "--ink-secondary"],
   ],
 };
+
+function readThemeColor(varName) {
+  const value = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
+  return value || `var(${varName})`;
+}
 
 function createPixelIcon(kind, className) {
   const rects = PIXEL_ICONS[kind] || PIXEL_ICONS.free;
@@ -66,13 +76,13 @@ function createPixelIcon(kind, className) {
   svg.setAttribute("height", "16");
   svg.setAttribute("shape-rendering", "crispEdges");
   svg.setAttribute("aria-hidden", "true");
-  for (const [x, y, w, h, fill] of rects) {
+  for (const [x, y, w, h, colorVar] of rects) {
     const rect = document.createElementNS(SVG_NS, "rect");
     rect.setAttribute("x", String(x));
     rect.setAttribute("y", String(y));
     rect.setAttribute("width", String(w));
     rect.setAttribute("height", String(h));
-    rect.setAttribute("fill", fill);
+    rect.setAttribute("fill", readThemeColor(colorVar));
     svg.appendChild(rect);
   }
   return svg;
@@ -286,11 +296,14 @@ export function mount(layer, ws) {
   }
 
   function updateCardDetails(card, god) {
-    const color = isValidColor(god.color_hex) ? god.color_hex : "#888888";
     const displayName = god.name || formatGodName(god.god_id);
     const title = typeof god.title === "string" ? god.title.trim() : "";
 
-    card.root.style.setProperty("--god-color", color);
+    if (isValidColor(god.color_hex)) {
+      card.root.style.setProperty("--god-color", god.color_hex);
+    } else {
+      card.root.style.removeProperty("--god-color");
+    }
     card.nameEl.textContent = displayName;
     card.imgEl.alt = displayName;
     card.discCircleEl.textContent = displayName.charAt(0).toUpperCase();
@@ -610,7 +623,8 @@ export function mount(layer, ws) {
     if (godsById.has(godId) || hasGodState || godsOrder.length >= MAX_GODS) {
       return;
     }
-    const color = FALLBACK_COLORS[godsOrder.length % FALLBACK_COLORS.length];
+    const colorVar = FALLBACK_COLOR_VARS[godsOrder.length % FALLBACK_COLOR_VARS.length];
+    const color = readThemeColor(colorVar);
     godsOrder.push(godId);
     godsById.set(godId, {
       god_id: godId,

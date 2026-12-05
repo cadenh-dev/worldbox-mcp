@@ -3,22 +3,29 @@
 .heads-dock {
   position: absolute;
   left: 40px;
+  /* Fixed height prevents portraits from jumping as cooldowns or actions change.
+     Worst-case card: 180 portrait + 75.4 plate (incl. 12 title + 14 patron) + 15 mana
+     + 53 cooldowns (5 tiers in 2 rows) + 72 actions (3 rows at 14px) + 20 o09 badge room = 416px.
+     Peak top: 56 bottom + (416 dock + 8 bounce + 3 frame top shadow) * 1.15 = 547.05px. */
   bottom: 56px;
+  height: 416px;
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 18px;
   pointer-events: none;
 }
 
 .god-card {
-  --god-color: #888888;
+  --god-color: var(--god-fallback-default);
   --bounce-y: 0px;
   position: relative;
   z-index: 1;
   display: flex;
   flex-direction: column;
   align-items: stretch;
+  justify-content: flex-start;
   width: 180px;
+  height: 100%;
   font-family: var(--font-pixel);
   transform-origin: bottom center;
   transform: scale(1);
@@ -89,13 +96,13 @@
   overflow: hidden;
   background: var(--stone-bg-deep);
   box-shadow:
-    inset 3px 3px 0 0 rgba(255, 255, 255, 0.16),
+    inset 3px 3px 0 0 var(--pixel-highlight-frame),
     inset -3px -3px 0 0 var(--wood-border-dark),
     0 -3px 0 0 var(--wood-border-dark),
     0 3px 0 0 var(--wood-border-dark),
     -3px 0 0 0 var(--wood-border-dark),
     3px 0 0 0 var(--wood-border-dark),
-    4px 4px 0 0 rgba(0, 0, 0, 0.72);
+    4px 4px 0 0 var(--pixel-drop-shadow);
 }
 
 .god-card.is-speaking .god-frame {
@@ -107,7 +114,7 @@
     0 3px 0 0 var(--wood-border-dark),
     -3px 0 0 0 var(--wood-border-dark),
     3px 0 0 0 var(--wood-border-dark),
-    4px 4px 0 0 rgba(0, 0, 0, 0.85);
+    4px 4px 0 0 var(--pixel-drop-shadow-strong);
 }
 
 .god-portrait {
@@ -137,25 +144,31 @@
   justify-content: center;
   width: 96px;
   height: 96px;
-  border-radius: 50%;
-  border: 3px solid var(--wood-border-dark);
+  border-radius: 0;
+  /* Stepped 6px pixel-grid octagon, no offset or inset shadows. */
+  clip-path: polygon(
+    18px 0, 78px 0,
+    78px 6px, 84px 6px, 84px 12px, 90px 12px, 90px 18px, 96px 18px,
+    96px 78px,
+    90px 78px, 90px 84px, 84px 84px, 84px 90px, 78px 90px, 78px 96px,
+    18px 96px,
+    18px 90px, 12px 90px, 12px 84px, 6px 84px, 6px 78px, 0 78px,
+    0 18px,
+    6px 18px, 6px 12px, 12px 12px, 12px 6px, 18px 6px
+  );
   background: var(--god-color);
   color: var(--ink-primary);
   font-family: var(--font-pixel);
   font-size: 44px;
   font-weight: 700;
-  text-shadow: 3px 3px 0 rgba(0, 0, 0, 0.75);
-  box-shadow:
-    inset 3px 3px 0 0 rgba(255, 255, 255, 0.25),
-    inset -3px -3px 0 0 rgba(0, 0, 0, 0.35),
-    4px 4px 0 0 rgba(0, 0, 0, 0.65);
+  text-shadow: var(--pixel-text-shadow);
 }
 
 .god-plate {
   width: 100%;
   box-sizing: border-box;
-  margin-top: 6px;
-  padding: 5px 8px;
+  margin-top: 4px;
+  padding: 4px 8px;
   border-radius: 0;
   border: 2px solid var(--gold-dark);
   background: var(--wood-bg);
@@ -166,7 +179,7 @@
     0 2px 0 0 var(--wood-border-dark),
     -2px 0 0 0 var(--wood-border-dark),
     2px 0 0 0 var(--wood-border-dark),
-    3px 3px 0 0 rgba(0, 0, 0, 0.72);
+    3px 3px 0 0 var(--pixel-drop-shadow);
   text-align: center;
   font-family: var(--font-pixel);
 }
@@ -184,7 +197,7 @@
 
 .god-title {
   margin-top: 1px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 400;
   line-height: 1.2;
   color: var(--ink-secondary);
@@ -221,7 +234,7 @@
 
 .god-patron-name {
   min-width: 0;
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.15;
   color: var(--gold-bright);
@@ -235,7 +248,7 @@
   width: 100%;
   height: 10px;
   box-sizing: border-box;
-  margin-top: 6px;
+  margin-top: 5px;
   border-radius: 0;
   overflow: hidden;
   background: var(--stone-bg-deep);
@@ -251,15 +264,15 @@
   height: 100%;
   width: 0%;
   background: var(--god-color);
-  box-shadow: inset 0 2px 0 0 rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 2px 0 0 var(--pixel-highlight-mana);
   transition: width 250ms steps(12, end);
 }
 
 .god-cooldowns {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 6px;
+  gap: 4px;
+  margin-top: 5px;
 }
 
 .god-cooldowns[hidden] {
@@ -269,14 +282,14 @@
 .god-cooldown-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 6px;
+  gap: 3px;
+  padding: 2px 4px;
   border-radius: 0;
   border: 2px solid var(--stone-border-mid);
   background: var(--stone-bg);
   box-shadow: var(--pixel-shadow-chip);
   color: var(--ink-primary);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -291,7 +304,7 @@
 }
 
 .god-cooldown-chip--moderate {
-  border-color: #44aaff;
+  border-color: var(--tier-moderate);
 }
 
 .god-cooldown-chip--minor {
@@ -300,8 +313,8 @@
 
 .god-cooldown-icon {
   flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   image-rendering: pixelated;
 }
 
@@ -310,7 +323,7 @@
 }
 
 .god-actions {
-  margin-top: 6px;
+  margin-top: 5px;
   padding: 4px 6px;
   border-radius: 0;
   border: 2px solid var(--stone-border-mid);
@@ -322,7 +335,7 @@
     0 2px 0 0 var(--stone-border-dark),
     -2px 0 0 0 var(--stone-border-dark),
     2px 0 0 0 var(--stone-border-dark),
-    3px 3px 0 0 rgba(0, 0, 0, 0.72);
+    3px 3px 0 0 var(--pixel-drop-shadow);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -337,7 +350,7 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.2;
 }
 
@@ -370,6 +383,6 @@
 .god-action-year {
   flex: 0 0 auto;
   color: var(--ink-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
 }

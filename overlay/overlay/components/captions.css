@@ -2,7 +2,8 @@
   display: flex;
   justify-content: center;
   align-items: flex-end;
-  padding-bottom: 452px;
+  /* Clears .heads-dock peak top: 56px bottom + (416px dock + 8px bounce + 3px shadow) * 1.15 = 547.05px. */
+  padding-bottom: 560px;
 }
 
 .caption-box {

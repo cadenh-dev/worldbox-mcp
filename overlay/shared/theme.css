@@ -47,6 +47,28 @@
   --status-ok: #58c964;
   --status-fail: #e2544a;
 
+  /* God fallback and tier icon palette */
+  --god-fallback-default: #888888;
+  --god-fallback-1: #e8572a;
+  --god-fallback-2: #44aaff;
+  --god-fallback-3: #57c878;
+  --god-fallback-4: #d9a441;
+
+  --tier-cataclysm-core: #e8572a;
+  --tier-cataclysm-spark: #fff5cc;
+  --tier-major-glow: #ffe28a;
+  --tier-moderate-light: #72b7ff;
+  --tier-moderate: #44aaff;
+  --tier-moderate-bright: #bfe4ff;
+  --tier-moderate-dark: #2f7ad4;
+  --tier-minor-light: #9ef0a6;
+
+  /* Frame highlights and shadows */
+  --pixel-highlight-frame: rgba(255, 255, 255, 0.16);
+  --pixel-highlight-mana: rgba(255, 255, 255, 0.28);
+  --pixel-drop-shadow: rgba(0, 0, 0, 0.72);
+  --pixel-drop-shadow-strong: rgba(0, 0, 0, 0.85);
+
   /* Pixel geometry: square corners and stepped 0-blur borders */
   --pixel-radius: 0px;
   --pixel-step: 3px;
