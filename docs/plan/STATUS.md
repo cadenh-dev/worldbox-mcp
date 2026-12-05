@@ -75,7 +75,7 @@ Last update: 2026-12-04 20:06 (handoff snapshot in HANDOFF 8; make check 2823 py
 
 | WP | Depth | State | Target | Depends on | Branch | PR | Notes |
 |---|---|---|---|---|---|---|---|
-| p03-subtitles | 2 | review | Mistral Vibe Mistral Large 4 (high) | p01 | wp/p03-subtitles (770a077) | – | Expanded by Opus. Built on Mistral Large 4 (25 tests; make check 2698 py, 546 C#). Builder notes: SRT counts the speaker prefix in the 42, VTT does not; an invalid character sheet exits 1 instead of falling back. Kiro Gate 1 running |
+| p03-subtitles | 2 | review | Mistral Vibe Mistral Large 4 (high) | p01 | wp/p03-subtitles (770a077) | – | Expanded by Opus. Built on Mistral Large 4 (25 tests). Kiro Gate 1 PASS (2698 py, 546 C#; scope clean; merges cleanly). Sonnet Gate 2 (medium) running. Builder notes: SRT counts the speaker prefix, VTT does not; an invalid sheet exits 1 |
 | p04-timeline-export | 4 | needs-refine | Codex sol (high) | p01, h13, p03 | – | – |  |
 | p05-timelapse | 3 | needs-refine | Cursor Grok 4.7 (high) | g10, g11 | – | – |  |
 | p06-shorts | 3 | needs-refine | Antigravity Hydrogen (high) | h13, p03 | – | – |  |
