@@ -52,6 +52,7 @@ Each C# WP adds `hub/livecheck/checks/<wp>.py`. Run `uv run aigod livecheck <wp-
 | g14 | A kingdom and a city are renamed and recolored on the map and banners, then restored |
 | g04 | The check spawns its own human (you confirm its id in Unit Info); it walks about 20 tiles (the check reports the distance after 10 s) and stops; you kill only the spawned human and a second spawned human's attack on it is refused. No existing unit is ordered or killed |
 | g03 | A sword is equipped on a king and shows in the unit window (held-item sprite too); the slot is then restored with a new item of the original asset (the original item object cannot come back). Optional: equipping an animal returns `GAME_REJECTED` |
+| g15 | No livecheck module (not in the WP scope); call the bridge by hand. In a world with at least one religion, `aigod_religion_stats` lists it; `followers` equals the religion window's member count (and `aigod_meta_get` population); `temples` equals the finished, standing temples you count on the map for that religion (a temple's religion is its city's religion); `religion_id` of a dead or unknown religion gives `BAD_ARGS` |
 
 ## Hub checks against real game data
 

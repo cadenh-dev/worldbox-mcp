@@ -121,7 +121,7 @@ Upstream source: https://github.com/fullya99/worldbox-mcp (MIT). Read `mod/src/W
 
 ### Religion and temples (g15)
 
-- In WorldBox 0.51.2, `BuildingLibrary` sets `Building.asset.type` to `"type_temple"` for `temple_human`. The orc, elf and dwarf temples inherit it.
+- In WorldBox 0.51.2, `BuildingLibrary` sets `Building.asset.type` to `"type_temple"` for `temple_human`. The orc, elf and dwarf temples, and the styled temples `initBuildingsFromArchitectures` clones from a template (for example `order_temple`), inherit it.
 - Attribute each temple to the living religion returned by its living owner's `Building.getCity().getReligion()`. Cities store their own `City.religion`, and `ReligionManager.updateDirtyCities()` groups cities by that field. A city without a living religion adds no temples to any religion. Kingdom counts use `Kingdom.getReligion()` independently.
 - Require `Building.isAlive()`, `Building.isNormal()` (its `BuildingData.state` is `BuildingState.Normal`, which excludes ruins and removed buildings), and a false `Building.isUnderConstruction()` (the game's construction flag).
 
