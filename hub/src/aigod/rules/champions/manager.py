@@ -10,7 +10,9 @@ Money: this module never reserves, grants or refunds mana. `name_champion` and
 name). A failure of the **first** bridge write (`aigod_actor_set` for a naming,
 `aigod_actor_order` for the first order) raises, so the pipeline refunds. A later
 partial failure (a refused trait, a marker error) counts as acted and is
-reported in the tool result.
+reported in the tool result. Once the bridge confirms a rename, naming finishes
+even if the caller cancels, so the pipeline can commit the charge. If the save
+fails, the champion stays in memory and the failure is logged.
 
 Orders: `go_to` and `attack` are sent once and then re-issued every
 `order_interval_s` for up to `order_timeout_s`, because the game's AI may drop
@@ -32,6 +34,7 @@ from aigod.contracts.events import Event, HubEventType
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
 from aigod.gods.registry import GodIdentity
+from aigod.mcp_server.pipeline import _finish_shielded
 from aigod.rules.champions.models import (
     ACTOR_NAME_MAX_LENGTH,
     CHAMPION_FELL_EVENT,
@@ -80,10 +83,12 @@ class ChampionManager:
         self._sleep = asyncio.sleep if sleep is None else sleep
         self._now = now
         self._lock = asyncio.Lock()
+        self._claims: dict[str, int] = {}
         self._records: dict[str, ChampionRecord] = {}
         self._history: list[dict[str, Any]] = []
         self._catalog: frozenset[str] | None = None
         self._order_tasks: dict[str, asyncio.Task[None]] = {}
+        self._closed = False
         self._load()
 
     # --- persistence --------------------------------------------------------------------
@@ -128,48 +133,72 @@ class ChampionManager:
         year = await self._engine.current_year()  # an unreadable year lets its HubError through
         async with self._lock:
             self._check_may_name(god_id, args.actor_id, year)
-        detail = await self._living_actor(args.actor_id)
-        name = _champion_name(detail.get("name"), args.title)
-        # The first bridge write. A failure here raises, so the pipeline refunds the mana.
-        await self._bridge(
-            "aigod_actor_set", {"actor_id": args.actor_id, "name": name, "favorite": True}
-        )
-        added, rejected = await self._add_traits(args.actor_id, args.traits)
-        await self._show_marker(god_id, args.actor_id)
-        record = ChampionRecord(
-            god_id=god_id,
-            actor_id=args.actor_id,
-            name=name,
-            title=args.title,
-            named_year=year,
-        )
+            self._claims[god_id] = args.actor_id
+        try:
+            detail = await self._living_actor(args.actor_id)
+            record = ChampionRecord(
+                god_id=god_id,
+                actor_id=args.actor_id,
+                name=_champion_name(detail.get("name"), args.title),
+                title=args.title,
+                named_year=year,
+            )
+            # A failure of the first bridge write raises, so the pipeline refunds the mana.
+            await self._bridge(
+                "aigod_actor_set",
+                {"actor_id": record.actor_id, "name": record.name, "favorite": True},
+            )
+            # Return success after the rename even on cancellation, so the pipeline commits.
+            result, _ = await _finish_shielded(self._finish_naming(record, args.traits))
+            return result
+        finally:
+            del self._claims[god_id]
+
+    async def _finish_naming(self, record: ChampionRecord, traits: list[str]) -> dict[str, Any]:
+        god_id = record.god_id
+        added, rejected = await self._add_traits(record.actor_id, traits)
+        await self._show_marker(god_id, record.actor_id)
         async with self._lock:
+            self._check_may_name(god_id, record.actor_id, record.named_year, owns_claim=True)
             records = {**self._records, god_id: record}
-            await self._save(self._dump(records, self._history))
+            try:
+                await self._save(self._dump(records, self._history))
+            except Exception:
+                logger.exception("could not save the champion of %s", god_id)
             self._records = records
         await self._engine.publish(
             HubEventType.champion_named.value,
-            text=f"{god_id} named {name} as its champion",
+            text=f"{god_id} named {record.name} as its champion",
             params={
                 "god_id": god_id,
                 "actor_id": record.actor_id,
-                "name": name,
+                "name": record.name,
                 "title": record.title,
                 "traits": added,
             },
             caused_by=god_id,
-            year=year,
+            year=record.named_year,
             actor_ids=[record.actor_id],
         )
         return {
             "actor_id": record.actor_id,
-            "name": name,
+            "name": record.name,
             "traits_added": added,
             "traits_rejected": rejected,
         }
 
-    def _check_may_name(self, god_id: str, actor_id: int, year: int) -> None:
-        """Refuse a naming the rules do not allow, before anything changes."""
+    def _check_may_name(
+        self, god_id: str, actor_id: int, year: int, *, owns_claim: bool = False
+    ) -> None:
+        """Check the records and, for a new naming, any pending claims."""
+        if not owns_claim:
+            if god_id in self._claims:
+                raise HubError(HubErrorCode.GAME_REJECTED, "you are already naming a champion")
+            if actor_id in self._claims.values():
+                raise HubError(
+                    HubErrorCode.GAME_REJECTED,
+                    f"actor {actor_id} is already being named as a champion",
+                )
         existing = self._records.get(god_id)
         if existing is not None and existing.state == ChampionState.alive:
             raise HubError(
@@ -216,7 +245,8 @@ class ChampionManager:
         self._cancel_order(god_id)
         # The first bridge write. A failure here raises, so the pipeline refunds the mana.
         result = await self._bridge("aigod_actor_order", _order_args(record.actor_id, args))
-        if args.action != "stop":
+        if args.action != "stop" and self._records.get(god_id) is record:
+            # A fall replaces this record, as does any subsequent naming.
             self._start_order(god_id, record.actor_id, args)
         reason = result.get("reason")
         return {
@@ -335,6 +365,9 @@ class ChampionManager:
         return dict(self._order_tasks)
 
     def _start_order(self, god_id: str, actor_id: int, args: CommandChampionArgs) -> None:
+        if self._closed:
+            return
+        self._cancel_order(god_id)
         task = asyncio.create_task(
             self._reissue(god_id, actor_id, args), name=f"champion-order-{god_id}"
         )
@@ -355,7 +388,11 @@ class ChampionManager:
                 await self._sleep(self.order_interval_s)
                 state = await self._tick(actor_id, args)
                 if state == "gone":
-                    await self._fell(god_id, actor_id, year=self._engine.year or 0)
+                    try:
+                        year = await self._engine.current_year()
+                    except HubError:
+                        year = self._engine.year or 0
+                    await self._fell(god_id, actor_id, year=year)
                     return
                 if state == "done":
                     return
@@ -408,6 +445,7 @@ class ChampionManager:
 
     async def close(self) -> None:
         """Cancel every order task. Registered as a hub shutdown hook."""
+        self._closed = True
         tasks = list(self._order_tasks.values())
         self._order_tasks.clear()
         for task in tasks:

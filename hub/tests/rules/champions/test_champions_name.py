@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -26,7 +27,7 @@ from champions_support import (
 )
 
 from aigod.contracts.common import Role
-from aigod.contracts.errors import HubErrorCode
+from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.gods.permissions import can_use
 
 # --- registration ---------------------------------------------------------------------------
@@ -197,6 +198,140 @@ async def test_a_failed_actor_set_refunds_the_mana_and_saves_nothing(hub, bridge
     assert events_of(hub, "champion_named") == []
     (record,) = [entry for entry in decisions(hub) if entry["tool"] == "name_champion"]
     assert (record["ok"], record["cost"]) == (False, 0)
+    hub.container.set("bridge_port", bridge)
+    assert (
+        await call(hub, "ignis", "name_champion", {"actor_id": IGNIS_ACTOR, "title": "the Bold"})
+    )["mana_left"] == 50
+
+
+@pytest.mark.parametrize(
+    ("second_god", "second_actor"),
+    [("ignis", ALLY_ACTOR), ("nix", IGNIS_ACTOR)],
+    ids=["same-god", "same-actor"],
+)
+async def test_concurrent_namings_charge_and_save_one_champion(
+    hub, bridge, monkeypatch, second_god, second_actor
+) -> None:
+    # Let both calls reach the naming rule, even for a god with a pending major action.
+    ledger = hub.container.get("mana_ledger")
+    monkeypatch.setattr(ledger, "_check_cooldown", lambda god_id, tier: None)
+    reading_actor = asyncio.Event()
+    release_first = asyncio.Event()
+    actor_reads = 0
+    actor_writes = []
+    original_call = bridge.call
+
+    async def interleaved_call(name, args):
+        nonlocal actor_reads
+        if name == "aigod_actor_get":
+            actor_reads += 1
+            if actor_reads == 1:
+                reading_actor.set()
+                await release_first.wait()
+        if name == "aigod_actor_set":
+            actor_writes.append(args["actor_id"])
+        return await original_call(name, args)
+
+    monkeypatch.setattr(bridge, "call", interleaved_call)
+
+    async def second_naming():
+        await reading_actor.wait()
+        try:
+            return await call(
+                hub, second_god, "name_champion", {"actor_id": second_actor, "title": "the Second"}
+            )
+        finally:
+            release_first.set()
+
+    first, second = await asyncio.wait_for(
+        asyncio.gather(
+            call(hub, "ignis", "name_champion", {"actor_id": IGNIS_ACTOR, "title": "the Bold"}),
+            second_naming(),
+            return_exceptions=True,
+        ),
+        timeout=5,
+    )
+
+    assert first["mana_left"] == 50
+    assert isinstance(second, HubError)
+    assert second.code == HubErrorCode.GAME_REJECTED
+    assert actor_writes == [IGNIS_ACTOR]
+    assert await balance(hub, "ignis") == 50
+    assert await balance(hub, "nix") == 100
+    assert [(r["kind"], r["amount"]) for r in mana_rows(hub)] == [
+        ("reserve", 50),
+        ("reserve", 50),
+        ("refund", 50),
+    ]
+    assert stored(hub)["champions"]["gods"].keys() == {"ignis"}
+    assert stored(hub)["champions"]["gods"]["ignis"]["actor_id"] == IGNIS_ACTOR
+
+
+async def test_a_failed_save_after_rename_keeps_the_champion_and_charge(
+    hub, fake_world, monkeypatch, caplog
+) -> None:
+    await direct(hub, "nix", "name_champion", {"actor_id": NIX_ACTOR, "title": "the Cruel"})
+    previous = stored(hub)["champions"]
+    state = hub.container.get("rules_state")
+
+    async def fail_save(episode):
+        raise OSError("simulated rules write failure")
+
+    monkeypatch.setattr(state, "asave", fail_save)
+
+    data = await call(hub, "ignis", "name_champion", {"actor_id": IGNIS_ACTOR, "title": "the Bold"})
+
+    assert data["mana_left"] == 50
+    assert fake_world.actor(IGNIS_ACTOR).is_favorite
+    assert fake_world.actor(IGNIS_ACTOR).name == data["name"]
+    row = champion_row(await call(hub, "watcher", "champions"), "ignis")
+    assert (row["actor_id"], row["state"]) == (IGNIS_ACTOR, "alive")
+    assert stored(hub)["champions"] == previous
+    assert state.get("champions") == previous
+    (row,) = mana_rows(hub)
+    assert (row["kind"], row["amount"]) == ("reserve", 50)
+    (record,) = decisions(hub)
+    assert (record["ok"], record["cost"]) == (True, 50)
+    assert "could not save the champion of ignis" in caplog.text
+
+
+@pytest.mark.parametrize("command", ["aigod_actor_get", "aigod_marker_show"])
+async def test_cancellation_preserves_the_charge_only_after_rename(
+    hub, bridge, fake_world, monkeypatch, command
+) -> None:
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    original_call = bridge.call
+
+    async def paused_call(name, args):
+        if name == command:
+            entered.set()
+            await release.wait()
+        return await original_call(name, args)
+
+    monkeypatch.setattr(bridge, "call", paused_call)
+    args = {"actor_id": IGNIS_ACTOR, "title": "the Bold"}
+    naming = asyncio.create_task(call(hub, "ignis", "name_champion", args))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        naming.cancel()
+        await asyncio.sleep(0)
+    finally:
+        release.set()
+
+    if command == "aigod_actor_get":
+        with pytest.raises(asyncio.CancelledError):
+            await naming
+        assert await balance(hub) == 100
+        assert not fake_world.actor(IGNIS_ACTOR).is_favorite
+        assert stored(hub).get("champions") is None
+        assert [row["kind"] for row in mana_rows(hub)] == ["reserve", "refund"]
+        assert (await call(hub, "ignis", "name_champion", args))["mana_left"] == 50
+    else:
+        assert (await naming)["mana_left"] == 50
+        assert fake_world.actor(IGNIS_ACTOR).is_favorite
+        assert stored(hub)["champions"]["gods"]["ignis"]["actor_id"] == IGNIS_ACTOR
+        assert [row["kind"] for row in mana_rows(hub)] == ["reserve"]
 
 
 async def test_one_live_champion_per_god(hub, fake_world) -> None:

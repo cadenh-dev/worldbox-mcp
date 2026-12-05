@@ -25,7 +25,7 @@ from champions_support import (
     use_fake_time,
 )
 
-from aigod.contracts.errors import HubErrorCode
+from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core.app import _run_shutdown_hooks
 
 
@@ -168,10 +168,25 @@ async def test_attack_is_reissued_while_the_target_lives(champion, fake_world) -
     assert {row["target_actor_id"] for row in records} == {ALLY_ACTOR}
 
 
-async def test_a_dead_champion_ends_the_task_and_is_recorded(champion, fake_world) -> None:
+@pytest.mark.parametrize(
+    ("live_year", "cached_year", "fell_year"),
+    [(6, 4, 6), (None, 4, 4), (None, None, 0)],
+)
+async def test_a_dead_champion_ends_the_task_and_is_recorded(
+    champion, fake_world, monkeypatch, live_year, cached_year, fell_year
+) -> None:
     fake = use_fake_time(champion, on_sleep=lambda: kill(fake_world, IGNIS_ACTOR))
     engine = champion.container.get("rules_engine")
-    await engine.dispatch_year(4)  # the year the task will see
+    if cached_year is not None:
+        await engine.dispatch_year(cached_year)
+    if live_year is not None:
+        fake_world.year = live_year
+    else:
+
+        async def unavailable_year():
+            raise HubError(HubErrorCode.BRIDGE_UNAVAILABLE, "cannot read the live year")
+
+        monkeypatch.setattr(engine, "current_year", unavailable_year)
 
     await call(champion, "ignis", "command_champion", {"action": "go_to", "x": 60, "y": 60})
     await settle(champion)
@@ -183,7 +198,7 @@ async def test_a_dead_champion_ends_the_task_and_is_recorded(champion, fake_worl
         "god_id": "ignis",
         "actor_id": IGNIS_ACTOR,
         "name": "Cael, the Bold",
-        "year": 4,
+        "year": fell_year,
     }
     assert champion_row(await call(champion, "ignis", "champions"), "ignis")["state"] == "fallen"
 
@@ -225,6 +240,84 @@ async def test_a_new_command_cancels_the_old_order_task(champion, fake_world) ->
     assert actions[0] == "go_to"  # the cancelled task never re-issued
     assert set(actions[1:]) == {"attack"}
     assert len(actions) == 13  # the first attack order and 11 re-issues, plus `go_to`
+
+
+async def test_concurrent_commands_leave_one_order_task_until_shutdown(
+    champion, bridge, monkeypatch
+) -> None:
+    use_fake_time(champion, blocked=True)
+    first_orders = asyncio.Barrier(2)
+    original_call = bridge.call
+
+    async def interleaved_call(name, args):
+        result = await original_call(name, args)
+        if name == "aigod_actor_order":
+            await first_orders.wait()
+        return result
+
+    def live_orders():
+        return {task for task in asyncio.all_tasks() if task.get_name() == "champion-order-ignis"}
+
+    monkeypatch.setattr(bridge, "call", interleaved_call)
+    try:
+        results = await asyncio.wait_for(
+            asyncio.gather(
+                call(champion, "ignis", "command_champion", {"action": "go_to", "x": 60, "y": 60}),
+                call(
+                    champion,
+                    "ignis",
+                    "command_champion",
+                    {"action": "attack", "target_actor_id": ALLY_ACTOR},
+                ),
+            ),
+            timeout=5,
+        )
+        assert all(result["accepted"] for result in results)
+        assert live_orders() == {manager(champion).order_tasks["ignis"]}
+        await manager(champion).close()
+        assert not live_orders()
+    finally:
+        tasks = live_orders()  # Clean up any orphan if the assertion failed.
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+
+
+@pytest.mark.parametrize("interruption", ["fall", "shutdown"])
+async def test_an_order_in_flight_does_not_start_a_task_after_fall_or_shutdown(
+    champion, bridge, fake_world, monkeypatch, interruption
+) -> None:
+    use_fake_time(champion, blocked=True)
+    order_written = asyncio.Event()
+    release = asyncio.Event()
+    original_call = bridge.call
+
+    async def paused_call(name, args):
+        result = await original_call(name, args)
+        if name == "aigod_actor_order":
+            order_written.set()
+            await release.wait()
+        return result
+
+    monkeypatch.setattr(bridge, "call", paused_call)
+    args = {"action": "go_to", "x": 60, "y": 60}
+    command = asyncio.create_task(direct(champion, "ignis", "command_champion", args))
+    try:
+        await asyncio.wait_for(order_written.wait(), timeout=5)
+        if interruption == "fall":
+            kill(fake_world, IGNIS_ACTOR)
+            await champion.container.get("rules_engine").dispatch_year(4)
+        else:
+            await manager(champion).close()
+    finally:
+        release.set()
+        result = await command
+
+    assert result["accepted"]
+    assert manager(champion).order_tasks == {}
+    if interruption == "shutdown":
+        assert (await direct(champion, "ignis", "command_champion", args))["accepted"]
+        assert manager(champion).order_tasks == {}
 
 
 async def test_shutdown_cancels_the_order_tasks(champion, fake_world) -> None:
