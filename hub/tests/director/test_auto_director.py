@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 
+import pytest
 from support import FakeNow, RecordingBridge, make_event, speech_event, spoken_line
 
 from aigod.contracts.config import ImportanceConfig
@@ -284,6 +286,42 @@ async def test_a_failed_move_writes_no_cue_and_starts_no_cooldown(
     await director.tick()
     assert len(moves(bridge_port)) == 2
     assert [cue.params["reason"] for cue in cues(episode)] == ["event"]
+
+
+async def test_a_failed_move_warns_once_per_outage(
+    director: AutoDirector,
+    bridge_port: RecordingBridge,
+    now: FakeNow,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    def warnings() -> int:
+        return sum(
+            1
+            for record in caplog.records
+            if record.levelno == logging.WARNING and "camera call failed" in record.getMessage()
+        )
+
+    caplog.set_level(logging.DEBUG, logger="aigod.director.auto")
+    bridge_port.fail["aigod_camera_move"] = HubError(HubErrorCode.BRIDGE_UNAVAILABLE, "down")
+    await director.handle(make_event(1, importance=90, x=30, y=40))
+    for _ in range(2):
+        now.advance(0.5)
+        await director.tick()
+    assert len(moves(bridge_port)) == 3
+    assert warnings() == 1
+
+    del bridge_port.fail["aigod_camera_move"]
+    await director.handle(make_event(2, importance=90, x=50, y=60))
+    now.advance(0.5)
+    await director.tick()
+    assert warnings() == 1
+
+    bridge_port.fail["aigod_camera_move"] = HubError(HubErrorCode.BRIDGE_UNAVAILABLE, "down again")
+    now.advance(60)
+    await director.handle(make_event(3, importance=90, x=70, y=80))
+    now.advance(0.5)
+    await director.tick()
+    assert warnings() == 2
 
 
 async def test_a_failed_move_keeps_the_pose_of_the_last_good_move(

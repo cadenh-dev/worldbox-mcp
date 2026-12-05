@@ -122,6 +122,8 @@ class AutoDirector:
         self._last_event_at: float | None = None
         self._pose: tuple[float, float] | None = None
         self._wide = False
+        # True while the bridge keeps refusing moves: warn once per outage.
+        self._outage = False
 
     # -- driving -------------------------------------------------------------------------
 
@@ -358,8 +360,13 @@ class AutoDirector:
         try:
             await self._bridge.call(name, args)
         except HubError as exc:
-            logger.warning("auto director camera call failed (%s): %s", name, exc)
+            if self._outage:
+                logger.debug("auto director camera call failed again (%s): %s", name, exc)
+            else:
+                logger.warning("auto director camera call failed (%s): %s", name, exc)
+                self._outage = True
             return False
+        self._outage = False
         self._last_move_at = now
         self._glide_until = now + GLIDE_S
         # The hold starts when the glide ends: the shot is owned for both.
