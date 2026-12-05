@@ -226,38 +226,10 @@ Later-phase WPs (Phase 3+) have shorter sections. Before their wave launches, Op
 - Each WP works on `wp/<id>`. The parent merges it into `ai-god-plan` with a merge commit and pushes `ai-god-plan` to `origin` when the user asks. Never push to `main`.
 - When the user picks a final branch, replace `ai-god-plan` here, in the brief, and in `plan.wave*.json`.
 
-## 8. Live state at handoff (2026-12-04, updated 20:50 Arizona time)
+## 8. Standing lessons (from the 2026-12-04 run; apply them)
 
-This section is a snapshot for the next orchestrator. STATUS.md stays the tracker; delete this section once its queue is done.
+STATUS.md is the live tracker. Running units are listed there with their target; their threads hold the reports.
 
-**Repository.** The parent checkout is on `ai-god-plan`, clean. Last full `make check` on it: 2859 py, 546 C# (after the p03 merge). Nothing is pushed (the user has not asked). The AiGodBridge plugin was last deployed at 15:58 with g04 (no C# merged since). Before `make deploy`, check WorldBox is not running (`Get-Process` matching `worldbox`).
-
-**Merged this session (since 15:30):** c02, o01, o02, o03, c04, o04, o05, c05, r01, g04, p02, h13, h09, x05, x06, p07, r04, h14, r02, p12, x07, p03. See their STATUS rows for follow-ups and nits.
-
-**Provider state.** Codex (gpt-6.2-sol/astra) hit its usage limit; it returns at 20:42. Claude Zach (`claudePersonal`) is fine (its two overflow builds are done). Never use Claude Caden (`claudeAgent`) for subtasks. Cursor and Grok are out (§2 user rule): Cursor-targeted WPs build on `acpRegistry_mistral_vibe:deepseek-v4-1-flash-1017` (thinking max, mode auto-approve); run the off-peak gate before every DeepSeek launch (`python ~/.config/opencode/skills/offpeak-scheduler/scripts/offpeak.py gate --target acpRegistry_mistral_vibe:deepseek-v4-1-flash-1017`). Caps: Codex 2, Mistral 4, Antigravity 2 (Kiro and Sonnet reviews do not count). Antigravity and Kiro are free.
-
-**Running at handoff.** Completions of units launched by the old orchestrator do not wake a new thread. Check each one with `t3_thread_read` on the thread named in its row (the newest message holds the builder report or the review verdict; a review verdict exists only there), and look at its branch (`git log`, `git worktree list`). A unit still running when you start: wait for it by reading its thread later; do not relaunch it. Then continue its pipeline:
-
-| WP | Unit | Branch | Next step when done |
-|---|---|---|---|
-| h04-tools-observe | fix round 1, builder thread `thread:delegated-task:command%3Amcp%3A7b465850-01d8-49ee-a1b2-73ec8a8c6d9d%3Adelegate-task%3Adc1114ac-0701-4b56-a46b-1346a997ba06` (Mistral DeepSeek) | wp/h04-tools-observe-r2 | parent mechanical check, Sonnet re-review (fix list in STATUS), merge; then merge h15 (below) |
-| g03-actor-equipment | decision follow-up, builder thread `thread:delegated-task:command%3Amcp%3A7b465850-01d8-49ee-a1b2-73ec8a8c6d9d%3Adelegate-task%3Abe578040-c691-430f-a3dd-f16bd977d212` (Mistral DeepSeek) | wp/g03-actor-equipment | Kiro Gate 1, Sonnet Gate 2, merge, GAME_API 5 entries, LIVE_TESTS row, deploy; then h16 is ready |
-| h11-snapshots | built (b64382a, 75 tests, make check green) after a host cancel and a resume; gates not started | wp/h11-snapshots | Kiro Gate 1, then Sonnet Gate 2 (give it the builder's judgement calls and the orchestrator's answers from the STATUS row), merge; then r05 can be specced |
-| (done) | p03 merged at 20:44; its branches and worktrees are deleted; p04 and p06 can now be specced | – | – |
-| (done) | x07 merged at 20:33; salvage/h10-repair-tail deleted | – | – |
-| (done) | p12 and r02 merged at 20:00; their branches and worktrees are deleted | – | – |
-
-Branches left: ai-god-plan, main, t3/89ae1c73 (unknown owner: leave it), and the branches of the units above plus h04 round 1 and h15.
-
-**h15 merges right after h04-r2.** `wp/h15-persona-prompts-r2` (794b142) is Sonnet-approved but contains unreviewed h04 round-1 code (it was pipelined). Never merge it before h04-r2 is accepted: check `git merge-base --is-ancestor wp/h04-tools-observe ai-god-plan` first (a premature merge was undone once today). Integration fixes at its merge: in `hub/tests/mcp_server/test_server.py` replace `assert (await god.list_prompts()).prompts == []` with an assertion that the god sees exactly the packs `balance_tester`, `benevolent_gardener`, `chaotic_trickster`, `rival_patron`; in `config/gods.example.toml` set `persona = "benevolent_gardener"` (was `kind_healer`) and `persona = "disaster_director"` (was `impartial_director`). Then `make check`.
-
-**x07** was launched at 20:05 on Mistral GLM 5.3 (see the table); its brief is in its thread.
-
-**One Mistral slot and both Codex slots are free at handoff** (the old orchestrator stopped launching new builds so the thread could end). **Ready to spec (needs-refine, dependencies merged; HANDOFF 6):** p05 timelapse, p08 music/SFX, p09 recaps, p10 news, p11 interviews, c06 world bible, r03 prayers, r06 champions, l02 naming, o06 dashboard, o07 family tree, a01 Twitch, a02 YouTube, a04 voice commands. Now unblocked by p03: p04 (also needs h13, merged) and p06. Blocked: r05 (h11), l01 (c06), l03 (l01), r07 (o06), a03 (a01 or a02), v01 (h14 merged; needs r05). h16 waits for g03.
-
-**Waiting on the user:** x03 (adds a `tts-cuda` extra: a dependency change); whether Codex may take builds (not only fixes) when Mistral is full (until then Codex is used only for fix rounds and tier A); O-03 (real models, prices and caps for the h14 runner; copy `config/models.example.toml` to `config/models.toml`). The worktree `t3/89ae1c73` has an unknown owner: leave it.
-
-**Lessons from today (apply them):**
 - Money safety (r04, r02, h14): any WP that reserves, grants or spends mana or USD needs, in its brief and its Sonnet review, the checklist: one manager lock around check, escrow and insert with re-checks after awaits; escrow shielded (`_finish_shielded`) with refund on failure or cancellation; payouts only after a successful save, retried exactly once; a failed grant caught, logged and the tick continued; no condition that pays by time alone. Point the reviewer at `hub/src/aigod/rules/bets/manager.py` as the reference.
 - JSONL: never `str.splitlines()` on JSON lines (U+2028/2029/0085 split records); split on "\n" and treat only a torn FINAL line as recoverable (x05, x06).
 - Pipelined branches carry unreviewed dependency code: check ancestry before merging a dependent.
