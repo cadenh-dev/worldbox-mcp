@@ -112,13 +112,13 @@ async def _gather(
     add(target.get("name"))
     await _add_actor_name(bridge, _extra(target).get("king_id"), add)
     if language is None:
-        return tuple(names)
+        return tuple(names[:MAX_NAMES])
 
     same_language = {_optional_id(target.get("id"))}
     reads = 0
     for kingdom in await _meta_list(bridge, "kingdom", KINGDOM_LIST_CAP):
         if len(names) >= MAX_NAMES:
-            return tuple(names)
+            return tuple(names[:MAX_NAMES])
         kingdom_id = _optional_id(kingdom.get("id"))
         if kingdom_id == _optional_id(target.get("id")):
             continue
@@ -132,10 +132,12 @@ async def _gather(
         add(detail.get("name"))
         await _add_actor_name(bridge, _extra(detail).get("king_id"), add)
 
+    if len(names) >= MAX_NAMES:
+        return tuple(names[:MAX_NAMES])
     reads = 0
     for city in await _meta_list(bridge, "city", CITY_LIST_CAP):
         if len(names) >= MAX_NAMES:
-            return tuple(names)
+            return tuple(names[:MAX_NAMES])
         if reads >= CITY_READ_CAP:
             break
         city_id = _optional_id(city.get("id"))
@@ -145,7 +147,7 @@ async def _gather(
             continue
         add(detail.get("name"))
         await _add_actor_name(bridge, _extra(detail).get("leader_id"), add)
-    return tuple(names)
+    return tuple(names[:MAX_NAMES])
 
 
 def _adder(names: list[str], seen: set[str]) -> Callable[[object], None]:
