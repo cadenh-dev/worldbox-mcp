@@ -226,7 +226,7 @@ Later-phase WPs (Phase 3+) have shorter sections. Before their wave launches, Op
 - Each WP works on `wp/<id>`. The parent merges it into `ai-god-plan` with a merge commit and pushes `ai-god-plan` to `origin` when the user asks. Never push to `main`.
 - When the user picks a final branch, replace `ai-god-plan` here, in the brief, and in `plan.wave*.json`.
 
-## 8. Live state at handoff (2026-12-04, updated 20:45 Arizona time)
+## 8. Live state at handoff (2026-12-04, updated 20:50 Arizona time)
 
 This section is a snapshot for the next orchestrator. STATUS.md stays the tracker; delete this section once its queue is done.
 
@@ -242,7 +242,7 @@ This section is a snapshot for the next orchestrator. STATUS.md stays the tracke
 |---|---|---|---|
 | h04-tools-observe | fix round 1, builder thread `thread:delegated-task:command%3Amcp%3A7b465850-01d8-49ee-a1b2-73ec8a8c6d9d%3Adelegate-task%3Adc1114ac-0701-4b56-a46b-1346a997ba06` (Mistral DeepSeek) | wp/h04-tools-observe-r2 | parent mechanical check, Sonnet re-review (fix list in STATUS), merge; then merge h15 (below) |
 | g03-actor-equipment | decision follow-up, builder thread `thread:delegated-task:command%3Amcp%3A7b465850-01d8-49ee-a1b2-73ec8a8c6d9d%3Adelegate-task%3Abe578040-c691-430f-a3dd-f16bd977d212` (Mistral DeepSeek) | wp/g03-actor-equipment | Kiro Gate 1, Sonnet Gate 2, merge, GAME_API 5 entries, LIVE_TESTS row, deploy; then h16 is ready |
-| h11-snapshots | build (Mistral DeepSeek), resumed 20:04 after a host cancel; thread `thread:delegated-task:command%3Amcp%3Aab8cee2b-ab19-4a9b-9e96-2f35e3100dd8%3Adelegate-task%3Aedc68fb7-1bb4-425d-93bb-0af230bd6feb` | wp/h11-snapshots | Kiro, Sonnet, merge; then r05 can be specced. If it fails again, send another continue message to the same thread (the files are in its worktree) |
+| h11-snapshots | built (b64382a, 75 tests, make check green) after a host cancel and a resume; gates not started | wp/h11-snapshots | Kiro Gate 1, then Sonnet Gate 2 (give it the builder's judgement calls and the orchestrator's answers from the STATUS row), merge; then r05 can be specced |
 | (done) | p03 merged at 20:44; its branches and worktrees are deleted; p04 and p06 can now be specced | – | – |
 | (done) | x07 merged at 20:33; salvage/h10-repair-tail deleted | – | – |
 | (done) | p12 and r02 merged at 20:00; their branches and worktrees are deleted | – | – |
