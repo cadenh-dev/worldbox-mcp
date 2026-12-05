@@ -152,20 +152,78 @@ Rules for pages:
 
 ---
 
-## o06-dashboard — Control dashboard (needs-refine)
+## o06-dashboard — Control dashboard
 
-| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on o01, h10, h06, h02 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=high) |
+| Depends on | o01-overlay-server, h10-decision-log, h06-mana, h02-god-registry (also h07 timectl, c01 character sheets) |
+| Read | CONTRACTS.md §3.1, §4.1, §9.4 (`AIGOD_DASHBOARD_TOKEN`), §11 (`god_state`, hello `page: "dashboard"`), §12 (all rows, incl. the o06 additions); `aigod.contracts.api` (ApiState, ApiGod, ApiTime, ApiEvents, ApiDecisions, ApiCosts, ControlRequest: they exist); `aigod.overlay.tokens.accepted_token`, `aigod.overlay.routes` (the `/dashboard` static mount), `core/service.py` (`http_routes`); `aigod.decisions.log.DecisionLog.costs`; `aigod.timectl.arbiter.TimeArbiter` (`pending`, `resolve`, `apply_direct`; port `timectl`); `aigod.gods.registry.GodRegistry` (`identities`, `is_enabled`, `disable`, `enable`, `human_identity`); `aigod.mana` (port `mana_ledger`: balance); `aigod.studio.characters.store.CharacterStore`; o07's `hub/src/aigod/overlay/tree/route.py` (error JSON and token pattern) |
 
-**Objective.** A local web page to watch and control an episode: gods (portrait, role, mana, last 5 actions, kill/revive), time controls, live event feed with filters, cost table (tokens/USD per god, budget bars), snapshot list with "branch", and approve/reject queue for `request_time_change`. Backend: CONTRACTS.md §12 in `hub/src/aigod/api/**`. Frontend in `overlay/dashboard/`.
+**Objective.** A local page to watch and control an episode: gods, time controls, live events, decisions, costs and the time-request queue. Backend `/api/*` (§12) plus the page in `overlay/dashboard/`.
+
+**Write scope**: `hub/src/aigod/api/**` (new package: routes + service), `overlay/dashboard/**`, `hub/tests/api/**`, and one scoped exception: `hub/src/aigod/contracts/api.py` **only** to add `ApiGod.enabled` and the `ApiTimeRequest(s)` models below, with `hub/schemas/**` and `hub/tests/fixtures/contracts/**` regenerated (`make schemas`). Not `/api/human/act` (r07), not `overlay/shared/**`, not `overlay/routes.py`.
+
+**Decisions (Opus refine; CONTRACTS §12 updated)**
+- Auth: `Authorization: Bearer <AIGOD_DASHBOARD_TOKEN>` only (the overlay token is refused), checked with `accepted_token(…, page=dashboard)`. No token configured → every `/api` route answers 503 `{error: {code: "UNAUTHORIZED", message: "AIGOD_DASHBOARD_TOKEN is not set"}}`. Errors are JSON `{error: {code, message}}`: 400 `BAD_ARGS`, 401 `UNAUTHORIZED`, 404 `NOT_FOUND`, 409 `GAME_REJECTED`, 503 `BRIDGE_UNAVAILABLE`, 500 otherwise.
+- `ApiGod` gains `enabled: bool = True` (the dashboard shows revive only for disabled gods). New route `GET /api/time_requests` → `{requests: [{request_id, god_id, action, speed_id?, reason?, wall_time}]}` (oldest first, from `timectl.pending()`).
+- No snapshots panel here (§12 has no snapshot route; a later WP can add one with h11's tool).
+- Paging for events and decisions reads the JSONL files (`events.jsonl`, `decisions.jsonl`) with `JsonlReader` in a worker thread: records with `seq > after`, oldest first, `limit` of them, `has_more` when more exist. Do not use `DecisionLog.query` for paging (it returns the newest `limit`).
+
+**Spec**
+1. `api/routes.py` + `api/service.py` (`PRIORITY = 22`, appends the routes to `http_routes`): `GET /api/state` (gods: every identity from the registry incl. disabled, with `enabled`; `name` and `color_hex` from the character sheet, else the god id and `#888888`; `mana`/`mana_max` from the ledger, 0 for roles without mana; `patron_kingdom_id`; `time`: from `aigod_world_time` plus the timectl state, and when the bridge fails the last known year from the newest event with year 0 = unknown and `paused` false; `episode`: `episode.json`), `GET /api/events`, `GET /api/decisions` (both `after` ≥ 0, `limit` 1..500, validated with `AfterQuery`), `GET /api/costs` (`DecisionLog.costs()` per god → `usd`, `tokens_in`, `tokens_out` (0 when absent) and `budget_usd` from the god's `runner.budget_usd`), `GET /api/time_requests`, `POST /api/control` (validated with `ControlRequest`): `pause`/`resume`/`speed` → `timectl.apply_direct(action, speed_id, by="human")`; `kill_god`/`revive_god` → `registry.disable`/`enable` (unknown god 404; the human cannot be killed: 400); `approve`/`reject` → `timectl.resolve(request_id, approve, by="human")` (unknown 404). Returns `{ok: true, result?}`.
+2. Page `overlay/dashboard/index.html`, `dashboard.js`, `dashboard.css` (plain ES modules, no external requests, readable dark theme, works at 1280 px wide and up). Token from `?token=` moved to `sessionStorage` and removed from the URL; every fetch sends the Bearer header; 401 shows a token prompt (never echoes the token). Panels: gods (portrait from the `god_state` websocket message via `overlay/shared/ws.js` with `page: "dashboard"`, name, role, mana bar, enabled state, last 5 actions from `/api/decisions` filtered client-side, kill/revive buttons with a confirm), time (year, paused, speed select with the 10 upstream speed ids, pause/resume), time-request queue with approve/reject, live event feed (from the websocket `event` messages, newest first, at most 200 kept; filters: min importance, type substring, god), cost table with budget bars. REST polling every 2 s for state, costs and time requests; pause polling while the tab is hidden.
+
+**Acceptance** (each a test; Starlette TestClient, fake bridge, temp config folders with `write_test_importance`)
+- Auth: no token configured → 503; missing or wrong token → 401; the overlay token → 401; the dashboard token → 200.
+- `/api/state` contents incl. a disabled god, sheet name/color fallback, mana 0 for a narrator, the time fallback when the bridge fails.
+- `/api/events` and `/api/decisions` paging (`after`, `limit`, `has_more`, bounds 400), oldest first.
+- `/api/costs` sums and `budget_usd`; `/api/time_requests` lists a pending request.
+- `/api/control`: each action calls the right port with `by="human"`; unknown god / request 404; killing the human 400; bad body 400.
+- Contract: `ApiGod.enabled` and the time-request models validate; schemas and fixtures regenerated and the contract tests pass.
+- Static: `GET /dashboard/` serves `index.html`; `dashboard.js` and `dashboard.css` are served.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/api`; `make schemas`; `make check`.
+
+**Live check (human)**: open `http://127.0.0.1:8730/dashboard/?token=…` during an episode: gods and mana update, pause/resume and speed work, a god's time request can be approved, kill and revive a god.
 
 ---
 
 **From x04 (2026-12-04)**: get the human identity from `GodRegistry.by_token(dashboard token)` or `GodRegistry.human_identity()`; never build a `GodIdentity` for the human yourself (the pipeline compares by identity).
 
-## o07-family-tree — Dynasty tree page (needs-refine)
+## o07-family-tree — Dynasty tree page
 
-| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on g08, o01 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=high) |
+| Depends on | g08-meta-reads, o01-overlay-server |
+| Read | CONTRACTS.md §2.7 (`aigod_family_tree`, `aigod_meta_get` kingdom `extra.king_id`), §11 (hello `page: "tree"`), §12 (new `/api/family_tree` row); `hub/src/aigod/overlay/routes.py` (the `/tree` static mount), `overlay/tokens.py` (`accepted_token`), `core/service.py` (`http_routes`), `overlay/shared/ws.js`; the fake handler `hub/tests/fakes/handlers/aigod_metaobjects.py` |
 
-**Objective.** A page that draws a royal family tree (from `aigod_family_tree`) as an animated SVG layout (generations as rows), highlighting kings and living members, for use as a B-roll scene in OBS. Backend route `/api/family_tree?actor_id=` proxies the bridge.
+**Objective.** A page that draws a royal family tree as an animated SVG (generations as rows), highlighting kings and living members, for an OBS B-roll scene.
+
+**Write scope**: `hub/src/aigod/overlay/tree/**` (new package: route + service), `overlay/tree/**` (the page; the `/tree` static mount already exists), `hub/tests/overlay/tree/**`. Not `overlay/routes.py`, not `overlay/shared/**`.
+
+**Decisions (Opus refine; CONTRACTS §12 updated)**
+- Route `GET /api/family_tree?actor_id=&kingdom_id=&up=&down=`, bearer = dashboard token or overlay token (`Authorization: Bearer …`, or `?token=` for an OBS browser source). Exactly one of `actor_id` or `kingdom_id`; `kingdom_id` resolves to that kingdom's king (`aigod_meta_get` `extra.king_id`; no king → 404 with a JSON error). `up` 0..6 (default 3), `down` 0..4 (default 2). Returns the bridge's `{nodes, edges}` plus `{root_id, kingdom_id?}`. Bridge errors map to JSON `{error: {code, message}}` with 400 (`BAD_ARGS`, `OUT_OF_BOUNDS`), 404 (`NOT_FOUND`, unknown actor), 503 (bridge unavailable), 502 otherwise. Responses cached 10 s per query.
+- The page needs no websocket: it fetches once and refreshes every 30 s (`?refresh=` seconds, 0 = never).
+
+**Spec**
+1. `hub/src/aigod/overlay/tree/route.py` (route factory) and `service.py` (`PRIORITY = 21`, after the overlay service; appends the route to `http_routes`; needs the `bridge` port). Token check with `accepted_token` for page `tree` (dashboard or overlay token); missing or wrong token → 401 JSON. Arguments validated (types and ranges) → 400 JSON.
+2. `hub/src/aigod/overlay/tree/layout.py` (pure, mirrored in JS): generations from the edges (root = 0, parents negative, children positive); within a row order by parent position, then actor id; x spacing 220 px, y spacing 160 px; returns positions used by tests. The page has the same algorithm in `overlay/tree/layout.js` (an ES module). JS is not run in tests: the Python copy pins the rules, and the reviewer checks that the JS follows them.
+3. Page `overlay/tree/index.html` + `tree.js` + `tree.css` + `layout.js`: URL `?token=&actor_id=|kingdom_id=&up=&down=&refresh=`. 1920×1080, transparent background, scaled with CSS `transform` for other sizes. SVG: nodes as rounded cards (name; a crown mark for `is_king`; living members full color, dead greyed with a † mark), edges as elbow lines parent→child. Entry animation: rows fade in top to bottom (CSS keyframes, 150 ms stagger); on refresh, new nodes fade in and removed ones fade out. Fonts from `overlay/shared/fonts/` if present, else system sans-serif; no external requests. Error state: a small centered message (no token, 401, 404) that never shows the token.
+4. Up to 80 nodes drawn; beyond that, keep the nodes closest to the root by generation and show "+N more".
+
+**Acceptance** (each a test; fake bridge; Starlette test client)
+- Route: actor_id path; kingdom_id → king; kingdom without king → 404; both/neither id → 400; range errors; bridge error mapping; 401 without or with a wrong token, 200 with either token type and with `?token=`; cache hit within 10 s makes no second bridge call.
+- Layout: generations for a 3-generation fixture with two parents per child; row order; positions; the 80-node cut keeps the nearest generations.
+- Static: `GET /tree/` serves `index.html`, and `tree.js`, `layout.js`, `tree.css` exist (served 200).
+- `make check` passes (E2 tests rule for config folders).
+
+**Commands**: `cd hub && uv run pytest -q tests/overlay/tree`; `make check`.
+
+**Live check (human)**: open `http://127.0.0.1:8730/tree/?token=…&kingdom_id=<id>` in a browser or OBS: the tree draws, kings and the living are marked, and it animates in.
