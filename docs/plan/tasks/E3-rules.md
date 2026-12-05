@@ -134,16 +134,47 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ---
 
-## r05-scenarios — Scenarios and objectives (needs-refine)
+## r05-scenarios — Scenarios and objectives
 
-| Phase 4 · implementation · 3 · Cursor Grok 4.7 (high) · depends on r01, h11 · contracts §6.6 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 3 |
+| Target | Cursor · Grok 4.7 (high) → builds on Mistral Vibe DeepSeek V4.1 Flash (thinking=max) per the HANDOFF 2 user rule |
+| Depends on | r01-triggers, h11-snapshots |
+| Read | CONTRACTS.md §3.2 (`objective_progress`), §6.1, §6.6, §8.2 (rules row), §10 (`episode.json` `scenario_id`, `exports/scoreboard.json`); `aigod.contracts.config.ScenarioConfig` and `aigod.core.config.load_scenario` (already exist); `aigod.rules.engine.RulesEngine` (`register`, `evaluate`, `publish`, `current_year`), `aigod.rules.state.RulesState`, `aigod.rules.prophecies.service` (service pattern); `aigod.core.commands.serve` and `aigod.core.episode.Episode.create(scenario_id=…)`; upstream `docs/upstream/worldbox-mcp/command-reference.md` rows `generate_world`, `load_world`, `dismiss_window`, `set_speed`, `pause` |
 
-**Objective.** Start an episode from a scenario file (world, gods, speed, length) and score objectives.
+**Objective.** Start an episode from a scenario file (world, gods, speed, length) and score its objectives.
 
-**Scope sketch**: `rules/scenarios/**`, `core/commands/scenario.py`, `tools/rules_objectives.py`, example files in `hub/src/aigod/rules/scenarios/examples/` (`last_pantheon.toml`, `save_the_last_people.toml`, `biggest_empire_by_300.toml`, `sandbox.toml`). CLI `aigod scenario run <id>`: generate or load the world (upstream `generate_world` / `load_world`), dismiss windows, set speed, resolve patrons (`$patron` placeholder), start the episode, stop at `max_years`, write `exports/scoreboard.json`. Tool `objectives()` shows progress.
+**Write scope**: `hub/src/aigod/rules/scenarios/**` (new package, incl. `examples/*.toml`), `hub/src/aigod/core/commands/scenario.py`, `hub/src/aigod/tools/rules_objectives.py`, `hub/tests/rules/scenarios/**`. Not `aigod.contracts` (the `ScenarioConfig` model exists), not `core/commands/serve.py`.
 
-**Refine questions**: what "generate" parameters upstream supports (read command-reference); tie-breaks.
+**Decisions (Opus refine; CONTRACTS §3.2 and §10 updated)**
+- Upstream `generate_world` takes only `zone_x`/`zone_y`. `size` maps to zones: `small` 4×4, `medium` 6×6, `large` 8×8 (any other → `BAD_ARGS`; live check confirms the feel). `template` must be `"default"` (else `BAD_ARGS`). `seed` is recorded in `episode.json` `state.scenario_seed` but the game cannot apply it (say so in the CLI output).
+- Scenario lookup: `<config>/scenarios/<id>.toml`, then the package `examples/<id>.toml`.
+- `check = "at_end"`: evaluated once at the end. `check = "always"`: an achievement, awarded once, the first time it is true (on any event or year tick), with its year.
+- Scoreboard order: points desc, then the earlier year of the god's last award, then god id.
+- The scenario run ends at `start_year + max_years`: score, write the scoreboard, pause the game, log "scenario finished; stop the hub". The hub keeps serving (no self-shutdown).
+
+**Spec**
+1. `rules/scenarios/load.py`: `find_scenario(config_dir, id) -> ScenarioConfig` (lookup above; unknown → `NOT_FOUND` listing the ids found); `expand_objectives(scenario, patrons: dict[god_id, kingdom_id|None]) -> list[BoundObjective{objective_id, god_id, predicate, check, points}]`: `god = "*"` → one per scenario god; `$patron` in any `exists.id` or `stat.id` (and `event.kingdom_id`) is replaced by that god's patron kingdom id; a god without a patron gets the objective marked `unscorable` (0 points, reason in the scoreboard).
+2. Four examples in `examples/`: `sandbox.toml` (no objectives, `max_years = 200`), `last_pantheon.toml` (§6.6 example), `save_the_last_people.toml` (one `always` objective on a city count via `stat`, one `at_end` `exists`), `biggest_empire_by_300.toml` (`at_end` `stat` population of `$patron` ≥ a value; `max_years = 300`). Each loads with `load_scenario` (test).
+3. `rules/scenarios/manager.py` (`ScenarioManager`, registered with the rules engine as `"scenario"`): built only when `episode.json` has `scenario_id`. On start: load the scenario, read patrons from the god registry, record `start_year` (first known year > 0) in rules state key `scenario`. `on_event` / `on_year`: evaluate unawarded `always` objectives with `engine.evaluate`; an award publishes `objective_progress` (params `objective_id, god_id, points, achieved: true, year, final: false`) and saves state. When `year >= start_year + max_years` (once): evaluate `at_end` objectives (no event), publish one `objective_progress` per bound objective with `final: true`, write `exports/scoreboard.json` atomically, call the bridge `pause` (errors logged), mark finished in state. Restart-safe: awards and `finished` come from rules state.
+4. `scoreboard.json`: `{scenario_id, title, start_year, end_year, finished: bool, gods: [{god_id, points, rank, objectives: [{objective_id, points, achieved, year?, unscorable?}]}]}`.
+5. `service.py` (`PRIORITY = 58`, after the other rules): creates the manager when the episode has a `scenario_id`; otherwise nothing.
+6. Tool `objectives()` in `tools/rules_objectives.py` (all roles, free, read-only): `{scenario_id, title, years_left, finished, scoreboard: [...]}` as above; no scenario → `NOT_FOUND`.
+7. CLI `aigod scenario list` (ids and titles from both places) and `aigod scenario run <id> [--slug S]`: load the config and the scenario; every scenario god and the director must be enabled in `gods.toml` with the right role, and every enabled `god`-role identity must be in the scenario (`BAD_ARGS` naming the mismatch). Then through the bridge: `generate_world {zone_x, zone_y}` or `load_world {path: save}`; wait until `aigod_ping.world_loaded` and `list_kingdoms` returns at least one kingdom (poll every 2 s, 120 s timeout → exit 1); `dismiss_window`; `set_speed {speed}`; create the episode with `Episode.create(..., scenario_id=id)` and `state.scenario_seed`; then run the same server as `aigod serve --episode <folder>` (call the serve module's function; do not edit it). `--dry-run` validates and prints the plan without bridge calls.
+
+**Acceptance** (each a test; fake bridge, temp config folders with `write_test_importance`)
+- Lookup order and NOT_FOUND; all four examples load; size→zones and the template/size errors.
+- Objective expansion: `*`, a named god, `$patron` replacement in exists/stat/event leaves, no patron → unscorable.
+- `always` awarded once with its year and an `objective_progress` event; `at_end` only at the end; the end runs once (restart-safe), writes the exact scoreboard (order and tie-breaks) and pauses the game.
+- `objectives()` output; no scenario → NOT_FOUND.
+- CLI: gods mismatch errors; `--dry-run`; `run` calls generate/load, waits for the world (timeout path), dismisses, sets speed, and creates the episode with `scenario_id` (serve start replaced by a stub in tests).
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/rules/scenarios`; `make check`.
+
+**Live check (human)**: `aigod scenario run sandbox` on a running game: a medium world generates, the welcome window closes, speed is x5 (or the file's), the episode folder has `scenario_id`.
 
 ---
 
