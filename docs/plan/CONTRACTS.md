@@ -376,7 +376,7 @@ The `audience` identity has no token: it never authenticates on `/mcp` or `/api`
 
 `adopt_religion` uses the free pipeline tier. The religion manager charges `adopt_price` under the normal role mana rules. Calls within `adopt_cooldown_years` return `RATE_LIMITED`. An unknown id returns `BAD_ARGS`. These rejections spend no mana.
 
-`religion_status` returns `{god_id, religion?: {id, name, color_hex?, followers, cities, kingdoms, temples}, mode: auto|fixed|none, last_bonus, last_bonus_year?, next_adopt_year?}`.
+`religion_status` returns `{god_id, religion?: {id, name, color_hex?, followers, cities, kingdoms, temples}, mode: auto|fixed|none, last_bonus, last_bonus_year?, next_adopt_year?}`. `last_bonus` is the share computed before the max clamp. `mana.jsonl` has the credited amount.
 
 Every acting tool accepts an optional `intent` string (§4.1). The `human` role (§8.1) appears in every row: it may use every tool group.
 

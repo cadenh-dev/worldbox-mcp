@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections import Counter
+from collections import Counter, deque
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
@@ -91,7 +91,9 @@ class ReligionManager:
         self._resolved: dict[str, ReligionStats | None] = {}
         self._kingdoms: dict[int, int | None] = {}
         self._bonuses: dict[str, tuple[int, int]] = {}
-        self._next_adopt: dict[str, int] = {}
+        self._adopted_year: dict[str, int] = {}
+        self._published: dict[str, int | None] = {}
+        self._paid_changes: dict[str, deque[Event]] = {}
 
     def current(self, god_id: str) -> ReligionRef | None:
         stats = self._resolved.get(god_id)
@@ -108,7 +110,7 @@ class ReligionManager:
             "mode": "fixed" if isinstance(setting, int) else setting,
             "last_bonus": last_bonus,
             "last_bonus_year": last_year,
-            "next_adopt_year": self._next_adopt.get(god_id),
+            "next_adopt_year": self._adoption_deadline(god_id),
         }
 
     @staticmethod
@@ -129,20 +131,45 @@ class ReligionManager:
             gods = [god for god in self._registry.identities() if god.role is Role.god]
             if years_paid:
                 self._bonuses.update((god.god_id, (0, year)) for god in gods)
+            else:
+                self._kingdoms.clear()
+                self._resolved.clear()
+                self._published.clear()
+                self._adopted_year = {
+                    god_id: adopted
+                    for god_id, adopted in self._adopted_year.items()
+                    if adopted <= year
+                }
+            for god_id in tuple(self._paid_changes):
+                if cancellation := await self._publish_paid_changes(god_id):
+                    raise cancellation
             auto_kingdoms = {
                 god.patron_kingdom_id
                 for god in gods
                 if self._default(god) == "auto" and god.patron_kingdom_id is not None
             }
             failed = await self._read_kingdoms(auto_kingdoms)
-            targets = {
-                god.god_id: self._target(god, self._setting(god))
+            defaults = {
+                god.god_id: self._target(god, self._default(god))
                 for god in gods
-                if self._setting(god) != "auto" or god.patron_kingdom_id not in failed
+                if self._default(god) != "auto" or god.patron_kingdom_id not in failed
+            }
+            targets = {
+                god.god_id: self._overrides.get(god.god_id, defaults.get(god.god_id))
+                for god in gods
+                if god.god_id not in self._paid_changes
+                and (god.god_id in defaults or god.god_id in self._overrides)
+            }
+            fallbacks = {
+                (target, fallback)
+                for god_id, target in targets.items()
+                if god_id in self._overrides
+                and target is not None
+                and (fallback := defaults.get(god_id)) is not None
             }
             try:
                 stats = await self._read_stats(
-                    {target for target in targets.values() if target is not None}
+                    {target for target in targets.values() if target is not None}, fallbacks
                 )
             except Exception:  # noqa: BLE001 - a failed snapshot skips all religion bonuses
                 logger.warning("religion stats unavailable in year %d", year, exc_info=True)
@@ -153,10 +180,17 @@ class ReligionManager:
                 god_id = god.god_id
                 if god_id not in targets:
                     continue
-                via: AdoptionVia = "auto" if self._setting(god) == "auto" else "config"
-                if god_id in self._overrides:
+                religion = stats.get(targets[god_id])
+                via: AdoptionVia = "auto" if self._default(god) == "auto" else "config"
+                has_override = god_id in self._overrides
+                lost_override = has_override and religion is None
+                if lost_override:
+                    religion = stats.get(defaults.get(god_id))
+                elif has_override:
                     via = "tool"
-                if await self._record_resolution(god_id, stats.get(targets[god_id]), via, year):
+                if await self._record_resolution(god_id, religion, via, year):
+                    if lost_override:
+                        self._overrides.pop(god_id)
                     recorded.add(god_id)
             if years_paid:
                 await self._award(gods, recorded, year)
@@ -166,13 +200,23 @@ class ReligionManager:
         for kingdom_id in sorted(kingdoms):
             try:
                 self._kingdoms[kingdom_id] = await kingdom_religion(self._bridge, kingdom_id)
-            except Exception:  # noqa: BLE001 - preserve the last resolution for this kingdom
+            except Exception as exc:  # noqa: BLE001 - preserve the last resolution on read errors
+                if isinstance(exc, HubError) and exc.code in (
+                    HubErrorCode.BAD_ARGS,
+                    HubErrorCode.NOT_FOUND,
+                ):
+                    self._kingdoms[kingdom_id] = None
+                    continue
                 logger.debug("kingdom %d religion unavailable", kingdom_id, exc_info=True)
                 failed.add(kingdom_id)
         return failed
 
-    async def _read_stats(self, targets: set[int]) -> dict[int, ReligionStats]:
+    async def _read_stats(
+        self, targets: set[int], fallbacks: set[tuple[int, int]]
+    ) -> dict[int, ReligionStats]:
         found: dict[int, ReligionStats] = {}
+        fallback_ids = {fallback for _, fallback in fallbacks}
+        deferred: dict[int, dict[str, Any]] = {}
         offset = 0
         while targets - found.keys():
             page = await self._bridge.call(
@@ -180,31 +224,39 @@ class ReligionManager:
             )
             items = page["items"]
             for item in items:
-                stats = ReligionStats.model_validate(item)
-                if stats.id in targets:
-                    found[stats.id] = stats
+                religion_id = item.get("religion_id") if isinstance(item, dict) else None
+                if type(religion_id) is int and religion_id in targets:
+                    found[religion_id] = ReligionStats.model_validate(item)
+                elif type(religion_id) is int and religion_id in fallback_ids:
+                    deferred[religion_id] = item
+                else:
+                    logger.debug("skipping stats for unfollowed religion %r", religion_id)
             if not page["has_more"]:
                 break
             if not items:
                 raise ValueError("religion stats returned an empty page with has_more")
             offset += len(items)
+        # A fallback becomes relevant only after the full read confirms the override is gone.
+        needed = {fallback for override, fallback in fallbacks if override not in found}
+        for religion_id, item in deferred.items():
+            if religion_id in needed:
+                found[religion_id] = ReligionStats.model_validate(item)
+            else:
+                logger.debug("skipping stats for unfollowed religion %r", religion_id)
         return found
 
     async def _award(self, gods: list[GodIdentity], recorded: set[str], year: int) -> None:
         followers = {
             god.god_id: stats
             for god in gods
-            if self._registry.is_enabled(god.god_id)
+            if god.god_id in recorded
+            and self._registry.is_enabled(god.god_id)
             and (stats := self._resolved.get(god.god_id)) is not None
         }
         shares = Counter(stats.id for stats in followers.values())
         mana_gods = {god.god_id for god in gods if god.config.mana is not None}
         for god_id, stats in followers.items():
-            if (
-                god_id not in recorded
-                or god_id not in mana_gods
-                or not self._registry.is_enabled(god_id)
-            ):
+            if god_id not in mana_gods or not self._registry.is_enabled(god_id):
                 continue
             total = (
                 stats.followers // self._config.followers_per_mana
@@ -216,8 +268,9 @@ class ReligionManager:
                 self._bonuses[god_id] = (share, year)
 
     async def _grant(self, god_id: str, share: int) -> bool:
-        # The ledger absorbs log and bus errors after crediting. Shield the grant
-        # so a cancellation cannot interrupt it after the balance changes.
+        # The retry is safe only because ManaLedger.grant raises before crediting.
+        # See ledger.py:309-310 for crediting and :503-553 for _record and _publish.
+        # Shield the grant so cancellation cannot interrupt it after crediting.
         for attempt in (1, 2):
             try:
                 _, cancelled = await _finish_shielded(
@@ -274,18 +327,29 @@ class ReligionManager:
                 self._overrides.pop(god_id, None)
             else:
                 self._overrides[god_id] = religion_id
-            self._next_adopt[god_id] = year + self._config.adopt_cooldown_years
+            self._adopted_year[god_id] = year
             self._resolved[god_id] = stats
-            _, publish_cancelled = await _finish_shielded(self._publish(change))
-            if (cancelled := cancelled or publish_cancelled) is not None:
+            if change is not None:
+                pending = self._paid_changes.setdefault(god_id, deque())
+                pending.append(change)
+                if len(pending) == 1:
+                    publish_cancelled = await self._publish_paid_changes(god_id)
+                    cancelled = cancelled or publish_cancelled
+            if cancelled is not None:
                 raise cancelled
+            await checkpoint_if_cancelled()
             return self.status(identity)
+
+    def _adoption_deadline(self, god_id: str) -> int | None:
+        adopted = self._adopted_year.get(god_id)
+        return None if adopted is None else adopted + self._config.adopt_cooldown_years
 
     def _check_adoption(self, identity: GodIdentity, year: int) -> None:
         if identity.role is Role.god and not self._registry.is_enabled(identity.god_id):
             raise HubError(HubErrorCode.FORBIDDEN_ROLE, "god is disabled")
-        next_year = self._next_adopt.get(identity.god_id)
-        if next_year is not None and year < next_year:
+        adopted = self._adopted_year.get(identity.god_id)
+        next_year = self._adoption_deadline(identity.god_id)
+        if adopted is not None and next_year is not None and adopted <= year < next_year:
             raise HubError(
                 HubErrorCode.RATE_LIMITED,
                 f"religion adoption is available in year {next_year}",
@@ -301,7 +365,20 @@ class ReligionManager:
             if exc.code is HubErrorCode.BAD_ARGS:
                 return None
             raise
-        return ReligionStats.model_validate(page["items"][0])
+        items = page["items"]
+        return ReligionStats.model_validate(items[0]) if items else None
+
+    async def _publish_paid_changes(self, god_id: str) -> asyncio.CancelledError | None:
+        pending = self._paid_changes[god_id]
+        while pending:
+            published, cancelled = await _finish_shielded(self._publish(pending[0]))
+            if published:
+                pending.popleft()
+                if not pending:
+                    del self._paid_changes[god_id]
+            if cancelled is not None or not published:
+                return cancelled
+        return None
 
     async def _record_resolution(
         self,
@@ -318,10 +395,10 @@ class ReligionManager:
     def _change_event(
         self, god_id: str, stats: ReligionStats | None, via: AdoptionVia, year: int
     ) -> Event | None:
-        previous = self.current(god_id)
-        previous_id = None if previous is None else previous.id
+        pending = self._paid_changes.get(god_id)
+        previous_id = pending[-1].params["religion_id"] if pending else self._published.get(god_id)
         religion_id = None if stats is None else stats.id
-        if god_id in self._resolved and religion_id == previous_id:
+        if (pending or god_id in self._published) and religion_id == previous_id:
             return None
         clock = self._clock
         return Event(
@@ -346,11 +423,13 @@ class ReligionManager:
         )
 
     async def _publish(self, event: Event | None) -> bool:
-        if event is None or self._bus is None:
+        if event is None:
             return True
         try:
-            await self._bus.publish(event)
+            if self._bus is not None:
+                await self._bus.publish(event)
         except Exception:  # noqa: BLE001 - other gods can still resolve and receive mana
             logger.exception("religion change event failed for %s", event.caused_by)
             return False
+        self._published[event.params["god_id"]] = event.params["religion_id"]
         return True

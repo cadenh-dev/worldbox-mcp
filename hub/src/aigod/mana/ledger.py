@@ -328,15 +328,16 @@ class ManaLedger:
                 if previous is not None and year <= previous:
                     return 0
                 years = 0 if previous is None else year - previous
-                for god_id, pool in self._pools.items():
-                    if pool.regen_per_year <= 0 or not self._enabled(god_id):
-                        continue
-                    before = self._balances.get(god_id, 0)
-                    after = min(pool.max, before + pool.regen_per_year * years)
-                    if after == before:
-                        continue
-                    self._balances[god_id] = after
-                    await self._record(god_id, ManaKind.regen, after - before, None)
+                if years:
+                    for god_id, pool in self._pools.items():
+                        if pool.regen_per_year <= 0 or not self._enabled(god_id):
+                            continue
+                        before = self._balances.get(god_id, 0)
+                        after = min(pool.max, before + pool.regen_per_year * years)
+                        if after == before:
+                            continue
+                        self._balances[god_id] = after
+                        await self._record(god_id, ManaKind.regen, after - before, None)
             if self._regen_hook is not None:
                 await self._regen_hook(year, years)
             return years

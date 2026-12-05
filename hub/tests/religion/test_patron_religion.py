@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from aigod.bridge import service as bridge_service
 from aigod.contracts.config import GodConfig
 from aigod.contracts.errors import HubError, HubErrorCode
+from aigod.contracts.events import HubEventType
 from aigod.core.app import HubApp, build_app
 from aigod.core.config import load_hub_config
 from aigod.core.testing import write_test_importance
@@ -27,7 +28,7 @@ from aigod.religion import service
 class God:
     id: str = "ignis"
     setting: str | int = "auto"
-    kingdom: int = 1
+    kingdom: int | None = 1
     maximum: int = 300
 
 
@@ -38,6 +39,8 @@ class Bridge:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.fail_stats = False
         self.fail_kingdoms: set[int] = set()
+        self.destroyed_kingdoms: dict[int, HubErrorCode] = {}
+        self.dead_religions: set[int] = set()
         self.stats_entered: asyncio.Event | None = None
         self.stats_release: asyncio.Event | None = None
         self.stats_updates: dict[int, dict[str, Any]] = {}
@@ -49,6 +52,9 @@ class Bridge:
 
     async def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         self.calls.append((name, args))
+        if name == "aigod_meta_get" and args["id"] in self.destroyed_kingdoms:
+            kingdom_id = args["id"]
+            raise HubError(self.destroyed_kingdoms[kingdom_id], f"kingdom {kingdom_id} not found")
         if (name == "aigod_religion_stats" and self.fail_stats) or (
             name == "aigod_meta_get" and args.get("id") in self.fail_kingdoms
         ):
@@ -59,6 +65,9 @@ class Bridge:
             await self.stats_release.wait()
         result = await self.client.call(name, args)
         if name == "aigod_religion_stats":
+            result["items"] = [
+                item for item in result["items"] if item["religion_id"] not in self.dead_religions
+            ]
             for item in result["items"]:
                 item.update(self.stats_updates.get(item["religion_id"], {}))
         return result
@@ -118,13 +127,14 @@ def make_hub(tmp_path, config_dir, monkeypatch, bridge, fake_world):
         for god in gods or (God(),):
             token_env = "R08_" + god.id.upper()
             monkeypatch.setenv(token_env, "r08-test-" + god.id)
+            patron = "" if god.kingdom is None else f"patron_kingdom = {god.kingdom}"
             rows.append(
                 f"""[[god]]
 id = "{god.id}"
 role = "god"
 token_env = "{token_env}"
 persona = "test"
-patron_kingdom = {god.kingdom}
+{patron}
 patron_religion = {json.dumps(god.setting)}
 mana = {{ start = 100, max = {god.maximum}, regen_per_year = 10 }}
 """
@@ -233,6 +243,7 @@ async def test_max_clamps_and_multi_year_jump_pays_bonus_once(make_hub):
     assert await hub.ledger.balance("nix") == 133
     assert hub.amounts("regen") == [30, 30]
     assert hub.amounts("religion") == [2, 3]
+    assert (await hub.call("religion_status", {}))["last_bonus"] == 3
     assert {row["year"] for row in hub.rows("mana")} == {4}
 
 
@@ -256,7 +267,138 @@ async def test_failed_kingdom_preserves_current_without_grant(make_hub):
     await hub.tick(2)
     assert service.current("ignis").id == 3
     assert await hub.ledger.balance("ignis") == 110
-    assert await hub.ledger.balance("nix") == 113
+    assert await hub.ledger.balance("nix") == 116
+
+
+@pytest.mark.parametrize("code", [HubErrorCode.BAD_ARGS, HubErrorCode.NOT_FOUND])
+async def test_destroyed_kingdom_clears_auto_and_leaves_full_share(make_hub, code):
+    hub = make_hub(God(), God("nix", 3, 2))
+    hub.bridge.convert(1, 3)
+    await hub.tick(1)
+    await hub.tick(2)
+    hub.bridge.destroyed_kingdoms[1] = code
+    await hub.tick(3)
+    await hub.tick(4)
+
+    assert service.current("ignis") is None
+    assert [
+        (row["year"], row["params"]["previous_religion_id"])
+        for row in hub.changes()
+        if row["caused_by"] == "ignis" and row["params"]["religion_id"] is None
+    ] == [(3, 3)]
+    assert [
+        (row["god_id"], row["amount"])
+        for row in hub.rows("mana")
+        if row["kind"] == "religion" and row["year"] >= 3
+    ] == [("nix", 6), ("nix", 6)]
+
+
+async def test_null_patron_kingdom_resolves_once_without_bonus(make_hub):
+    hub = make_hub(God(kingdom=None))
+    await hub.tick(1)
+    await hub.tick(2)
+
+    assert [row["params"]["religion_id"] for row in hub.changes()] == [None]
+    assert (await hub.call("religion_status", {}))["mode"] == "auto"
+    assert hub.amounts("religion") == []
+
+
+async def test_dead_configured_religion_keeps_fixed_mode_without_bonus(make_hub):
+    hub = make_hub(God(setting=3))
+    await hub.tick(1)
+    hub.bridge.dead_religions.add(3)
+    await hub.tick(2)
+    await hub.tick(3)
+
+    status = await hub.call("religion_status", {})
+    assert (status["mode"], status["religion"]) == ("fixed", None)
+    assert [row["params"]["religion_id"] for row in hub.changes()] == [3, None]
+    assert hub.amounts("religion") == []
+
+
+async def test_new_lower_year_allows_adoption_immediately(make_hub):
+    hub = make_hub()
+    await hub.tick(25)
+    await hub.call("adopt_religion", {"religion_id": 3})
+    hub.bridge.world.year = 2
+
+    adopted = await hub.call("adopt_religion", {"religion_id": 9})
+    assert adopted["next_adopt_year"] == 12
+    assert adopted["religion"]["id"] == 9
+    assert hub.amounts("reserve") == [20, 20]
+
+
+async def test_baseline_after_forget_year_resolves_without_stale_kingdoms(make_hub):
+    hub = make_hub(God(), God("nix", 3, 2))
+    hub.bridge.convert(1, 3)
+    await hub.tick(25)
+    hub.ledger.forget_year()
+    hub.bridge.fail_kingdoms.add(1)
+    assert await hub.tick(2) == 0
+
+    assert service.current("ignis") is None
+    assert [
+        (row["caused_by"], row["params"]["religion_id"], row["params"]["previous_religion_id"])
+        for row in hub.changes()
+        if row["year"] == 2
+    ] == [("nix", 3, None)]
+    hub.bridge.world.year = 2
+    restored = await hub.call("adopt_religion", {"religion_id": None})
+    assert restored["religion"] is None
+
+
+async def test_baseline_drops_dead_override_and_follows_config(make_hub):
+    hub = make_hub()
+    hub.bridge.convert(1, 3)
+    await hub.tick(25)
+    await hub.call("adopt_religion", {"religion_id": 9})
+    hub.ledger.forget_year()
+    hub.bridge.dead_religions.add(9)
+    assert await hub.tick(2) == 0
+    await hub.tick(3)
+
+    status = await hub.call("religion_status", {})
+    assert (status["mode"], status["religion"]["id"]) == ("auto", 3)
+    assert [row["params"]["religion_id"] for row in hub.changes()] == [3, 9, 3]
+    assert hub.amounts("religion") == [6]
+
+
+async def test_baseline_calls_hook_and_resolves_without_regen_loop_or_logs(make_hub, monkeypatch):
+    hub = make_hub(God(), God("nix", 9, 2))
+    hub.bridge.convert(1, 3)
+
+    async def hook(year, years):
+        assert (year, years) == (1, 0)
+        await hub.manager.observe_year(year, years)
+
+    def check_enabled(_god_id):
+        pytest.fail("baseline entered the regen loop")
+
+    hub.ledger.set_regen_hook(hook)
+    monkeypatch.setattr(hub.ledger, "_enabled", check_enabled)
+    assert await hub.tick(1) == 0
+    assert hub.rows("mana") == []
+    assert [row["params"]["religion_id"] for row in hub.changes()] == [3, 9]
+
+
+async def test_malformed_unfollowed_stats_are_skipped(make_hub, caplog):
+    hub = make_hub(God(setting=3))
+    hub.bridge.stats_updates[9] = {"followers": "invalid"}
+    with caplog.at_level("DEBUG", logger="aigod.religion.manager"):
+        await hub.tick(1)
+        await hub.tick(2)
+    assert hub.amounts("religion") == [6]
+    assert any("skipping stats for unfollowed religion 9" in msg for msg in caplog.messages)
+
+
+async def test_empty_stats_lookup_rejects_adoption_without_reserve(make_hub):
+    hub = make_hub()
+    hub.bridge.dead_religions.add(9)
+    with pytest.raises(HubError) as error:
+        await hub.call("adopt_religion", {"religion_id": 9})
+    assert error.value.code is HubErrorCode.BAD_ARGS
+    assert hub.amounts("reserve") == []
+    assert await hub.ledger.balance("ignis") == 100
 
 
 async def test_adopt_spends_once_and_restores_auto_after_cooldown(make_hub):
@@ -362,6 +504,93 @@ async def test_cancelled_escrow_finishes_and_refunds(make_hub, monkeypatch):
     assert hub.amounts("refund") == [20]
     assert await hub.ledger.balance("ignis") == 100
     assert hub.changes() == []
+
+
+@pytest.mark.parametrize("pause_at", ["commit", "publish"])
+async def test_cancelled_paid_adoption_finishes_once(make_hub, monkeypatch, pause_at):
+    hub = make_hub()
+    await hub.tick(5)
+    bus = hub.app.container.get("event_bus")
+    publish = bus.publish
+    commit = hub.ledger.commit
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    committed = []
+
+    async def tracked_commit(reservation):
+        if hub.ledger.collected_balance("ignis") == 80:
+            if pause_at == "commit":
+                entered.set()
+                await release.wait()
+            await commit(reservation)
+            committed.append(reservation)
+        else:
+            await commit(reservation)
+
+    async def paused_publish(event):
+        if pause_at == "publish" and event.type == HubEventType.religion_adopted:
+            assert len(committed) == 1
+            entered.set()
+            await release.wait()
+        await publish(event)
+
+    monkeypatch.setattr(hub.ledger, "commit", tracked_commit)
+    monkeypatch.setattr(bus, "publish", paused_publish)
+    task = asyncio.create_task(hub.call("adopt_religion", {"religion_id": 9}))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+        task.cancel()
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert hub.amounts("reserve") == [20]
+    assert len(committed) == 1
+    assert hub.amounts("refund") == []
+    assert hub.ledger.open_reservations() == 0
+    status = await hub.call("religion_status", {})
+    assert status["religion"]["id"] == 9
+    assert status["next_adopt_year"] == 15
+    with pytest.raises(HubError) as error:
+        await hub.call("adopt_religion", {"religion_id": None})
+    assert error.value.code is HubErrorCode.RATE_LIMITED
+    await hub.tick(6)
+    assert [row["params"]["religion_id"] for row in hub.changes()] == [None, 9]
+
+
+@pytest.mark.parametrize("reset", [False, True])
+async def test_paid_adoption_retries_failed_event_next_tick(make_hub, monkeypatch, reset):
+    hub = make_hub()
+    await hub.tick(1)
+    bus = hub.app.container.get("event_bus")
+    publish = bus.publish
+    fail = True
+
+    async def fail_tool_change(event):
+        if fail and event.type == HubEventType.religion_adopted:
+            raise OSError("event record unavailable")
+        await publish(event)
+
+    monkeypatch.setattr(bus, "publish", fail_tool_change)
+    adopted = await hub.call("adopt_religion", {"religion_id": 9})
+    assert adopted["religion"]["id"] == 9
+    assert [row["params"]["religion_id"] for row in hub.changes()] == [None]
+    if reset:
+        hub.ledger.forget_year()
+    await hub.tick(2)
+    assert hub.amounts("religion") == []
+    fail = False
+    await hub.tick(3)
+    await hub.tick(4)
+
+    assert [(row["year"], row["params"]["religion_id"]) for row in hub.changes()] == [
+        (1, None),
+        (1, 9),
+    ]
+    assert hub.amounts("religion") == [3, 3]
+    assert hub.amounts("reserve") == [20]
+    assert hub.amounts("refund") == []
 
 
 async def test_grant_retries_once_after_record_and_failed_grant_keeps_tick_running(
