@@ -1,8 +1,9 @@
+import shutil
 import tomllib
 from decimal import Decimal
 
 import pytest
-from conftest import UNSEATED
+from conftest import ROOT, UNSEATED
 
 from aigod.bench.config import ModelPair
 from aigod.bench.plan import make_plan, rewrite_gods
@@ -43,6 +44,59 @@ def test_invalid_config_is_bad_args_before_launch(files, capsys, old, new, missi
     assert bench_run(files, "--yes") == 1
     error = capsys.readouterr().err
     assert "BAD_ARGS" in error and message in error
+
+
+@pytest.mark.parametrize("value", [None, "  "])
+def test_missing_model_key_fails_before_launch(files, capsys, monkeypatch, value):
+    if value is None:
+        monkeypatch.delenv("OPENAI_API_KEY")
+    else:
+        monkeypatch.setenv("OPENAI_API_KEY", value)
+    assert bench_run(files, "--yes") == 1
+    assert "BAD_ARGS" in (error := capsys.readouterr().err)
+    assert "OPENAI_API_KEY is unset" in error
+
+
+def test_input_budget_preflight_checks_rotated_assignments(files, capsys):
+    path, directory = files
+    models = directory / "models.toml"
+    models.write_text(
+        models.read_text(encoding="utf-8").replace(
+            '[models."mock:major"]\nmax_input_tokens = 100',
+            '[models."mock:major"]\nmax_input_tokens = 300000',
+        ),
+        encoding="utf-8",
+    )
+    assert bench_run(files, "--yes") == 1
+    assert "BAD_ARGS" in (error := capsys.readouterr().err)
+    assert "ignis" in error and "mock:major" in error and "budget_usd" in error
+
+    path.write_text(
+        path.read_text(encoding="utf-8").replace("rotate = true", "rotate = false"),
+        encoding="utf-8",
+    )
+    assert bench_run(files, "--dry-run") == 0
+
+
+def test_shipped_benchmark_config_needs_only_model_selection(files, capsys, monkeypatch):
+    path, directory = files
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "present-for-test")
+    shutil.copyfile(ROOT / "config" / "gods.example.toml", directory / "gods.toml")
+    models = directory / "models.toml"
+    shutil.copyfile(ROOT / "config" / "models.example.toml", models)
+    shutil.copyfile(ROOT / "config" / "bench.example.toml", path)
+
+    assert bench_run(files, "--dry-run") == 1
+    assert "BAD_ARGS" in (error := capsys.readouterr().err)
+    assert "unknown or placeholder model" in error and "CHOOSE_MODEL" in error
+
+    for file in (path, models):
+        file.write_text(
+            file.read_text(encoding="utf-8").replace("CHOOSE_MODEL", "benchmark-test-model"),
+            encoding="utf-8",
+        )
+    assert bench_run(files, "--dry-run") == 0
+    assert "4 runs of last_pantheon" in capsys.readouterr().out
 
 
 def test_plan_rotates_pairs_and_keeps_unseated_bytes(configured):

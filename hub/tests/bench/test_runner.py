@@ -10,6 +10,7 @@ import pytest
 from conftest import event, scoreboard, write_log
 
 from aigod.bench import runner
+from aigod.bench.report import write_report
 from aigod.bench.runner import BenchRunner, RunRecord
 from aigod.core.config import load_gods, load_hub_config
 from aigod.core.episode import Episode
@@ -18,8 +19,9 @@ START = datetime(2026, 12, 5, tzinfo=UTC)
 
 
 class FakeProcess:
-    def __init__(self, mode):
+    def __init__(self, mode, log=None):
         self.mode = mode
+        self.log = log
         self.returncode = 2 if mode == "crash" else None
         self.signals = []
         self.waits = []
@@ -30,11 +32,15 @@ class FakeProcess:
 
     def send_signal(self, sig):
         self.signals.append(sig)
-        if self.mode != "hang":
+        if self.mode not in {"hang", "finish-hang", "interrupted"}:
             self.returncode = 0
 
     def wait(self, timeout=None):
         self.waits.append(timeout)
+        if self.log is not None:
+            assert not self.log.closed
+        if self.mode == "interrupted":
+            raise KeyboardInterrupt
         if self.returncode is None:
             raise subprocess.TimeoutExpired("scenario", timeout)
         return self.returncode
@@ -54,21 +60,24 @@ class ScenarioLauncher:
         self.episodes = []
         self.configs = []
         self.assignments = []
+        self.logs = []
         self.polls = 0
 
     def wall(self):
         return START + timedelta(seconds=self.now)
 
-    def launch(self, cmd, cwd, env):
+    def launch(self, cmd, cwd, env, log):
         assert cmd[1:6] == ["-m", "aigod.core.cli", "scenario", "run", "short"]
         assert cwd == Path.cwd()
         assert isinstance(env, dict)
+        self.logs.append(log)
+        log.write(b"hub output\n")
         config = Path(cmd[cmd.index("--config-dir") + 1])
         self.configs.append(config)
         hub = load_hub_config(config / "hub.toml")
         self.assignments.append(load_gods(config / "gods.toml").god)
         slug = cmd[cmd.index("--slug") + 1]
-        process = FakeProcess(next(self.modes))
+        process = FakeProcess(next(self.modes), log)
         self.processes.append(process)
         if process.mode == "crash":
             return process
@@ -95,14 +104,21 @@ class ScenarioLauncher:
             ],
         )
         with (episode.path / "events.jsonl").open("ab") as stream:
-            stream.write(b'{"torn":')
+            if process.mode == "corrupt-events":
+                stream.write(b'{"corrupt":}\n')
+                stream.write(json.dumps(event(6, "objective_progress", "nix")).encode() + b"\n")
+            else:
+                stream.write(b'{"torn":')
         return process
 
     def sleep(self, seconds):
         self.now += seconds
         self.sleeps.append(seconds)
         self.polls += 1
-        if self.processes[-1].mode == "finish" and self.polls == 2:
+        if (
+            self.processes[-1].mode in {"finish", "finish-hang", "corrupt-events"}
+            and self.polls == 2
+        ):
             self.scoreboard.write_text(json.dumps(scoreboard(True)), encoding="utf-8")
 
 
@@ -187,6 +203,78 @@ def test_scoreboard_timeout_early_exit_and_resume(configured):
     assert len(resumed_fake.processes) == 1
 
 
+def test_second_interrupt_forces_stop_and_propagates():
+    process = FakeProcess("interrupted")
+    with pytest.raises(KeyboardInterrupt):
+        runner.stop_process(process)
+    assert process.killed
+
+
+def test_finished_score_counts_when_hub_needs_forced_stop(configured):
+    bench, fake = new_runner(configured, ["finish-hang", "crash", "crash", "crash"])
+    destination, records = bench.run(confirmed=True)
+    assert fake.processes[0].killed
+    assert records[0].exit_reason == "finished"
+    summary = write_report(destination)
+    assert summary["models"]["mock:alpha"]["points"]["n"] == 1
+
+
+def test_corrupt_events_keep_run_record_and_continue(configured, caplog):
+    bench, fake = new_runner(configured, ["corrupt-events", "finish", "crash", "crash"])
+    destination, records = bench.run(confirmed=True)
+    folder = destination / "1"
+    assert RunRecord.model_validate_json((folder / "run.json").read_bytes()) == records[0]
+    assert records[0].exit_reason == records[1].exit_reason == "finished"
+    rows = (folder / "events.jsonl").read_text(encoding="utf-8").split("\n")
+    assert [json.loads(row)["seq"] for row in rows if row] == [2, 3, 4, 5]
+    assert any(
+        record.name == runner.__name__ and "events.jsonl" in record.message
+        for record in caplog.records
+    )
+    assert bench.run(confirmed=True, resume=destination) == (destination, records)
+    assert len(fake.processes) == 4
+
+
+def test_copy_error_still_records_run(configured, monkeypatch):
+    bench, _ = new_runner(configured, ["finish"])
+
+    def fail_copy(episode, folder):
+        raise OSError("artifact copy failed")
+
+    monkeypatch.setattr(runner, "_copy_outputs", fail_copy)
+    with pytest.raises(OSError, match="artifact copy failed"):
+        bench.run(confirmed=True)
+    (destination,) = (Path(configured[2].hub.data_dir) / "bench").iterdir()
+    marker = destination / "1" / "run.json"
+    assert RunRecord.model_validate_json(marker.read_bytes()).exit_reason == "finished"
+
+
+def test_temp_directory_ignores_cleanup_errors(configured, monkeypatch):
+    original = runner.TemporaryDirectory
+    options = []
+
+    def temp_directory(**kwargs):
+        options.append(kwargs)
+        return original(**kwargs)
+
+    monkeypatch.setattr(runner, "TemporaryDirectory", temp_directory)
+    bench, _ = new_runner(configured, ["finish", "crash", "crash", "crash"])
+    bench.run(confirmed=True)
+    assert len(options) == 4
+    assert all(option.get("ignore_cleanup_errors") is True for option in options)
+
+
+def test_each_run_closes_its_hub_log(configured):
+    bench, fake = new_runner(configured, ["finish", "crash", "hang", "timeout"])
+    destination, _ = bench.run(confirmed=True)
+    assert len(fake.logs) == 4
+    for n, log in enumerate(fake.logs, 1):
+        path = destination / str(n) / "hub.log"
+        assert Path(log.name) == path
+        assert log.closed
+        assert path.read_bytes() == b"hub output\n"
+
+
 @pytest.mark.parametrize(
     ("os_name", "sig", "flags"),
     [
@@ -206,7 +294,10 @@ def test_process_group_and_graceful_signal_per_os(monkeypatch, os_name, sig, fla
     monkeypatch.setattr(signal, "CTRL_BREAK_EVENT", 1, raising=False)
     monkeypatch.setattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 512, raising=False)
     monkeypatch.setattr(subprocess, "Popen", popen)
-    assert runner.launch_process(["example"], tmp_path, os.environ.copy()) is process
+    with (tmp_path / "hub.log").open("wb") as log:
+        assert runner.launch_process(["example"], tmp_path, os.environ.copy(), log) is process
+        assert captured["stdout"] is captured["stderr"] is log
+        assert log.fileno() >= 0
     assert captured["creationflags"] == flags
     assert not runner.stop_process(process)
     assert process.signals == [sig]

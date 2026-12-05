@@ -7,4 +7,4 @@ seeds = []  # Recorded only. WorldBox cannot apply a seed.
 
 [seats]
 ignis = "openai:CHOOSE_MODEL"
-nix = "deepseek:CHOOSE_MODEL"
+mira = "deepseek:CHOOSE_MODEL"

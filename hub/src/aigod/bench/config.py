@@ -1,6 +1,7 @@
 """Benchmark configuration and preflight checks."""
 
 import tomllib
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 
@@ -10,7 +11,7 @@ from aigod.contracts.common import ContractModel, GodId, Role
 from aigod.contracts.config import GodConfig, HubConfig
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core.config import load_gods
-from aigod.runner.llm import ModelConfig, load_model_tables
+from aigod.runner.llm import LlmRequestError, ModelConfig, api_key, load_model_tables
 
 ModelId = Annotated[str, StringConstraints(pattern=r"^[^:\s]+:[^\s]+$")]
 
@@ -54,6 +55,7 @@ def validate_config(bench: BenchConfig, directory: Path, hub: HubConfig) -> list
     except (HubError, OSError) as exc:
         raise HubError(HubErrorCode.BAD_ARGS, "expected valid gods.toml") from exc
     entries = {god.id: god for god in gods}
+    budgets = {}
     for seat in bench.seats:
         god = entries.get(seat)
         if god is None or god.role != Role.god:
@@ -62,6 +64,7 @@ def validate_config(bench: BenchConfig, directory: Path, hub: HubConfig) -> list
             raise HubError(
                 HubErrorCode.BAD_ARGS, f"seat {seat} needs a positive finite runner budget"
             )
+        budgets[seat] = Decimal(str(god.runner.budget_usd))
 
     models_file = Path(hub.runner.models_file if hub.runner else "models.toml")
     try:
@@ -76,19 +79,31 @@ def validate_config(bench: BenchConfig, directory: Path, hub: HubConfig) -> list
         ) from exc
 
     pairs: dict[str, ModelPair] = {}
-    checked = set()
-    for value in bench.seats.values():
+    input_costs: dict[str, Decimal] = {}
+    # Rotation assigns every pair to every seat, so the smallest budget must cover each pair.
+    lowest_budget_seat = min(budgets, key=budgets.__getitem__)
+    for seat, value in bench.seats.items():
         pair = as_pair(value)
+        budget_seat = lowest_budget_seat if bench.rotate else seat
         if pairs.setdefault(pair.label, pair) != pair:
             raise HubError(HubErrorCode.BAD_ARGS, f"ambiguous benchmark entry label: {pair.label}")
         for model in (pair.routine, pair.major):
-            if model in checked:
-                continue
-            if "CHOOSE_MODEL" in model or model not in models:
-                raise HubError(HubErrorCode.BAD_ARGS, f"unknown or placeholder model: {model}")
-            try:
-                ModelConfig.model_validate(models[model])
-            except ValidationError as exc:
-                raise HubError(HubErrorCode.BAD_ARGS, f"invalid model table for {model}") from exc
-            checked.add(model)
+            if model not in input_costs:
+                if "CHOOSE_MODEL" in model or model not in models:
+                    raise HubError(HubErrorCode.BAD_ARGS, f"unknown or placeholder model: {model}")
+                try:
+                    price = ModelConfig.model_validate(models[model])
+                    api_key(price.api_key_env)
+                except ValidationError as exc:
+                    raise HubError(
+                        HubErrorCode.BAD_ARGS, f"invalid model table for {model}"
+                    ) from exc
+                except LlmRequestError as exc:
+                    raise HubError(HubErrorCode.BAD_ARGS, f"{model}: {exc}") from exc
+                input_costs[model] = price.cost(price.max_input_tokens, 0)
+            if input_costs[model] > budgets[budget_seat]:
+                raise HubError(
+                    HubErrorCode.BAD_ARGS,
+                    f"seat {budget_seat} budget_usd cannot cover maximum input cost for {model}",
+                )
     return gods

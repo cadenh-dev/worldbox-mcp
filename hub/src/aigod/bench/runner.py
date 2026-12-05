@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import shutil
 import signal
@@ -14,7 +15,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import NamedTemporaryFile, TemporaryDirectory
-from typing import Literal, Protocol
+from typing import BinaryIO, Literal, Protocol
 from uuid import uuid4
 
 from aigod.bench.config import BenchConfig
@@ -23,6 +24,8 @@ from aigod.contracts.config import HubConfig
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Event
 from aigod.core.episode import JsonlReader
+
+logger = logging.getLogger(__name__)
 
 POLL_S = 5
 STOP_S = 30
@@ -38,7 +41,7 @@ class Process(Protocol):
     def kill(self) -> None: ...
 
 
-Launch = Callable[[list[str], Path, dict[str, str]], Process]
+Launch = Callable[[list[str], Path, dict[str, str], BinaryIO], Process]
 
 
 class Manifest(BenchConfig):
@@ -54,9 +57,9 @@ class RunRecord(RunPlan):
     finished: bool
 
 
-def launch_process(cmd: list[str], cwd: Path, env: dict[str, str]) -> Process:
+def launch_process(cmd: list[str], cwd: Path, env: dict[str, str], log: BinaryIO) -> Process:
     flags = subprocess.CREATE_NEW_PROCESS_GROUP if os.name == "nt" else 0
-    return subprocess.Popen(cmd, cwd=cwd, env=env, creationflags=flags)
+    return subprocess.Popen(cmd, cwd=cwd, env=env, creationflags=flags, stdout=log, stderr=log)
 
 
 def stop_process(process: Process) -> bool:
@@ -74,6 +77,9 @@ def stop_process(process: Process) -> bool:
         process.kill()
         process.wait()
         return True
+    except BaseException:
+        process.kill()
+        raise
     return False
 
 
@@ -129,7 +135,6 @@ class BenchRunner:
             else:
                 folder.mkdir(exist_ok=True)
                 record = self._run_one(run, folder, rewrite_gods(gods, run.seats))
-                write_json(marker, record.model_dump_json(indent=2))
             results.append(record)
         return directory, results
 
@@ -150,7 +155,7 @@ class BenchRunner:
     def _run_one(self, run: RunPlan, folder: Path, gods: str) -> RunRecord:
         slug = f"bench-{run.n}-{uuid4().hex}"
         episodes = Path(self.hub.hub.episodes_dir)
-        with TemporaryDirectory(prefix="aigod-bench-") as temp:
+        with TemporaryDirectory(prefix="aigod-bench-", ignore_cleanup_errors=True) as temp:
             config = Path(temp) / "config"
             shutil.copytree(self.config_dir, config)
             (config / "gods.toml").write_bytes(gods.encode("utf-8"))
@@ -170,22 +175,22 @@ class BenchRunner:
             ]
             started = self.wall()
             deadline = self.clock() + self.manifest.max_wall_s
-            try:
-                process = self.launch(cmd, Path.cwd(), dict(os.environ))
-            except OSError:
-                reason: ExitReason = "exited"
-            else:
+            reason: ExitReason = "exited"
+            with (folder / "hub.log").open("wb") as log:
                 try:
-                    reason = self._poll(process, episodes, slug, deadline)
-                finally:
-                    if stop_process(process):
-                        reason = "killed"
+                    process = self.launch(cmd, Path.cwd(), dict(os.environ), log)
+                except OSError:
+                    pass
+                else:
+                    try:
+                        reason = self._poll(process, episodes, slug, deadline)
+                    finally:
+                        if stop_process(process) and reason != "finished":
+                            reason = "killed"
             ended = self.wall()
 
         episode = _episode(episodes, slug)
-        finished = _finished(episode)
-        _copy_outputs(episode, folder)
-        return RunRecord(
+        record = RunRecord(
             n=run.n,
             seats=run.seats,
             episode_id=episode.name if episode else None,
@@ -193,8 +198,13 @@ class BenchRunner:
             started_wall=started,
             ended_wall=ended,
             exit_reason=reason,
-            finished=finished,
+            finished=_finished(episode),
         )
+        try:
+            _copy_outputs(episode, folder)
+        finally:
+            write_json(folder / "run.json", record.model_dump_json(indent=2))
+        return record
 
     def _rebase_hub(self, config: Path) -> None:
         # The hub resolves relative data paths against the config directory's parent.
@@ -241,9 +251,12 @@ def _copy_outputs(episode: Path | None, folder: Path) -> None:
 
     with (folder / "events.jsonl").open("w", encoding="utf-8", newline="\n") as stream:
         if episode is not None and (episode / "events.jsonl").is_file():
-            for event in JsonlReader(episode / "events.jsonl", Event):
-                if event.type.startswith("prophecy_") or event.type in {
-                    "objective_progress",
-                    "runner_stopped",
-                }:
-                    stream.write(event.model_dump_json() + "\n")
+            try:
+                for event in JsonlReader(episode / "events.jsonl", Event):
+                    if event.type.startswith("prophecy_") or event.type in {
+                        "objective_progress",
+                        "runner_stopped",
+                    }:
+                        stream.write(event.model_dump_json() + "\n")
+            except (ValueError, HubError):
+                logger.warning("Could not finish reading events.jsonl for %s", episode.name)
