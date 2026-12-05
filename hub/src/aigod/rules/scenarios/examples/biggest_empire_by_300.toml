@@ -1,0 +1,15 @@
+# One long run: whose patron kingdom still holds 200 people in year 300.
+id = "biggest_empire_by_300"
+title = "Biggest Empire by 300"
+world = { mode = "generate", template = "default", size = "large", seed = 7 }
+speed = "x5"
+max_years = 300
+gods = ["ignis", "mira"]
+director = "director"
+
+[[objectives]]
+id = "biggest_empire"
+god = "*"
+predicate = { stat = { meta = "kingdom", id = "$patron", field = "population", op = ">=", value = 200 } }
+check = "at_end"
+points = 150

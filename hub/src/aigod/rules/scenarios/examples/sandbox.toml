@@ -1,0 +1,8 @@
+# A plain sandbox: no objectives, so `objectives` reports an empty scoreboard.
+id = "sandbox"
+title = "Sandbox"
+world = { mode = "generate", template = "default", size = "medium", seed = 1 }
+speed = "x3"
+max_years = 200
+gods = ["ignis", "mira"]
+director = "director"
