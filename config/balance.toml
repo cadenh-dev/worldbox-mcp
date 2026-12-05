@@ -30,6 +30,7 @@ rename = "minor"
 cancel_plot = "minor"
 name_champion = "major"     # r06
 command_champion = "minor"  # r06
+write_book = "minor"        # l01
 end_war = "moderate"
 make_alliance = "moderate"
 dissolve_alliance = "moderate"

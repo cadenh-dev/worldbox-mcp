@@ -348,7 +348,7 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | history, charts (o04) | `show_chart` (meta, ids 1..5, field, from_year?, to_year?, title?, duration_s 3..20 = 8); tool group `history` with explicit roles | director, narrator, human |
 | snapshots (h11) | `snapshots`, `branch_from` | director, human |
 | speech (p11) | `interview_unit` (event_seq?; free, read-only for the world; registered in group `speech` with explicit roles) | director, narrator, human |
-| lore (l01, l02) | `write_book` (god, narrator, human); `suggest_names` (l02; god, narrator, director, human; free, read-only) | see tools |
+| lore (l01, l02) | `write_book` (author_actor_id, title, text, kind; acting, tier minor; god, narrator, human), `read_book` (all, free); `suggest_names` (l02; god, narrator, director, human; free, read-only) | see tools |
 
 Every acting tool accepts an optional `intent` string (§4.1). The `human` role (§8.1) appears in every row: it may use every tool group.
 
@@ -412,6 +412,7 @@ set_law = "moderate"   set_age = "cataclysm"   start_war = "major"   incite_rebe
 spawn = "minor"   paint = "minor"   order_actor = "minor"   rename = "minor"   cancel_plot = "minor"
 end_war = "moderate"   make_alliance = "moderate"   dissolve_alliance = "moderate"   start_plot = "major"
 name_champion = "major"   command_champion = "minor"   # r06
+write_book = "minor"   # l01
 # Every acting tool has a row; a tool name with no row and no power price_key is free.
 
 [modifiers]
