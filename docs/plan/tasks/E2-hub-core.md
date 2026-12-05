@@ -435,3 +435,40 @@ class ToolResult:
 **Write scope**: `hub/src/aigod/tools/act_extra.py`, `hub/tests/tools/test_act_extra.py`.
 
 **Spec**: same patterns as h05. Prices from `[tool_tiers]` (add missing keys to your report; the parent updates `config/balance.toml`).
+
+---
+
+## h16b-tools-act-gaps — unequip, recolor_kingdom, list_plots
+
+| Field | Value |
+|---|---|
+| Phase | 4 (follow-up) |
+| Role · depth | implementation · 2 |
+| Target | Mistral Vibe · DeepSeek V4.1 Flash (thinking max) — h16's Cursor DeepSeek route under the 2026-12-04 rule |
+| Depends on | h16-tools-act-extra, g03-actor-equipment, g07-plots, g14-kingdom-mutators (all merged) |
+| Read | CONTRACTS.md §2.3 (`aigod_actor_unequip`), §2.6 (`aigod_plots_list`), §2.7 (`MetaSummary`), §2.13 (`aigod_kingdom_set` `color_index`), §8.2 (act and observe rows), §9.3 (`[tool_tiers]`); `aigod.tools.act_extra` (h16: imports `_spec`, `_bridge`, `_reply`, `_args` from `aigod.tools.act`), `aigod.tools.observe` (`ToolSpec` for an observe tool, paging), `hub/tests/tools/test_act_extra.py` (test patterns, mana tests through the pipeline); fake handlers `hub/tests/fakes/handlers/aigod_equipment.py`, `aigod_kingdoms.py`, `aigod_plots.py` |
+
+**Objective.** Add the three hub tools h16 left open: `unequip` and `recolor_kingdom` (acting) and `list_plots` (observe).
+
+**Write scope**: `hub/src/aigod/tools/act_gaps.py` (new), `hub/tests/tools/test_act_gaps.py` (new). Nothing else: `config/balance.toml` already prices `unequip` and `recolor_kingdom` (minor), and the fake handlers already implement the three bridge commands. If a fake handler lacks a behavior you need, stop and report; do not edit `hub/tests/fakes/**`.
+
+**Decisions (Opus refine; user decision 2026-12-05; CONTRACTS §8.2, §9.3 updated)**
+- `unequip(actor_id ≥ 0, slot: weapon|helmet|armor|boots|ring|amulet)` → `aigod_actor_unequip`; acting, priced by name (`[tool_tiers] unequip = "minor"`); answer `{ok, accepted_count: 1, equipment, year}` like `equip`. Emptying an empty slot succeeds (the bridge changes nothing) and is charged like any accepted call.
+- `recolor_kingdom(kingdom_id ≥ 0, color_index ≥ 0)` → `aigod_kingdom_set` with only `kingdom_id` and `color_index`; acting, `[tool_tiers] recolor_kingdom = "minor"`; answer `{ok, accepted_count: 1, kingdom_id, color_hex?, year}` with `color_hex` from the returned `MetaSummary` when present. The bridge checks the upper bound (BAD_ARGS "must be between 0 and N-1"); the error passes through unchanged, so the pipeline refunds.
+- `list_plots(limit 1..50 = 20, offset ≥ 0 = 0)` → `aigod_plots_list`; group `observe`, `roles=None` (all roles), free, `acting=False`; answer `{plots, has_more}` as the bridge returns them (each `{id, type_id, author_actor_id?, state, progress}`), `progress` rounded to 2 decimals.
+- Integer arguments reject bools (as in h16). Arguments are validated by the pydantic models before the pipeline reserves any mana.
+- Money safety (pipeline pricing only, HANDOFF §9): no handler touches the ledger; every bridge error raises so the pipeline refunds.
+
+**Spec**
+1. `tools/act_gaps.py`: `UnequipArgs`, `RecolorKingdomArgs`, `ListPlotsArgs` (`ContractModel`), three handlers, and `register(registry)` (the two acting tools through `_spec`, the observe tool as a `ToolSpec` like `aigod.tools.observe`).
+
+**Acceptance** (each a test; fake bridge; the money tests run through the real pipeline with a ledger)
+- `unequip`: the item leaves the equipment list; an empty slot succeeds; a bad slot is BAD_ARGS before any bridge call; an unknown actor passes the bridge's BAD_ARGS through; charged 5 on success and refunded on a bridge error.
+- `recolor_kingdom`: sends only `kingdom_id` and `color_index`; an out-of-range index passes the bridge's BAD_ARGS through and is refunded; a negative index or a bool is BAD_ARGS before the bridge; charged 5 on success; `color_hex` is returned when the fake reports one.
+- `list_plots`: pages (`limit`, `offset`, `has_more`); free for every role including observer; `limit` 0 and 51 rejected.
+- Registration: the three tools have the right group, `roles`, `acting` and price (`price_key` None; the two acting tools priced by name).
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/tools/test_act_gaps.py`; `make check`.
+
+**Live check (human)**: with the g03, g07 and g14 live checks: through MCP, `unequip` a unit's weapon, `recolor_kingdom` a kingdom (its map color changes), and `list_plots` while a plot runs.

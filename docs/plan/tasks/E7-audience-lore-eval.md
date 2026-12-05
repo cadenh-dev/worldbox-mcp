@@ -4,7 +4,7 @@
 
 These WPs come last (Phases 4–5). They add outside input (stream chat, votes, the user's microphone), long-lived lore (books, names, a wiki), and a benchmark that compares models on the same scenario.
 
-All WPs here are **needs-refine** (HANDOFF.md §6). Before launch, a design unit expands each one into the full format: exact write scope, contract additions, and acceptance tests.
+All WPs here were **needs-refine** (HANDOFF.md §6). l01-l03 and v01 were expanded before they launched, and a01-a05 on 2026-12-05 after the user's audience decisions (Twitch through twitchio 3.3.2; YouTube official API with a pytchat fallback; `!favor` an event only; voice say plus confirmed command mode; the `audience` identity as its own WP, a05).
 
 Shared rules:
 - Audience input becomes events with `source = "audience"` (CONTRACTS.md §3.1). Audience input never calls game tools directly. It goes through a god or the rules (votes) and the normal tool pipeline, so mana and cooldowns still apply.
@@ -16,55 +16,252 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ---
 
-## a01-twitch — Twitch chat adapter (needs-refine)
+## a01-twitch — Twitch chat adapter
 
-| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on h08 · extras `audience` |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (high) |
+| Depends on | h08-event-bus |
+| Extras | `audience`, only to read the locked twitchio 3.3.2 source (`uv sync --extra audience`). Tests pass without it; `make check` (`uv sync --locked`) removes it again |
+| Read | CONTRACTS.md §3.1, §3.2 (`audience_message` and "Audience events"), §9.1 (`[audience]`), §9.4 (Twitch variables); `aigod.contracts.config` (`HubConfig`; `ImagesConfig.model` for the `""` → null pattern; `TimectlConfig` for an optional section with defaults); `aigod.events.bus.InMemoryEventBus.publish_hub` (importance comes from `importance.toml` when `importance` is None); `aigod.core.testing` (`make_test_config_dir`, `write_test_importance`, `FixedClock`); `aigod.studio.news.service` (service `provide`, `PRIORITY`, `container.add_task`, shutdown hook); `hub/tests/contracts/test_models.py` (every contract model needs a valid fixture; committed schemas must match `make schemas`) |
 
-**Objective.** Read Twitch chat for the configured channel and publish each message as an `audience_message` event.
+**Objective.** Read Twitch chat for the configured channel, clean and rate-limit each message, parse `!` commands, and publish each accepted message as an `audience_message` event.
 
-**Scope sketch**: `audience/twitch/**`, `audience/common.py` (shared `ChatMessage` model, text cleanup, per-user rate limit of 1 message per 5 s, a ban list from config). Uses `twitchio`. Commands in chat start with `!` (`!vote 2`, `!pray <god>`, `!favor <god>`). Plain messages are kept for a "chat wall" overlay later. Publishes `audience_message` with `params: {platform, user, text, command?, args?}` and importance 10.
+**Write scope**:
+- `hub/src/aigod/contracts/config.py`: only the new `AudienceConfig` model and the `HubConfig.audience` field.
+- `hub/schemas/AudienceConfig.json` (new) and `hub/schemas/HubConfig.json` (regenerated with `make schemas`; no other schema file may change), `hub/tests/fixtures/contracts/valid/AudienceConfig.json` (new).
+- `hub/src/aigod/audience/common.py`, `hub/src/aigod/audience/twitch/**`.
+- `hub/tests/audience/test_audience_common.py`, `hub/tests/audience/twitch/**`, `hub/tests/contracts/test_audience_config.py`.
+- `config/hub.toml`: append one commented-out `[audience]` example block (every added line starts with `#`).
+- Not `hub/src/aigod/audience/__init__.py`.
 
-**Refine questions**: `[audience]` config table (channel, command prefix, ban list, enabled platforms); whether `!favor` grants mana (balance.toml key).
+**Decisions (Opus refine; user decisions 2026-12-05; CONTRACTS §3.2, §9.1, §9.4 updated)**
+- twitchio 3.3.2 (the locked version) over EventSub WebSockets. No dependency change. Required secrets: `TWITCH_TOKEN`, `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`; optional `TWITCH_REFRESH_TOKEN` (§9.4). Never log them and never put them in an exception message or `repr`.
+- a01 owns `AudienceConfig` with every `[audience]` key of §9.1, including the YouTube keys that a02 reads, so a02 does not touch the contracts. `HubConfig.audience: AudienceConfig = Field(default_factory=AudienceConfig)`: the section is optional and its defaults keep chat off. `${ENV}` in values already expands at load (`aigod.core.config`); add nothing for it.
+- `audience/common.py` is shared with a02 (chat model, cleaning, command parsing, filter, publisher). a02 imports it and does not change it.
+- `!favor` and `!pray` are parsed like any command and have no effect (user decision): they are only events.
+- twitchio is imported only inside the function that connects. Tests use a fake chat source and, for the wiring test, a fake `twitchio` module installed with `monkeypatch.setitem(sys.modules, ...)`.
+- No game or MCP tool calls. The event's `year` and `game_time` are read best-effort from `aigod_world_time` (both 0 when the bridge fails or is absent; consumers treat 0 as unknown). Read the year at most once per second (cache it), so a chat burst does not flood the bridge.
+
+**Spec**
+1. `contracts/config.py`: `AudienceConfig(ContractModel)` exactly as §9.1: `enabled: bool = False`; `platforms: list[Literal["twitch", "youtube"]] = []` (no repeats); `command_prefix: str = "!"` (1..4 characters, no whitespace); `user_cooldown_s: float = 5.0` (finite, ≥ 0); `banned_users: list[str] = []`; `twitch_channel: str | None = None` (`""` and blank normalize to None); `youtube_video_id: str | None = None` (`""` and blank normalize to None; stored as written, a02 parses it); `youtube_mode: Literal["auto", "official", "pytchat"] = "auto"`; `youtube_poll_interval_s: float = 5.0` (finite, ≥ 5.0). Unknown keys are rejected like every other section.
+2. `audience/common.py` (no I/O except the bridge read in the publisher):
+   - `ChatMessage` (frozen dataclass or model): `platform: Literal["twitch", "youtube"]`, `user: str`, `user_id: str | None`, `text: str` (raw).
+   - `clean_chat_text(raw: str, max_len: int = 200) -> str`: §3.2 rules in this order: remove URLs (`https?://\S+`, `www\.\S+`, case-insensitive), remove characters of Unicode categories Cc and Cf, collapse whitespace runs to one space, strip, cut to `max_len`. `clean_user(raw) -> str`: the same with `max_len = 40`.
+   - `parse_command(text: str, prefix: str) -> tuple[str | None, list[str] | None]`: per §3.2 (first token after the prefix must match `^[A-Za-z0-9_]{1,32}$`; lowercased; at most 8 args; otherwise `(None, None)`).
+   - `ChatFilter(config: AudienceConfig, *, now: Callable[[], float] = time.monotonic)`: `accept(msg) -> CleanChat | None`. Drops a message whose cleaned user or `user_id` matches `banned_users` (case-insensitive, `casefold`), a message whose cleaned text is empty, and a message from a user who had a message accepted less than `user_cooldown_s` ago. The key is `(platform, user_id or user.casefold())`. The table is bounded (at most 4096 keys; evict the oldest), so memory stays flat. `CleanChat` holds `platform, user, user_id, text, command, args`.
+   - `async publish_chat(bus, bridge, chat: CleanChat) -> Event`: `bus.publish_hub("audience_message", source=EventSource.audience, text=f"[{platform}] {user}: {text}", params={platform, user, text} plus user_id, command, args only when not None, caused_by=None, attribution=Attribution.none, importance=None, year=..., game_time=...)`.
+3. `audience/twitch/client.py`:
+   - `TwitchCredentials.from_env(environ) -> TwitchCredentials | None`: None (and one INFO log naming only the missing variable names) when a required variable is missing or blank. Its `repr` shows no values.
+   - `ChatSource` protocol: `stream() -> AsyncIterator[ChatMessage]`, `async aclose() -> None`.
+   - `TwitchIoSource(credentials, channel)`: imports twitchio lazily; builds `twitchio.Client(client_id=..., client_secret=..., bot_id=...)`, adds the user token (`add_token(token, refresh)`; `bot_id` from the token's validation result), resolves the broadcaster id of `channel` (`fetch_users(logins=[channel])`), subscribes `twitchio.eventsub.ChatMessageSubscription(broadcaster_user_id=..., user_id=bot_id)` on the WebSocket transport, and yields a `ChatMessage` per `event_message` payload. Check every one of these names in the installed twitchio 3.3.2 source before using it; if one differs, use the real 3.3.2 API and say so in the report. Reconnects with capped exponential backoff (2 s, doubling, at most 60 s) on transient errors; stops for good (one ERROR log, no secrets) on an authentication error or an expired token without a refresh token.
+   - `chat_message_from_payload(payload) -> ChatMessage`: reads `payload.chatter.name`, `payload.chatter.id`, `payload.text` (tested on plain fake objects).
+4. `audience/twitch/service.py` (`PRIORITY = 65`): `provide(container, config)` does nothing but log one INFO line unless `config.audience.enabled`, `"twitch" in config.audience.platforms`, `config.audience.twitch_channel` is set, `event_bus` is present and `TwitchCredentials.from_env(os.environ)` is not None. Otherwise it starts one task (`container.add_task`) that feeds `TwitchIoSource` through `ChatFilter` into `publish_chat`, and registers a shutdown hook that closes the source. One failing message is logged and skipped; the task never takes the hub down.
+
+**Acceptance** (each a test; no network; no `audience` extra)
+- config: defaults (chat off), `""` → None for both ids, platform repeats rejected, prefix with whitespace or of 5 characters rejected, `youtube_poll_interval_s = 4.9` rejected, unknown key rejected, `HubConfig` without `[audience]` loads with defaults; the committed schemas match `make schemas` (the existing contract test).
+- cleaning: URLs (`https://x.y/z`, `HTTP://A.B`, `www.example.com`) removed; Cc/Cf characters (including U+200B and U+202E) removed; whitespace collapsed; exactly 200 characters kept from a 300-character message; a URL-only message dropped.
+- commands: `!vote 2` → (`vote`, [`2`]); `!VOTE 2` → `vote`; `!favor mira` and `!pray ignis`; `!` alone, `!$$$`, `! vote` → plain chat; 10 args → 8; a custom prefix `?`.
+- filter: ban by name and by id, case-insensitive; the 5 s window with a fake clock (second message at 4.9 s dropped, at 5.0 s accepted); the key table stays ≤ 4096 after 5000 users.
+- publish: event fields (`source` `audience`, `caused_by` null, attribution `none`, importance 10 from a test `importance.toml`, `params` without None keys, `Event.text` format); year and game_time 0 when the bridge raises; at most one `aigod_world_time` call per second for a burst of 20 messages.
+- credentials: missing or blank variables → None, and the log names variables, never values; `repr` hides values.
+- wiring: a fake `twitchio` module records `Client(...)`, `add_token`, `fetch_users` and `subscribe_websocket` (or the 3.3.2 equivalents) with the right ids; payload conversion; backoff delays 2, 4, 8 ... capped at 60 with a fake sleep; an auth error stops without retrying.
+- service: off when disabled, when `twitch` is not listed, without a channel, or without credentials; with a fake source, three chat lines (one URL-only, one from a banned user) give exactly one `audience_message` row in `events.jsonl`; shutdown closes the source.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/audience tests/contracts`; `make schemas` (then `git status` shows only the two schema files); `make check`.
+
+**Live check (human)**: register a Twitch app, set the four `TWITCH_*` variables, set `[audience] enabled = true, platforms = ["twitch"], twitch_channel = "<channel>"`, run `aigod serve`, and send `!vote 1`, `https://spam.invalid`, plain chat and a message from a banned name in the channel. `events.jsonl` has cleaned `audience_message` rows (importance 10) for the allowed lines only; the hub log has no token values.
 
 ---
 
-## a02-youtube — YouTube live chat adapter (needs-refine)
+## a02-youtube — YouTube live chat adapter
 
-| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on h08 · extras `audience` |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (high) |
+| Depends on | h08-event-bus, a01-twitch (`aigod.audience.common`, `AudienceConfig`) |
+| Extras | `audience`, only to read the locked pytchat 0.5.5 source. The official backend uses core `httpx`. Tests pass without the extra |
+| Read | CONTRACTS.md §3.2 (`audience_message`, "Audience events"), §9.1 (`[audience]`), §9.4 (`YOUTUBE_API_KEY`); `aigod.audience.common` and `aigod.audience.twitch.service` (a01; reuse the filter, publisher and service shape); `aigod.contracts.config.AudienceConfig` (a01); `respx` (dev group) or `httpx.MockTransport` for recorded responses |
 
-**Objective.** The same as a01 for YouTube live chat. Reuse `audience/common.py` from a01. If a01 is not merged yet, the design unit moves `common.py` into this WP and a01 depends on a02 instead.
+**Objective.** Read YouTube live chat for the configured stream and publish each accepted message through `aigod.audience.common` as an `audience_message` event.
 
-**Scope sketch**: `audience/youtube/**`. Uses `pytchat` (no API key) by default. The official API with `YOUTUBE_API_KEY` is optional. Polling interval of at least 5 s.
+**Write scope**: `hub/src/aigod/audience/youtube/**`, `hub/tests/audience/youtube/**`. Nothing else (no contract or config change; a01 owns them).
 
-**Refine questions**: quota rules for the official API; how to get the live video id (config or CLI flag).
+**Decisions (Opus refine; user decision 2026-12-05: official API by default when a key is set, pytchat as the fallback)**
+- `youtube_mode = "auto"` (default): the official YouTube Data API v3 when `YOUTUBE_API_KEY` is set and not blank, else pytchat. `official` without a key: log one ERROR and stay off. `pytchat` forces the scraper.
+- Official backend over core `httpx` (no new dependency): `GET https://www.googleapis.com/youtube/v3/videos?part=liveStreamingDetails&id=<video>&key=<key>` for `activeLiveChatId`, then `GET .../liveChat/messages?liveChatId=<id>&part=snippet,authorDetails&pageToken=<token>&key=<key>` in a loop. Sleep `max(youtube_poll_interval_s, pollingIntervalMillis / 1000)` between calls (never under 5 s). The first page only seeds `nextPageToken`: its messages are skipped, so joining a stream does not replay old chat. Dedupe message ids (bounded set of the last 2000). Map `authorDetails.displayName`, `authorDetails.channelId`, `snippet.displayMessage` to `ChatMessage(platform="youtube", ...)`.
+- Quota: on HTTP 403 (`quotaExceeded`, `rateLimitExceeded` or forbidden) or 404 (chat ended), stop polling with one clear log line; never retry in a tight loop. On 5xx or a network error, back off 10 s, doubling, at most 120 s.
+- The API key goes only into the request URL. Logs and exception messages redact it (`key=<redacted>`); never log a full request URL that contains it.
+- pytchat backend (0.5.5, imported lazily): `pytchat.create(video_id=..., interruptable=False, hold_exception=False)` (check the real 0.5.5 signature) and `chat.get().sync_items()` run in a worker thread (`asyncio.to_thread`) once per poll interval (≥ 5 s). pytchat may break against httpx 0.29 or YouTube changes: catch `Exception` from each poll, log one WARNING that recommends `youtube_mode = "official"` with `YOUTUBE_API_KEY`, back off 10 s, doubling, at most 60 s, and stop for good after 5 failures in a row.
+- Video id from `[audience].youtube_video_id`: `extract_video_id()` accepts a bare 11-character id (`[A-Za-z0-9_-]{11}`) or a `youtube.com/watch?v=`, `youtube.com/live/`, `m.youtube.com/watch?v=` or `youtu.be/` URL; anything else is BAD_ARGS at service start (logged; the adapter stays off).
+
+**Spec**
+1. `audience/youtube/ids.py`: `extract_video_id(value: str) -> str`.
+2. `audience/youtube/official.py`: `OfficialYouTubeSource(video_id, api_key, *, poll_interval_s=5.0, client: httpx.AsyncClient | None = None, sleep=asyncio.sleep)` implementing a01's `ChatSource` protocol, per the decisions.
+3. `audience/youtube/scraper.py`: `PytchatSource(video_id, *, poll_interval_s=5.0, sleep=asyncio.sleep)` implementing `ChatSource`, per the decisions.
+4. `audience/youtube/service.py` (`PRIORITY = 66`): `provide(container, config)` does nothing but log one INFO line unless `config.audience.enabled`, `"youtube" in config.audience.platforms`, a valid `youtube_video_id` and `event_bus` are present. It picks the backend by `youtube_mode`, feeds it through a01's `ChatFilter` into `publish_chat`, and registers a shutdown hook that closes the source and its httpx client.
+
+**Acceptance** (each a test; recorded JSON fixtures under `hub/tests/audience/youtube/fixtures/`; respx or MockTransport; a fake `pytchat` module; no network)
+- ids: bare id, `watch?v=` (with extra query keys), `youtu.be/`, `/live/`, `m.youtube.com`; invalid → BAD_ARGS.
+- official: `videos` response → chat id; the first messages page is skipped (only its token kept); the second page's messages are yielded; `pageToken` is sent; repeated ids are yielded once; the sleep is `max(interval, pollingIntervalMillis/1000)` and never under 5 s; 403 `quotaExceeded` and 404 stop after one request each; 503 backs off 10, 20, 40 ... capped at 120 (fake sleep); a stream that is not live (no `activeLiveChatId`) stops with a log; the key never appears in captured logs or exception text (assert on `caplog.text`).
+- pytchat: recorded fake items mapped to `ChatMessage`; a poll raising `TypeError` logs the recommendation and backs off; 5 failures in a row stop the source.
+- service: `auto` picks official with a key and pytchat without; `official` without a key stays off; published events follow §3.2 (source `audience`, importance 10, URL stripped, rate limit applied through a01's filter); shutdown closes the client.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/audience/youtube`; `make check`.
+
+**Live check (human)**: with an active live stream, set `[audience] enabled = true, platforms = ["youtube"], youtube_video_id = "<id or URL>"` and `YOUTUBE_API_KEY`; run `aigod serve`; chat `!vote 1` and plain lines; `events.jsonl` gets cleaned `audience_message` rows; the log has no key. Then unset the key (pytchat fallback) and check the same, or the clear warning if pytchat fails.
 
 ---
 
-## a03-voting — Votes and polls (needs-refine)
+## a05-audience-role — The audience identity, its permissions and its mana pool
 
-| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on a01 or a02, o01, h05 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 3 |
+| Target | Codex · gpt-6.2-sol (high) — tier A: shared interfaces (registry, permissions, pipeline, ledger) and mana |
+| Depends on | h02-god-registry, h03-mcp-server, h06-mana (all merged) |
+| Read | CONTRACTS.md §3.1 (`caused_by`), §4.1, §4.2, §7 (`ManaLedger`, `TurnGate`), §8.1 (`audience`), §8.2 (act row), §9.3 (`[audience]`); `aigod.gods.registry` (the synthetic human: `HUMAN_GOD_ID`, `_human_identity`, `human_identity()`), `aigod.gods.permissions`, `aigod.mcp_server.pipeline` (`_authenticate`), `aigod.mana.ledger` (`HUMAN_REF`, `_costed_god`, `_pool_for`, `_enabled`, `observe_year`), `aigod.mana.pricing.pays_mana`, `aigod.mana.service`; `aigod.timectl` (the gate skips non-god roles); `hub/tests/contracts/test_models.py` |
 
-**Objective.** The director or the human opens a poll ("Which disaster next?" with 2–4 options). Viewers vote with `!vote <n>`. When the poll closes, the winning option runs as an action of the `audience` identity through the tool pipeline.
+**Objective.** Add the `audience` identity of CONTRACTS §8.1: a synthetic caller with no token that may run only `act` tools through the normal tool pipeline and pays mana from its own pool, so a03 can run a poll's winner without bypassing mana, cooldowns, snapshots or the decision log.
 
-**Scope sketch**: `audience/voting/**`, `tools/audience_polls.py` (tools `poll_open(question, options[2..4], duration_s 20..120)`, `poll_status()`, `poll_close()` for director and human). Each option holds `{label, tool, args}`. Arguments are validated when the poll opens. One vote per user per poll; a later vote replaces the earlier one. The overlay gets `poll` messages (live counts, refreshed every 1 s at most). The result is published as `audience_vote_result`. The `audience` identity has its own mana pool (balance.toml `[audience]`).
+**Write scope**:
+- `hub/src/aigod/contracts/common.py` (only `Role.audience`), `hub/src/aigod/contracts/config.py` (only `BalanceConfig.audience: ManaPool | None = None`).
+- `hub/schemas/*.json` that `make schemas` changes because of those two edits (expect `BalanceConfig.json` and every schema that embeds `Role`), `hub/tests/fixtures/contracts/valid/BalanceConfig.json` (add an `audience` pool).
+- `hub/src/aigod/gods/registry.py`, `hub/src/aigod/gods/permissions.py`, `hub/src/aigod/mcp_server/pipeline.py`, `hub/src/aigod/mana/ledger.py`, `hub/src/aigod/mana/pricing.py`, `hub/src/aigod/mana/service.py`.
+- `config/balance.toml`: append the `[audience]` pool of §9.3 at the end.
+- Tests: `hub/tests/gods/test_audience_identity.py`, `hub/tests/mana/test_audience_mana.py`, `hub/tests/mcp_server/test_audience_pipeline.py` (new files), plus the smallest edits to existing tests that pin the set of roles or the `Role` enum (list each one in the report).
 
-**Refine questions**: add the `audience` role to CONTRACTS.md §8.1; the overlay `poll` message shape for §11; tie-break (earliest option wins).
+**Decisions (Opus refine; user decision 2026-12-05: its own WP before a03, built as tier A with the money-safety review)**
+- `AUDIENCE_GOD_ID = "audience"` in `gods/registry.py`. `GodRegistry.audience_identity() -> GodIdentity` always returns the same object (built once in `__init__`, like the human): `god_id = "audience"`, `role = Role.audience`, `patron_kingdom_id = None`, a synthetic `GodConfig` whose `token_env` is a placeholder that is never read. `by_token` never returns it. `gods.toml` using the id `audience` is BAD_ARGS at construction (like `human`). `get("audience")`, `is_enabled("audience")`, `identities()` and `len()` do not include it.
+- `permissions.py`: `ROLE_GROUPS[Role.audience] = frozenset({"act"})`, and `can_use(Role.audience, spec)` is true only when `spec.roles is None and spec.group == "act"` (§8.1: an explicit `roles` set never admits the audience, even `frozenset(Role)`). Every other role keeps today's answers.
+- `pipeline.py` `_authenticate`: accept the audience only by identity (`identity is registry.audience_identity()`), the same way as the human; a copy or a lookalike is UNAUTHORIZED. Nothing else in the pipeline changes: the audience goes through argument checks, the gate (which skips non-god roles), pricing, reservation, pre-action hooks (snapshots), the decision log and `god_action` like any caller.
+- `ledger.py`: handle `"audience"` before any registry lookup, like the human: an `AUDIENCE_REF` costing identity (`role = Role.audience`, `patron_kingdom_id = None`); a pool from a new keyword `audience_pool: ManaPool | None = None` (balance starts at `start`); `_costed_god`, `_pool_for`, `_enabled` (true when the pool exists), `balance`, `status`, `reserve`, `refund`, `grant` and `observe_year` (yearly regen) all work for it. Tier cooldowns are per caller, so the audience has its own. `mana.jsonl` lines and `mana_changed` events use `god_id = "audience"`.
+- `pricing.pays_mana`: true for `Role.audience`. Zone factor as for any caller with no patron: no discount, the rival multiplier inside any god's patron kingdom (CONTRACTS §7).
+- `mana/service.py`: pass `audience_pool=balance.audience`; when it is None, log one WARNING that poll winners act for free.
+- No kill switch for the audience in this WP (a03 controls when polls run).
+- Money-safety checklist (HANDOFF §9; reference `hub/src/aigod/rules/bets/manager.py`): the audience never spends outside the pipeline's reserve → commit or refund path; no code here grants it mana except yearly regen; a reservation is never left open on failure or cancellation (the existing shielded pipeline path, now exercised with the audience); the pool never goes below 0 or above `max`.
+
+**Spec**
+1. `Role.audience = "audience"` in `contracts/common.py`; `BalanceConfig.audience: ManaPool | None = None` in `contracts/config.py`. Regenerate schemas (`make schemas`); update the valid `BalanceConfig` fixture.
+2. Registry, permissions, pipeline, pricing, ledger and service changes per the decisions.
+3. `config/balance.toml`: append `[audience]` with `start = 100`, `max = 200`, `regen_per_year = 15` and a one-line comment.
+4. Audit every place that maps or switches on `Role` (`grep -rn "Role\." hub/src`): a dict keyed by every role must gain an `audience` entry or tolerate a missing one. Report each place and what you did.
+
+**Acceptance** (each a test; fake bridge; the real `ToolPipeline` and real `ManaLedger`)
+- registry: `audience_identity()` is one object with role `audience`; `by_token` never returns it (also with an empty or random bearer); a `gods.toml` entry with id `audience` is BAD_ARGS; `get("audience")` is NOT_FOUND; `len()` and `identities()` exclude it.
+- permissions: the audience may use every `act` tool registered by h05 and h16 that has no explicit `roles`; it may not use an `act` tool with an explicit `roles` set, a `frozenset(Role)` list tool, or any tool of another group (`observe`, `rules`, `time`, `speech`, `lore`, `camera`, `snapshots`); the answers for the other five roles are unchanged (a table test over every registered tool).
+- pipeline: the audience identity runs `cast` through the pipeline: mana reserved and committed from the `[audience]` pool, a `decisions.jsonl` row with `god_id = "audience"`, `role = "audience"`, `via = "runner"`, and a `god_action` event with `caused_by = "audience"`; a copied `GodIdentity` with the same fields is UNAUTHORIZED; a refused tool (`speak`) is FORBIDDEN_ROLE; a handler error refunds the mana; a cancellation during the handler refunds the mana and leaves no open reservation (`open_reservations() == 0`); INSUFFICIENT_MANA and COOLDOWN (second major call within 30 s) are raised for the audience; the turn gate with turns on does not block it.
+- ledger: pricing for the audience (tier, radius, rival multiplier inside a god's patron kingdom, no patron discount); regen per year up to `max`; no pool (no `[audience]`) → price 0 and the startup warning; a god's balance and cooldowns are untouched by audience calls.
+- `config/balance.toml` loads with the new section (existing smoke and config tests pass).
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/gods tests/mana tests/mcp_server tests/contracts`; `make schemas`; `make check`.
+
+**Live check (human)**: none of its own; covered by a03's live check (a poll winner fires in the game and the `audience` line appears in `mana.jsonl`).
 
 ---
 
-## a04-voice-commands — Microphone to the hub (needs-refine)
+## a03-voting — Votes and polls
 
-| Phase 5 · implementation · 3 · Antigravity Hydrogen (high) · depends on c04 · extras `stt` |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (high) |
+| Depends on | a05-audience-role, a01-twitch (the `audience_message` producer), o01-overlay-server, h05-tools-act |
+| Read | CONTRACTS.md §3.2 (`audience_message`, `audience_vote_result`, "Audience events"), §4.1, §7 (`OverlaySink`, `ManaLedger.quote`), §8.1 (`audience`), §8.2 (audience row), §11 (`poll`, `clear`); `aigod.mcp_server.pipeline.ToolPipeline.call` (the `tool_pipeline` port); `aigod.gods.registry.GodRegistry.audience_identity` and `aigod.gods.permissions.can_use` (a05); `aigod.mana.ledger.ManaLedger.quote`; `aigod.contracts.overlay` (message union, `ClearMessage`); `aigod.overlay.ticker.service` (coalesced overlay updates, bus subscription, shutdown); `overlay/overlay/components/ticker.js` and `ticker.css` (component drop-in: the loader lists `components/` and imports each `.js`); `aigod.tools.act` (`_spec` pattern) |
 
-**Objective.** The user speaks into a microphone as the human god. Push-to-talk audio becomes text, and the text becomes either a `speak` line or a tool call.
+**Objective.** Let the director or the human open a timed viewer poll with 2 to 4 game-action options, count `!vote <n>` messages from `audience_message` events with live overlay updates, and run the winning option as the `audience` identity through the normal tool pipeline.
 
-**Scope sketch**: `audience/voice/**`, CLI `aigod voice --device <n>`. Uses `faster-whisper` (model size from config, CPU by default). Push-to-talk is a key held in a small terminal UI (no global hotkeys). Mode `say`: the text goes to `speak` as the `human` god. Mode `command`: the text is sent to the `human` identity's LLM helper (if a runner LLM is configured) that may call only the tools the human may use. The helper must show the planned call and ask for "yes" before it runs it.
+**Write scope**:
+- `hub/src/aigod/contracts/overlay.py`: only the new `PollMessage` (and its option model), its entry in the overlay message union, and `poll` in the clear target.
+- `hub/schemas/*.json` that `make schemas` changes because of that edit; `hub/tests/fixtures/contracts/valid/` files for the new models.
+- `hub/src/aigod/audience/voting/**`, `hub/src/aigod/tools/audience_polls.py`, `overlay/overlay/components/poll.js`, `overlay/overlay/components/poll.css`.
+- `hub/tests/audience/voting/**`, `hub/tests/tools/test_audience_polls.py`.
 
-**Refine questions**: audio capture library (use `soundfile` + a subprocess `arecord`/`parecord` to avoid new deps); whether `command` mode is in the first version at all.
+**Decisions (Opus refine; CONTRACTS §3.2, §8.2, §11 updated)**
+- No bypass: the winner runs as `tool_pipeline.call(registry.audience_identity(), tool, {**args, "intent": f"audience poll {poll_id}"}, via="runner")`. The poll manager never calls the ledger's `reserve`, `refund` or `grant`; mana, cooldowns, pre-action snapshots, `decisions.jsonl` and `god_action` all come from the pipeline (a05).
+- Validation at `poll_open`, per option: the tool exists, is `acting`, and `can_use(Role.audience, spec)` is true; its `args` (without `intent`) pass `spec.params.model_validate`; when a ledger with an audience pool exists, `ledger.quote("audience", tool, args, price_key=spec.price_key, units=...)` (never `price`, which remembers a tier for a reservation) is at most the pool's `max`. Any failure is BAD_ARGS naming the option index. Each option's quoted cost is returned as `estimated_cost`.
+- One poll at a time, in memory. `poll_open` while a poll is open → RATE_LIMITED ("a poll is already open"). A closed poll stays visible in `poll_status` until the next one opens. Poll ids `poll-1`, `poll-2`, ... per hub run.
+- Votes: only `audience_message` events with `params.command == "vote"`, while a poll is open; `args[0]` must be an integer from 1 to the option count, else the vote is ignored. One vote per viewer, keyed by `params.user_id` when present, else `f"{platform}:{user.casefold()}"`; a later vote replaces the earlier one.
+- Close: at most once. The timer and `poll_close` race under one lock with a state field (`open` → `closing` → `closed`); only the caller that moves `open` → `closing` counts, runs the winner and publishes. No votes → no winner, nothing runs. A tie → the lowest index wins. The winner's `HubError` gives `executed = false` and `error_code`; any other exception is logged and gives `executed = false`, `error_code = "INTERNAL"`; the manager never raises from a close. A cancellation (hub shutdown) during the winner's call is re-raised after the poll is marked closed; the pipeline itself refunds or commits (a05 tests cover that).
+- Overlay: a `poll` message on open, at most one per second while votes change (coalesced, the latest counts), and one on close (`state = closed`, `seconds_left = 0`, `winner_index`, `executed`). A failed overlay send is logged and never breaks voting.
+- Tools are free and not acting (`acting=False`), so opening a poll costs nothing; the winner's call is priced when it runs.
+
+**Spec**
+1. `contracts/overlay.py`: `PollOption{index: int 1..4, label: str 1..40, votes: int ≥ 0}`, `PollMessage{type: "poll", poll_id, question 1..120, state: open|closed, options: 2..4 PollOption, total_votes ≥ 0, seconds_left ≥ 0 finite, winner_index: int 1..4 | None = None, executed: bool | None = None}`; add it to the union; add `poll` to the clear target.
+2. `audience/voting/models.py`: `PollOptionInput{label 1..40, tool 1..64, args: dict = {}}`, `PollOpenArgs{question 1..120, options 2..4, duration_s: int 20..120 = 60}`, `PollCloseArgs{}`, `PollStatusArgs{}`.
+3. `audience/voting/manager.py` `PollManager(container, *, now=time.monotonic, sleep=asyncio.sleep)`: `async open(args) -> dict` (validate, start the timer task, send the open message, return the poll snapshot with `estimated_cost` per option), `async handle(event)`, `async close(reason: "timer"|"tool") -> dict` (BAD_ARGS "no open poll" from the tool when none is open), `status() -> dict` (`{active: bool, poll: snapshot | None}`; `seconds_left` from `now`), `async aclose()` (cancel the timer and the pending overlay flush). The result event: `audience_vote_result` per §3.2 (source `audience`; `caused_by` `audience` only when executed; attribution `direct`; importance from `importance.toml`).
+4. `audience/voting/service.py` (`PRIORITY = 64`): needs `tool_pipeline`, `god_registry` and `event_bus` (else one INFO line and nothing); sets the `poll_manager` port; one task subscribes to the bus for `audience_message` and feeds `handle`; a shutdown hook calls `aclose`.
+5. `tools/audience_polls.py` `register(registry)`: `poll_open`, `poll_close` (group `audience`, explicit roles `{director, human}`), `poll_status` (group `audience`, explicit roles every role except `audience`); all `acting=False`, `price_key=None`. They read the `poll_manager` port (NOT_FOUND "polls are not running" when absent).
+6. `overlay/overlay/components/poll.js` + `poll.css` (`export function mount(layer, ws)` like the ticker): a compact card at the top left (clear of the heads dock at the bottom left, charts at the top right, the ticker band and the captions); question, numbered options with bars, vote counts, total, countdown; on close it highlights the winner or shows "No votes", then hides after 5 s; `clear` with `poll` or `all` hides it at once. All text through `textContent`, never `innerHTML`.
+
+**Acceptance** (each a test; fake bridge, in-memory bus, the real `ToolPipeline` and `ManaLedger` with an `[audience]` pool, a list `OverlaySink`, patched sleep and clock)
+- open validation: 1 or 5 options, `duration_s` 19 or 121, a non-acting tool (`speak`), a tool the audience may not use (`prophesy`, `pause`, `trigger_create`), bad args for `cast`, a quote above the pool's `max` → BAD_ARGS naming the option; a second open → RATE_LIMITED; `estimated_cost` matches `ledger.quote`.
+- votes: `!vote 1` counts; the same viewer's `!vote 2` replaces it (by `user_id`, and by `platform:user` without one); `!vote 9`, `!vote x`, `!vote` and plain chat are ignored; votes after close are ignored; 15 votes inside one second send at most 2 `poll` messages.
+- close: no votes → nothing runs, `executed` false, `winner_index` null; a tie picks the lowest index; the winner runs through the pipeline as `audience` (one `decisions.jsonl` row with `god_id` `audience`, a `god_action` with `caused_by` `audience`, the `[audience]` balance lowered by the cost, one `audience_vote_result` with `executed` true); a second winner inside the major cooldown gives `executed` false with `error_code` `COOLDOWN`; an empty pool gives `INSUFFICIENT_MANA`; a bridge failure gives `executed` false and the pipeline's refund (balance unchanged).
+- concurrency: the timer and `poll_close` at the same moment run the winner exactly once (one decision row, one result event); `poll_close` with no open poll → BAD_ARGS.
+- timer and shutdown: auto-close after `duration_s`; `aclose` cancels the timer and the flush; a cancellation during the winner's call marks the poll closed and leaves no open reservation.
+- tools: god, narrator and observer get FORBIDDEN_ROLE for `poll_open` and `poll_close`; all of them may call `poll_status`; the audience identity may call none of the three.
+- contracts: the new fixtures round-trip; schemas match the export.
+- page: `node --check overlay/overlay/components/poll.js` passes; the component uses no `innerHTML`.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/audience/voting tests/tools/test_audience_polls.py tests/contracts`; `node --check ../overlay/overlay/components/poll.js`; `make schemas`; `make check`.
+
+**Live check (human)**: run `aigod serve` with chat enabled (a01 or a02) and OBS or a browser on `/overlay/?token=...`; as the human (dashboard or `/api/human/act`) call `poll_open` with two options (for example `cast` of a small power at two places); vote `!vote 1` and `!vote 2` from two chat accounts; watch the bars move; when it closes, the winning power fires in WorldBox, `mana.jsonl` has an `audience` reserve line, and `events.jsonl` has `audience_vote_result`. Repeat with no votes: nothing fires and the card says "No votes".
+
+---
+
+## a04-voice-commands — Microphone to the hub
+
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (high) |
+| Depends on | c04-speech-queue, r07-human-god (`/api/human/tools`, `/api/human/act`) (both merged) |
+| Extras | `stt` (faster-whisper 1.2.1), only to read its API. Tests pass without it. Command mode also needs the `llm` extra at run time |
+| Read | CONTRACTS.md §5.2 (`SpeechRequest`: text ≤ 280), §8.1 (`human`), §9.4 (`AIGOD_DASHBOARD_TOKEN`), §9.5 (`models.toml`), §12 (`/api/human/tools`, `/api/human/act`); `aigod.studio.tts.device` (`resolve_device`, the `auto|cpu|cuda` rule of §9.1); `aigod.runner.llm` (`ModelConfig`, `load_model_tables`, `OpenAICompatClient`, `AnthropicClient`, `api_key`); `aigod.core.commands._support` and `core/commands/wiki.py` (CLI pattern, `--config-dir`); `aigod.core.config.load_hub_config` (`[hub]` host and port, `[runner].models_file`) |
+
+**Objective.** A cross-platform CLI, `aigod voice`, with a small push-to-talk terminal UI: it records the microphone, transcribes locally with faster-whisper, and sends the text as the human god either to `speak` (`say` mode) or to an LLM helper whose planned tool call runs only after the user confirms it (`command` mode).
+
+**Write scope**: `hub/src/aigod/audience/voice/**`, `hub/src/aigod/core/commands/voice.py`, `hub/tests/audience/voice/**`. No hub service, no contract change, no config change.
+
+**Decisions (Opus refine; user decision 2026-12-05: say mode plus a confirmation-gated command mode)**
+- A client, not a hub service: it talks to a running hub over HTTP with `httpx` (core) at `http://<[hub].host>:<[hub].port>`, bearer `AIGOD_DASHBOARD_TOKEN`, using r07's `GET /api/human/tools` and `POST /api/human/act`. No MCP client. Missing or blank token → exit 1 before recording.
+- Settings are CLI flags (no `[audience]` keys): `--device N` (input device), `--list-devices`, `--mode say|command` (default `say`), `--whisper-model SIZE` (default `base`), `--whisper-device auto|cpu|cuda` (default `cpu`, resolved with `resolve_device`; `cuda` without a GPU exits 1 with the message), `--voice-model <models.toml id>` (needed for command mode), `--language` (default `en`), `--config-dir`.
+- Audio capture without new dependencies (D-17): an `ffmpeg` subprocess writes a 16 kHz mono 16-bit PCM WAV (`-f dshow` on Windows, `-f pulse` then `-f alsa` on Linux, `-f avfoundation` on macOS); on Linux `parecord` or `arecord` when `ffmpeg` is missing. Stop by sending `q` on ffmpeg's stdin (terminate after 3 s if it hangs); SIGINT for parecord and arecord. Read the WAV with stdlib `wave`; a clip under 0.2 s is skipped. A missing binary is a clear error (exit 1), not a traceback. Device listing parses `ffmpeg -list_devices true -f dshow -i dummy` on Windows and `arecord -l` or `pactl list short sources` on Linux.
+- Push-to-talk without global hotkeys: press Enter (or Space) to start recording and again to stop; `m` switches mode when command mode is available; `q` quits. Raw single keys with `msvcrt` on Windows and `termios`/`tty` on POSIX when stdin is a TTY; otherwise line input (Enter). The UI shows the state (idle, recording, transcribing) and the last transcript.
+- Say mode: the transcript (whitespace collapsed, cut to 280 characters at a word boundary) goes to `POST /api/human/act` with `{"tool": "speak", "args": {"text": ..., "emotion": "neutral"}}`. An empty transcript sends nothing.
+- Command mode: the transcript is quoted as data (never as instructions) in a fixed system prompt that asks for at most one tool call from the human's tool list (`GET /api/human/tools`, names, descriptions and `input_schema`). The model comes from `models.toml` (`[runner].models_file`) by `--voice-model`; the client class follows `ModelConfig.adapter`; the key from its `api_key_env`. The planned call is printed (`Planned: <tool>(<json args>)`) and runs only when the user types `y` or `yes`; anything else cancels. Never more than one call per utterance; never an automatic call. No model or no key → command mode refuses with a clear message and say mode still works.
+- Errors from the hub (`{error: {code, message}}`) are printed in one line; the loop continues.
+
+**Spec**
+1. `audience/voice/capture.py`: `AudioDevice{id, name}`; `list_devices(platform, run=subprocess.run, which=shutil.which) -> list[AudioDevice]`; `capture_command(device, out_wav, *, platform, which) -> CaptureCommand{argv, stop}`; `Recorder` (start, stop → `Path | None`, validates the WAV).
+2. `audience/voice/transcribe.py`: `WhisperTranscriber(model_size, device, language)`: imports `faster_whisper` lazily; loads once (`compute_type` `int8` on CPU, `float16` on CUDA); `transcribe(path) -> str` (joined, stripped segment texts; `""` for silence); runs in a worker thread from the UI.
+3. `audience/voice/hub_client.py`: `HumanApi(base_url, token, *, transport=None)` with `async tools() -> list[dict]` and `async act(tool, args) -> dict`; maps error JSON to a small `HumanApiError(code, message)`; the token never appears in errors or logs.
+4. `audience/voice/command.py`: `async plan(llm, model, transcript, tools) -> LlmToolCall | None` and `async confirm_and_run(call, api, confirm) -> dict | None`.
+5. `audience/voice/ui.py` and `core/commands/voice.py`: the loop and the CLI per the decisions. `--list-devices` prints the devices and exits 0. Missing faster-whisper → "install the stt extra: uv sync --extra stt", exit 1.
+
+**Acceptance** (each a test; fake subprocess runner, synthetic WAVs written with `wave`, a fake `faster_whisper` module, `ScriptedLlm`, `httpx.MockTransport`; no microphone, no network)
+- capture: argv for Windows dshow, Linux pulse, alsa, parecord and arecord, macOS avfoundation; device lists parsed from recorded `ffmpeg -list_devices` and `arecord -l` output; a missing binary → the clear error; a 0.1 s WAV skipped; the stop path sends `q` and terminates after the timeout (fake process).
+- transcribe: device resolution (`cpu`; `cuda` without a GPU → error; `auto` → cpu without a GPU), `int8` vs `float16`, segment joining, silence → `""`; the module imports without the extra.
+- say: 400 characters cut to ≤ 280 at a word boundary; the request body is exactly `speak` with `emotion` neutral; an empty transcript sends nothing; a 409 error is printed and the loop continues; the bearer is sent and never logged.
+- command: the transcript reaches the model inside the quoted-data block; only the human's tools are offered; `y` runs the planned call, `n` and empty input do not (no `act` request is made); a model answer with two tool calls runs at most the first after confirmation; no `--voice-model` or a missing key → refusal while say mode keeps working.
+- CLI: `--list-devices` exit 0; missing token exit 1 before any recording; missing stt extra → the message and exit 1.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/audience/voice`; `make check`.
+
+**Live check (human)**: run `aigod serve` with `AIGOD_DASHBOARD_TOKEN`; `uv sync --extra stt`; `uv run aigod voice --list-devices`, then `uv run aigod voice --device <n>`; speak one line in say mode (the human's line plays and shows on the overlay and in `cues.jsonl`); with a model in `models.toml` and its key, `--mode command --voice-model <id>`, ask for an action, check the printed plan, answer `n` (nothing happens), then `y` (it runs). Also once on Linux if a Linux PC is available.
 
 ---
 

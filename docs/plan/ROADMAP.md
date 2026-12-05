@@ -96,6 +96,7 @@ Goal: a recording that a viewer can follow: smooth camera, clean UI, god portrai
 | c06-world-bible | Shared lore bible | h03 |
 | h14-runner | In-process LLM god loops | h03, h09 |
 | h16-tools-act-extra | Acting tools for equipment, orders, plots, kingdom edits | h05, g03, g04, g07, g14 |
+| h16b-tools-act-gaps | `unequip`, `recolor_kingdom`, `list_plots` (follow-up, 2026-12-05) | h16, g03, g07, g14 |
 | l01-books-authoring | Gods write book texts | g09, c06 |
 | l02-naming | Language-consistent names | g08, g14 |
 
@@ -108,9 +109,10 @@ Goal: a recording that a viewer can follow: smooth camera, clean UI, god portrai
 | r07-human-god | Human god panel | o06 |
 | o07-family-tree | Dynasty tree page | g08, o01 |
 | a01-twitch | Twitch chat adapter | h08 |
-| a02-youtube | YouTube chat adapter | h08 |
-| a03-voting | Votes and polls | a01 or a02, o01, h05 |
-| a04-voice-commands | Mic → speech-to-text → hub | c04 |
+| a02-youtube | YouTube chat adapter | h08, a01 |
+| a05-audience-role | The `audience` identity, permissions and mana pool | h02, h03, h06 |
+| a03-voting | Votes and polls | a05, a01, o01, h05 |
+| a04-voice-commands | Mic → speech-to-text → hub | c04, r07 |
 | p09-recaps | "Previously on" recaps | h13, c05 |
 | p10-news | News segment writer | h08, o05 |
 | p11-interviews | Unit interviews | g02, c03, g12 |
@@ -118,6 +120,17 @@ Goal: a recording that a viewer can follow: smooth camera, clean UI, god portrai
 | v01-benchmark | Model benchmark harness | h14, r05 |
 
 **Milestone M5:** A live stream where chat votes on a disaster, plus a benchmark report comparing 3 models on one scenario.
+
+## Follow-ups (cross-cutting; `tasks/X-followups.md`)
+| WP | Title | Depends on |
+|---|---|---|
+| x03-gpu-packaging | `tts-cuda` extra for GPU PCs (user: later) | c03 |
+| x08-money-cleanup | Cancel windows and refunds in the money paths | a05 |
+| x09-runner-bench-cleanup | Runner and benchmark accounting LOWs | h14, v01 |
+| x10-hub-core-cleanup | Time requests, event cursor, subscriptions, decision log | h07, h08, h09, x07 |
+| x11-state-cleanup | Snapshots, stats reader, triggers, scenarios | h11, h12, r01, r05 |
+| x12-studio-cleanup | Speech queue, news, interviews, director, export CLIs, naming | c04, p04, p06, p09, p10, p11, p12, l02 |
+| x13-overlay-cleanup | Overlay pages and overlay services | o01, o02, o03, o04, o05, o07 |
 
 ## Waves (what can run in parallel)
 
