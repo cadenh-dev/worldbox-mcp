@@ -178,14 +178,43 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ---
 
-## r06-champions — Champions (needs-refine)
+## r06-champions — Champions
 
-| Phase 4 · implementation · 3 · Cursor Grok 4.7 (high) · depends on g02, g04, g12, h05 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 3 |
+| Target | Cursor · Grok 4.7 (high) → builds on Mistral Vibe DeepSeek V4.1 Flash (thinking=max) per the HANDOFF 2 user rule |
+| Depends on | g02-actor-editor, g04-actor-orders, g12-markers, h05-tools-act |
+| Read | CONTRACTS.md §2.3 (`aigod_actor_get`, `aigod_actor_set`, `aigod_actor_traits`, `aigod_traits_list`, `aigod_actor_order` and its notes), §2.11 (markers), §3.2 (`champion_named`, `champion_fell`), §8 (rules row, errors), §9.3 (`[tool_tiers]` `name_champion`, `command_champion`); `aigod.rules.engine.RulesEngine` (`register`, `publish`, `current_year`), `aigod.rules.state.RulesState`, `aigod.rules.prophecies.service` (service pattern); `aigod.tools.act` (how an acting tool is priced through the pipeline with `price_key`); `aigod.studio.characters.store.CharacterStore` (god `color_hex`) |
 
-**Objective.** Each god may name one mortal champion, buff it, and give it standing orders.
+**Objective.** Each god may name one mortal champion, buff it, and give it orders that the hub re-issues until done.
 
-**Scope sketch**: `rules/champions/**`, `tools/rules_champions.py`. `name_champion(actor_id, title)`: costs `major`; sets favorite, renames to "<name>, <title>", adds a god-chosen trait set (max 3 positive traits from a whitelist), shows a label marker. `command_champion(action, x?, y?, target?)`: re-issues `aigod_actor_order` every 5 s for up to 60 s while the order is not done. On champion death publish `champion_named`-pair event `champion_fell` (add to §3.2 when refined) and let the god name a new one after 10 years.
+**Write scope**: `hub/src/aigod/rules/champions/**` (new package), `hub/src/aigod/tools/rules_champions.py`, `hub/tests/rules/champions/**`. The orchestrator adds the two `[tool_tiers]` rows to `config/balance.toml` (done with this refine).
+
+**Decisions (Opus refine; CONTRACTS §3.2 and §9.3 updated)**
+- Money: both tools are acting tools priced only by the pipeline (`price_key` = the tool name, tiers `major` and `minor`). The WP never reserves, grants or refunds mana itself. A failure in the **first** bridge write raises, so the pipeline refunds; later partial failures (a rejected trait, a marker error) still count as success and are reported.
+- Death: detected from `favorite_dead` / `favorite_killed` events naming the champion in `actor_ids` (a champion is a favorite), and on each year tick by `aigod_actor_get` (`BAD_ARGS "… not found"` = dead).
+- Trait whitelist: a module constant of positive actor traits, intersected at call time with `aigod_traits_list(kind="actor")` (cached per episode); unknown ids are dropped and reported. The live check confirms the ids.
+
+**Spec**
+1. `rules/champions/manager.py` (`ChampionManager`, registered with the rules engine as `"champions"`; state in rules state key `champions`: per god `{actor_id, name, title, named_year, state: alive|fallen, fell_year?}` plus a history list). One live champion per god; an actor can be the champion of only one god; after a fall the god may name a new one only when `current_year >= fell_year + 10` (else `GAME_REJECTED` with the year it is allowed). Year 0 (unknown) never unlocks.
+2. `name_champion(actor_id, title, traits=[])` (god, human): `title` 1..24 characters after trimming, no control characters; `traits` at most 3, from the whitelist (`BAD_ARGS` otherwise). Steps: `aigod_actor_get` (alive; dead or unknown → `BAD_ARGS`), `aigod_actor_set {name: "<current name>, <title>" trimmed to 40, favorite: true}` (failure raises → refund), `aigod_actor_traits {add: traits}` (rejections reported), `aigod_marker_show {kind: label, actor_id, text: "<god display name>'s champion", color_hex: the god's sheet color or "#FFD700", duration_s: 8, god_id}` (errors logged). Saves state, publishes `champion_named` (params `god_id, actor_id, name, title, traits`), returns `{actor_id, name, traits_added, traits_rejected}`.
+3. `command_champion(action: go_to|attack|stop, x?, y?, target_actor_id?)` (god, human): argument rules exactly as `aigod_actor_order` (§2.3). No live champion → `NOT_FOUND`. The first order is sent synchronously and its `{accepted, reason}` returned. For `go_to` and `attack`, a background task (one per god; a new command cancels the old one) re-issues the same order every 5 s for up to 60 s, and stops early when done: `go_to` when the champion is within 2 tiles (Chebyshev) of the target; `attack` when the target is dead or gone; either when the champion dies. `stop` sends once and cancels the task. Task errors are logged, never raised; all tasks are cancelled on hub shutdown (`add_shutdown_hook`).
+4. On death (event or year tick, once per champion): state `fallen`, `fell_year`, cancel its order task, publish `champion_fell` (params `god_id, actor_id, name, year, event_seq?`).
+5. Tool `champions()` (all roles, free, read-only): every god's champion and state, plus when a fallen god may name again.
+6. `service.py` (`PRIORITY = 59`).
+
+**Acceptance** (each a test; fake bridge; temp config folders with `write_test_importance`)
+- name_champion: rename and favorite, traits added and rejected, the label marker (and its error ignored), `champion_named`, state saved; dead actor `BAD_ARGS`; one champion per god and per actor; title and trait validation; a failed `aigod_actor_set` leaves mana unchanged (pipeline refund) and saves nothing; the god was charged the `major` tier on success.
+- command_champion: arg errors; no champion `NOT_FOUND`; re-issue every 5 s until done or 60 s (fake clock or patched sleep; no real waiting); early stop for go_to (within 2 tiles) and attack (target dead); a new command cancels the old task; stop; shutdown cancels tasks.
+- Death by event and by year tick, published once; the 10-year cooldown and its error; year 0 never unlocks.
+- `champions()` output; restart restores state.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/rules/champions`; `make check`.
+
+**Live check (human)**: name a champion on a unit, see the new name, favorite star, traits and the label; order it to walk 20 tiles and see it arrive; kill it and see `champion_fell`.
 
 ---
 
