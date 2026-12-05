@@ -151,7 +151,7 @@ class TimelapseService:
                 await append_record(self._episode, skipped_record(year, reason, result.error))
                 return
 
-            path = write_frame(self._episode, year, png)
+            path = await asyncio.to_thread(write_frame, self._episode, year, png)
             await append_record(
                 self._episode,
                 captured_record(

@@ -97,6 +97,19 @@ async def test_an_unreadable_current_scene_skips(bridge: FakeBridgeClient) -> No
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("scene", [None, ""])
+async def test_a_missing_current_scene_skips(bridge: FakeBridgeClient, scene: str | None) -> None:
+    controller = FakeObsController(recording=True, scene=scene)
+
+    result = await capture_frame(bridge, controller, map_scene="Map")
+
+    assert result.skipped == SKIP_SCENE_SWITCH_FAILED
+    assert result.error == "OBS did not report the current scene"
+    assert result.png is None
+    assert controller.set_calls == []
+
+
+@pytest.mark.asyncio
 async def test_an_unreadable_record_status_skips(bridge: FakeBridgeClient) -> None:
     controller = FakeObsController(status_error="socket closed")
     result = await capture_frame(bridge, controller, map_scene="Map")

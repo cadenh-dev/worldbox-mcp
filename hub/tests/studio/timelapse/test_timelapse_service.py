@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ from timelapse_support import (
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
 from aigod.core.testing import FixedClock
+from aigod.studio.timelapse import service as service_module
 from aigod.studio.timelapse.capture import CaptureResult
 from aigod.studio.timelapse.frames import (
     DIRECT_MODE,
@@ -28,6 +30,7 @@ from aigod.studio.timelapse.frames import (
     SKIP_CAPTURE_FAILED,
     frame_path,
     frames_path,
+    write_frame,
 )
 from aigod.studio.timelapse.service import (
     MIN_GAP_S,
@@ -55,9 +58,20 @@ def test_the_service_runs_after_the_obs_provider() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_capture_writes_the_frame_and_the_log(
-    episode: Episode, bridge: FakeBridgeClient, clock: FixedClock
+async def test_a_capture_writes_the_frame_off_the_event_loop_and_logs_it(
+    episode: Episode,
+    bridge: FakeBridgeClient,
+    clock: FixedClock,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    loop_thread = threading.get_ident()
+    writer_threads: list[int] = []
+
+    def track_write(episode: Episode, year: int, png: bytes) -> Path:
+        writer_threads.append(threading.get_ident())
+        return write_frame(episode, year, png)
+
+    monkeypatch.setattr(service_module, "write_frame", track_write)
     service = TimelapseService(bridge, clock, episode, capture=fixed_capture)
 
     await service.handle(make_event(1))
@@ -75,6 +89,8 @@ async def test_a_capture_writes_the_frame_and_the_log(
             "mode": "direct",
         }
     ]
+    assert len(writer_threads) == 1
+    assert writer_threads[0] != loop_thread
 
 
 @pytest.mark.asyncio

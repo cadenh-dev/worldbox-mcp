@@ -8,6 +8,10 @@ switch to it, capture, switch back to the scene that was showing. Without the
 preset, or when the switch fails, the decade is skipped and counted instead
 of polluting the recording.
 
+A `record_status` failure is deliberately reported as `scene_switch_failed`.
+Skipping the capture avoids scene changes that could disturb a running recording.
+If OBS is enabled in the hub but OBS itself is stopped, every decade is skipped.
+
 The module is pure in the sense that it takes its collaborators as arguments:
 no container, no config, no globals beyond the constants.
 """
@@ -120,6 +124,12 @@ async def _capture_through_map_scene(
             error=f"cannot read the current OBS scene: {exc}",
         )
 
+    if not previous:
+        return CaptureResult(
+            skipped=SKIP_SCENE_SWITCH_FAILED,
+            error="OBS did not report the current scene",
+        )
+
     try:
         await obs.set_scene(map_scene)
     except Exception as exc:
@@ -138,10 +148,8 @@ async def _capture_through_map_scene(
     return CaptureResult(png=png, mode=MAP_SCENE_MODE)
 
 
-async def _restore_scene(obs: SceneController, previous: str | None) -> None:
+async def _restore_scene(obs: SceneController, previous: str) -> None:
     """Switch OBS back to `previous`; a failure is logged, never raised."""
-    if not previous:
-        return
     try:
         await obs.set_scene(previous)
     except Exception:
