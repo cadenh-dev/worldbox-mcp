@@ -184,10 +184,13 @@ class NewsService:
         if isinstance(retry_after, (int, float)) and not isinstance(retry_after, bool):
             if retry_after > 0:
                 return float(retry_after)
-        for attr in ("_rate_limit_s", "rate_limit_s"):
-            value = getattr(self._speech_queue, attr, None)
-            if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
-                return float(value)
+        value = getattr(self._speech_queue, "rate_limit_s", None)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return float(value)
+        # A queue that is not a `SpeechQueue` (a test double) may only carry the old name.
+        value = getattr(self._speech_queue, "_rate_limit_s", None)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and value > 0:
+            return float(value)
         return self._rate_limit_s
 
 

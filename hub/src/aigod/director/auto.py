@@ -20,7 +20,9 @@ Rules, all on the monotonic clock `now` (tests pass a fake one):
   this director last asked for (checked once the glide is over). A zoom-only
   change is not detected; the live g10 check tunes the tolerances.
 * A spoken line that arrives during a glide waits for the glide to end and is
-  then shown for what is left of the line.
+  then shown for what is left of the line. A speech shot whose camera call
+  fails is tried once more after `SPEECH_RETRY_S`; a second failure drops it
+  with one log line, because the line itself still plays.
 
 The director publishes its decisions as `camera` cues and never as events.
 """
@@ -63,6 +65,8 @@ HUMAN_BACKOFF_S = 10.0
 DIRECTOR_QUIET_S = 120.0
 # A candidate older than this waits for nothing: it is stale.
 PENDING_TTL_S = 15.0
+# A speech shot whose camera call failed is tried once more after this long.
+SPEECH_RETRY_S = 1.0
 # Tiles of slack when comparing the camera pose with the one we asked for.
 POSE_TOLERANCE = 0.75
 # The run loop wakes this often to run the timers.
@@ -117,6 +121,8 @@ class AutoDirector:
         self._hold_until = float("-inf")
         self._speech_until = float("-inf")
         self._queued_speech: tuple[float, Shot] | None = None
+        # (spoken_at, shot, due_at) for a speech shot whose camera call failed.
+        self._speech_retry: tuple[float, Shot, float] | None = None
         self._human_until = float("-inf")
         self._director_at: float | None = None
         self._last_event_at: float | None = None
@@ -206,17 +212,45 @@ class AutoDirector:
             return
         await self._show_speech(shot, now, now)
 
-    async def _show_speech(self, shot: Shot, spoken_at: float, now: float) -> bool:
+    async def _show_speech(
+        self, shot: Shot, spoken_at: float, now: float, *, retry: bool = False
+    ) -> bool:
         """Move to a speaking god. Returns True when the camera was asked.
 
         `spoken_at` is when the line began; the shot holds for what is left of it.
+        A failed camera call is tried once more after `SPEECH_RETRY_S`; a second
+        failure drops the shot, and the line keeps playing without a shot.
         """
         if await self._human_took_over(now):
             return False
         left = spoken_at + shot.hold_s - now
         if not await self._move(replace(shot, hold_s=left), now):
+            if retry:
+                logger.info(
+                    "auto director dropped a speech shot after a second camera failure: %s",
+                    shot.reason,
+                )
+            else:
+                self._speech_retry = (spoken_at, shot, now + SPEECH_RETRY_S)
             return True
+        self._speech_retry = None
         self._speech_until = spoken_at + shot.hold_s
+        return True
+
+    async def _retry_speech(self, now: float) -> bool:
+        """Try a failed speech shot again. True when it was tried this tick."""
+        if self._speech_retry is None:
+            return False
+        spoken_at, shot, due_at = self._speech_retry
+        if now < due_at:
+            return False
+        if now >= spoken_at + shot.hold_s:
+            self._speech_retry = None  # the line is over
+            return False
+        if self._blocked(now, speech=True):
+            return False
+        self._speech_retry = None
+        await self._show_speech(shot, spoken_at, now, retry=True)
         return True
 
     async def _play_queued_speech(self, now: float) -> bool:
@@ -235,6 +269,8 @@ class AutoDirector:
     async def _fire(self, now: float) -> None:
         """Move to the best waiting candidate when a move is allowed."""
         self._prune(now)
+        if await self._retry_speech(now):
+            return
         if await self._play_queued_speech(now):
             return
         if self._blocked(now):

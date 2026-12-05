@@ -225,6 +225,14 @@ def _atomic_write_text(path: Path, text: str) -> None:
                 pass
 
 
+def _replace_rendered(rendered: Path, out_path: Path) -> None:
+    """Put a finished clip on its final path; a cross-volume move copies instead."""
+    try:
+        os.replace(rendered, out_path)
+    except OSError:
+        shutil.move(str(rendered), str(out_path))
+
+
 def shorts_payload(entries: list[ShortEntry]) -> str:
     """Serialize `ShortEntry` records to indented JSON with a trailing newline."""
     data = [entry.model_dump(mode="json", exclude_none=True) for entry in entries]
@@ -260,10 +268,14 @@ def export_shorts(
         error: str | None = None
         with tempfile.TemporaryDirectory(prefix="aigod-shorts-") as tmp_dir:
             work_dir = Path(tmp_dir)
+            # Render into the work folder: a failed re-run must keep the old short.
+            rendered = work_dir / item.out_path.name
+            command = [*item.command[:-1], str(rendered)]
             try:
                 (work_dir / ASS_FILENAME).write_text(item.ass_text, encoding="utf-8", newline="\n")
-                proc = _run_ffmpeg_in_worker(item.command, work_dir, timeout_s, runner)
+                proc = _run_ffmpeg_in_worker(command, work_dir, timeout_s, runner)
                 if proc.returncode == 0:
+                    _replace_rendered(rendered, item.out_path)
                     ok = True
                 else:
                     error = _stderr_summary(proc.stderr, proc.returncode)
@@ -271,9 +283,6 @@ def export_shorts(
                 error = f"ffmpeg timed out after {timeout_s}s"
             except OSError as exc:
                 error = f"ffmpeg failed: {exc}"
-
-        if not ok:
-            item.out_path.unlink(missing_ok=True)
 
         clip = item.clip
         entries.append(
