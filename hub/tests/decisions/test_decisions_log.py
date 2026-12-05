@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -200,3 +201,67 @@ async def test_valid_last_line_without_newline_is_kept(tmp_path: Path) -> None:
     await log.record(make_action(2))
     again = DecisionLog(FakeEpisode(tmp_path))
     assert [record.seq for record in again.query()] == [1, 2]
+
+
+async def test_torn_tail_is_repaired_before_append_while_running(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    log = DecisionLog(FakeEpisode(tmp_path))
+    await log.record(make_action(1))
+    with (tmp_path / "decisions.jsonl").open("ab") as handle:
+        handle.write(b'{"seq": 2, "god_i')  # a crash cut this write short
+    with caplog.at_level(logging.WARNING):
+        await log.record(make_action(3))
+    raw = (tmp_path / "decisions.jsonl").read_bytes()
+    assert b'{"seq": 2, "god_i' not in raw
+    lines = [line for line in raw.split(b"\n") if line]
+    assert len(lines) == 2
+    assert [ActionRecord.model_validate_json(line).seq for line in lines] == [1, 3]
+    assert "torn" in caplog.text
+    reopened = DecisionLog(FakeEpisode(tmp_path))
+    assert [record.seq for record in reopened.query()] == [1, 3]
+    assert reopened.next_seq() == 4
+
+
+async def test_valid_last_line_without_newline_is_completed_before_append(
+    tmp_path: Path,
+) -> None:
+    log = DecisionLog(FakeEpisode(tmp_path))
+    await log.record(make_action(1))
+    path = tmp_path / "decisions.jsonl"
+    path.write_bytes(path.read_bytes().rstrip(b"\n"))  # the newline was lost
+    await log.record(make_action(2))
+    raw = path.read_bytes()
+    lines = [line for line in raw.split(b"\n") if line]
+    assert len(lines) == 2
+    assert [ActionRecord.model_validate_json(line).seq for line in lines] == [1, 2]
+    again = DecisionLog(FakeEpisode(tmp_path))
+    assert [record.seq for record in again.query()] == [1, 2]
+
+
+async def test_record_past_unreserved_seq_raises_next_seq(tmp_path: Path) -> None:
+    # Ported from the salvage h10-r2 test: a record beyond every reserved
+    # seq pushes later reservations past it, so seqs stay increasing.
+    log = DecisionLog(FakeEpisode(tmp_path))
+    assert log.next_seq() == 1
+    await log.record(make_action(7))
+    assert log.next_seq() == 8
+    await log.record(make_action(8))
+    assert log.next_seq() == 9
+
+
+async def test_line_separator_in_final_record_survives_repair(tmp_path: Path) -> None:
+    log = DecisionLog(FakeEpisode(tmp_path))
+    record = make_action(1, intent="hold\u2028the line")
+    line = json.dumps(record.model_dump(mode="json"), ensure_ascii=False)
+    path = tmp_path / "decisions.jsonl"
+    # A raw U+2028 inside the record and no trailing newline: the repair
+    # must split on b"\n" only, so the record keeps its line.
+    path.write_text(line, encoding="utf-8", newline="\n")
+    await log.record(make_action(2))
+    raw = path.read_bytes()
+    lines = [part for part in raw.split(b"\n") if part]
+    assert len(lines) == 2
+    assert [ActionRecord.model_validate_json(part).seq for part in lines] == [1, 2]
+    again = DecisionLog(FakeEpisode(tmp_path))
+    assert again.query()[0].intent == "hold\u2028the line"
