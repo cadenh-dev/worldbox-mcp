@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import fnmatch
 import logging
+import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -31,7 +32,7 @@ from aigod.contracts.events import Attribution, Event, EventSource, HubEventType
 from aigod.contracts.ports import BridgePort, Clock
 from aigod.contracts.studio import Snapshot, SnapshotReason
 from aigod.core.episode import _SLUG_RE, Episode, _as_utc
-from aigod.snapshots.names import save_name, snapshot_id
+from aigod.snapshots.names import SNAPSHOT_PREFIX, save_name, snapshot_id
 from aigod.snapshots.store import read_snapshots, write_snapshots
 from aigod.tools._registry import ToolContext, ToolSpec
 
@@ -46,6 +47,7 @@ SAVE_COMMAND = "save_world"
 LOAD_COMMAND = "load_world"
 UI_STATE_COMMAND = "get_ui_state"
 BRANCH_POINT_SKIPPED = "Skipped the branch-point save because only one save slot is configured."
+_SNAPSHOT_ID_RE = re.compile(rf"{SNAPSHOT_PREFIX}-(\d+)")
 
 
 @dataclass(frozen=True)
@@ -152,10 +154,14 @@ class SnapshotManager:
         trigger_seq: int | None = None,
         avoid: str | None = None,
     ) -> Snapshot | None:
-        index = len(snapshots)
         episode_id = episode.record.episode_id
         if avoid is not None and self._keep <= 1:
             return None
+        # A skipped rotation slot can leave the ids ahead of the entry count.
+        index = len(snapshots)
+        for existing in snapshots:
+            if match := _SNAPSHOT_ID_RE.fullmatch(existing.snapshot_id):
+                index = max(index, int(match[1]) + 1)
         name = save_name(episode_id, index, self._keep)
         if name == avoid:
             # Both the id and the name follow the shifted slot, so `branch_from`

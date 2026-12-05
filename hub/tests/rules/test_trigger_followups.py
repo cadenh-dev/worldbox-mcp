@@ -63,13 +63,14 @@ def _record(rule_id: str, god_id: str, state: TriggerState) -> dict[str, Any]:
     return {"rule": dump_rule(rule), "fires": 1, "created_year": 1, "last_event_seq": None}
 
 
-def seed_rules(path: Path) -> None:
+def seed_rules(path: Path, *, oldest_state: TriggerState = TriggerState.cancelled) -> None:
     """150 finished ignis triggers, 2 armed ones, then 3 finished nix triggers."""
     rules: dict[str, Any] = {}
     number = 1
     for _ in range(150):
         rules[f"trg_{number}"] = _record(f"trg_{number}", "ignis", TriggerState.cancelled)
         number += 1
+    rules["trg_1"] = _record("trg_1", "ignis", oldest_state)
     for _ in range(2):
         rules[f"trg_{number}"] = _record(f"trg_{number}", "ignis", TriggerState.armed)
         number += 1
@@ -110,10 +111,38 @@ async def test_rules_json_keeps_every_armed_record_and_newest_finished_per_god(
     assert nix == {"trg_153", "trg_154", "trg_155"}
 
 
+async def test_save_keeps_an_old_trigger_during_its_provisional_terminal_fire(
+    hub, tmp_path, monkeypatch, bridge, config_dir
+) -> None:
+    episode = episode_of(hub)
+    seed_rules(episode.path, oldest_state=TriggerState.armed)
+    restarted = make_hub(
+        tmp_path,
+        monkeypatch,
+        bridge,
+        config_dir / "balance.toml",
+        episode=Episode.open(episode.path),
+    )
+    manager = restarted.container.get("trigger_manager")
+    record = manager.get("trg_1")
+    rules_at_fire: dict[str, Any] = {}
+
+    async def inspect_saved_rules(_rule: TriggerRule) -> None:
+        rules_at_fire.update(stored(restarted)["triggers"]["rules"])
+
+    monkeypatch.setattr(manager, "_run_then", inspect_saved_rules)
+    await manager._fire(record, None)
+
+    assert rules_at_fire["trg_1"]["rule"]["state"] == "fired"
+    assert "trg_50" not in rules_at_fire
+    assert "trg_51" in rules_at_fire
+
+
 async def test_trigger_list_reads_an_armed_trigger_past_its_expiry_as_expired(
     hub, monkeypatch
 ) -> None:
-    await create(hub, repeat="every", max_fires=5, expires_year=6)
+    rule_id = await create(hub, repeat="every", max_fires=5, expires_year=6)
+    record = hub.container.get("trigger_manager").get(rule_id)
     engine = hub.container.get("rules_engine")
     # The game clock is past the expiry, but the tick has not reached the trigger yet.
     monkeypatch.setattr(engine, "_year", 7)
@@ -123,5 +152,6 @@ async def test_trigger_list_reads_an_armed_trigger_past_its_expiry_as_expired(
     assert listed["state"] == "expired"
     assert (await call(hub, "ignis", "trigger_list", {"state": "expired"}))["triggers"] == [listed]
     assert (await call(hub, "ignis", "trigger_list", {"state": "armed"}))["triggers"] == []
-    # The list is a view: the stored state waits for the tick.
-    assert stored(hub)["triggers"]["rules"]["trg_1"]["rule"]["state"] == "armed"
+    # The underlying record and persisted state wait for the tick.
+    assert record.view()["state"] == "armed"
+    assert stored(hub)["triggers"]["rules"][rule_id]["rule"]["state"] == "armed"

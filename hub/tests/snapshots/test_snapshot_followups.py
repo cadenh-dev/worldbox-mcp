@@ -14,7 +14,7 @@ from snapshots_support import (
 from aigod.contracts.studio import SnapshotReason
 from aigod.core.episode import Episode
 from aigod.snapshots.names import save_name
-from aigod.snapshots.store import read_snapshots
+from aigod.snapshots.store import read_snapshots, write_snapshots
 
 EPISODE_ID = "20261205-120000-snap-test"
 
@@ -51,6 +51,54 @@ async def test_a_shifted_branch_point_records_the_slot_it_saved_to(
 
     assert branch.snapshot == shifted
     assert recording_bridge.args_for("load_world") == [{"path": shifted.save_name}]
+
+
+async def test_snapshot_after_a_shift_gets_a_fresh_id_and_can_be_branched_from(
+    episode: Episode, recording_bridge: RecordingBridge
+) -> None:
+    manager = make_manager(episodes_dir=episode.path.parent, keep=3)
+    await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+    await manager.take(
+        episode,
+        recording_bridge,
+        reason=SnapshotReason.branch_point,
+        avoid=save_name(EPISODE_ID, 1, 3),
+    )
+    newest = await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+
+    assert newest is not None
+    snapshots = read_snapshots(episode.path)
+    assert [item.snapshot_id for item in snapshots] == ["snap-0000", "snap-0002", "snap-0003"]
+    for item in snapshots:
+        index = int(item.snapshot_id.removeprefix("snap-"))
+        assert item.save_name == save_name(EPISODE_ID, index, 3)
+
+    branch = await manager.branch_from(
+        episode, recording_bridge, target_snapshot_id=newest.snapshot_id, slug="what-if"
+    )
+
+    assert branch.snapshot == newest
+    assert recording_bridge.args_for("load_world") == [{"path": newest.save_name}]
+
+
+async def test_next_snapshot_accepts_unpadded_and_unrecognized_legacy_ids(
+    episode: Episode, recording_bridge: RecordingBridge
+) -> None:
+    manager = make_manager(episodes_dir=episode.path.parent, keep=3)
+    first = await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+    assert first is not None
+    legacy = [
+        first.model_copy(update={"snapshot_id": "snap-9"}),
+        first.model_copy(update={"snapshot_id": "snap-100-old"}),
+    ]
+    write_snapshots(episode.path, legacy)
+
+    newest = await manager.take(episode, recording_bridge, reason=SnapshotReason.manual)
+
+    assert newest is not None
+    assert newest.snapshot_id == "snap-0010"
+    assert newest.save_name == save_name(EPISODE_ID, 10, 3)
+    assert read_snapshots(episode.path) == [*legacy, newest]
 
 
 async def test_a_pre_destructive_save_in_the_same_year_counts_as_the_periodic_one(

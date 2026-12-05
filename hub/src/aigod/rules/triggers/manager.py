@@ -15,7 +15,7 @@ error code.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from pydantic import ValidationError
@@ -60,8 +60,6 @@ class TriggerRecord:
     fires: int = 0
     created_year: int | None = None
     last_event_seq: int | None = None
-    # The state a reader sees when it differs from the stored one (`trigger_list`).
-    read_state: TriggerState | None = None
 
     def view(self) -> dict[str, Any]:
         """The compact JSON a god sees."""
@@ -70,8 +68,6 @@ class TriggerRecord:
         rule["fires"] = self.fires
         if self.created_year is not None:
             rule["created_year"] = self.created_year
-        if self.read_state is not None:
-            rule["state"] = self.read_state.value
         return rule
 
 
@@ -254,10 +250,12 @@ class TriggerManager:
             if (see_all or record.rule.god_id == identity.god_id)
             and (state is None or _listed_state(record.rule, year) == state)
         ]
-        page = rows[offset : offset + limit]
-        for record in page:
+        page: list[TriggerRecord] = []
+        for record in rows[offset : offset + limit]:
             listed = _listed_state(record.rule, year)
-            record.read_state = None if listed == record.rule.state else listed
+            if listed != record.rule.state:
+                record = replace(record, rule=record.rule.model_copy(update={"state": listed}))
+            page.append(record)
         return page, offset + limit < len(rows)
 
     async def cancel(self, identity: GodIdentity, rule_id: str) -> TriggerRecord:

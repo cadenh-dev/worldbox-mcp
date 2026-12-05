@@ -14,6 +14,7 @@ def test_count_log_without_assets_returns_nothing_and_reads_no_database(tmp_path
 
     try:
         assert reader.count_log([], 0, 600) == {}
+        assert reader.count_log([], 600, 0) == {}
     finally:
         reader.close()
 

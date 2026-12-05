@@ -90,7 +90,7 @@ def list_scenarios(config_dir: str | Path) -> list[tuple[str, str, Path]]:
     for scenario_id, path in sorted(scenario_files(config_dir).items()):
         try:
             title = load_scenario(path).title
-        except HubError as exc:
+        except (HubError, OSError, UnicodeDecodeError) as exc:
             logger.warning("scenario file %s is invalid and was skipped: %s", path.name, exc)
             continue
         rows.append((scenario_id, title, path))
