@@ -2,7 +2,7 @@
 
 const RETRY_START_MS = 1000;
 const RETRY_MAX_MS = 10000;
-const STABLE_OPEN_MS = 5000;
+const STABLE_OPEN_MS = 10000;
 const UNAUTHORIZED_CLOSE = 4401;
 
 function socketUrl() {
@@ -94,8 +94,6 @@ export function connect({ page, token, handlers }) {
         console.error("overlay message", error);
         return;
       }
-      retry = 0;
-      clearResetTimer();
       emit(message);
     });
 

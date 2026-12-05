@@ -11,6 +11,8 @@ const VIEWBOX_PAD_Y = 72;
 const MIN_VIEWBOX_WIDTH = 1280;
 const MIN_VIEWBOX_HEIGHT = 720;
 const DEFAULT_REFRESH_S = 30;
+const MIN_REFRESH_S = 5;
+const FETCH_TIMEOUT_MS = 15000;
 const ROW_STAGGER_MS = 150;
 const EXIT_DURATION_MS = 320;
 const MAX_NAME_CHARS = 17;
@@ -57,7 +59,10 @@ function parseRefreshSeconds(raw) {
   if (!Number.isFinite(value) || value < 0) {
     return DEFAULT_REFRESH_S;
   }
-  return value;
+  if (value === 0) {
+    return 0;
+  }
+  return Math.max(MIN_REFRESH_S, value);
 }
 
 function updateStageScale() {
@@ -158,12 +163,42 @@ function createTreeRenderer() {
   const nodesLayer = document.getElementById("tree-nodes");
   const overflowEl = document.getElementById("tree-overflow");
   const errorEl = document.getElementById("tree-error");
+  const stageEl = document.getElementById("stage");
+  const staleEl = document.createElement("div");
+  staleEl.id = "tree-stale";
+  staleEl.textContent = "stale";
+  staleEl.hidden = true;
+  Object.assign(staleEl.style, {
+    position: "absolute",
+    left: "48px",
+    bottom: "36px",
+    padding: "6px 14px",
+    borderRadius: "999px",
+    background: "rgba(20, 23, 32, 0.82)",
+    border: "1px solid rgba(255, 255, 255, 0.16)",
+    color: "#e4e1d8",
+    fontSize: "14px",
+    fontWeight: "600",
+    letterSpacing: "0.04em",
+    textTransform: "uppercase",
+    pointerEvents: "none",
+  });
+  if (stageEl) {
+    stageEl.appendChild(staleEl);
+  }
 
   const renderedNodes = new Map();
   const renderedEdges = new Map();
   let hasRenderedOnce = false;
 
   function showError(message) {
+    if (hasRenderedOnce) {
+      staleEl.textContent = "stale";
+      staleEl.title = message;
+      staleEl.hidden = false;
+      errorEl.hidden = true;
+      return;
+    }
     clear();
     errorEl.textContent = message;
     errorEl.hidden = false;
@@ -172,6 +207,7 @@ function createTreeRenderer() {
   function hideError() {
     errorEl.textContent = "";
     errorEl.hidden = true;
+    staleEl.hidden = true;
   }
 
   function clear() {
@@ -185,6 +221,7 @@ function createTreeRenderer() {
     renderedEdges.clear();
     overflowEl.textContent = "";
     overflowEl.hidden = true;
+    staleEl.hidden = true;
     hasRenderedOnce = false;
   }
 
@@ -371,6 +408,8 @@ async function fetchAndRender(renderer, apiQuery, token) {
     response = await fetch(`/api/family_tree?${apiQuery}`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
+      // A hung request would keep refreshInFlight set and freeze the tree silently.
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch {
     renderer.showError("Unable to reach hub server.");
@@ -425,11 +464,23 @@ function main() {
     return;
   }
 
-  fetchAndRender(renderer, target.query, token);
+  let refreshInFlight = false;
+
+  async function runFetch() {
+    if (refreshInFlight) {
+      return;
+    }
+    refreshInFlight = true;
+    try {
+      await fetchAndRender(renderer, target.query, token);
+    } finally {
+      refreshInFlight = false;
+    }
+  }
+
+  runFetch();
   if (refreshS > 0) {
-    setInterval(() => {
-      fetchAndRender(renderer, target.query, token);
-    }, refreshS * 1000);
+    setInterval(runFetch, refreshS * 1000);
   }
 }
 
