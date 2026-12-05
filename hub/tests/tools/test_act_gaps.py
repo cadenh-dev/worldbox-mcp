@@ -136,7 +136,11 @@ def test_the_plot_list_is_a_free_observe_tool_for_every_role(registry) -> None:
     assert spec.price_key is None
     assert spec.cost_units is None
     for role in Role:
+        if role is Role.audience:
+            continue
         assert can_use(role, spec), role
+    # a05: the audience identity may use only act tools (CONTRACTS 8.1).
+    assert not can_use(Role.audience, spec)
     assert "intent" not in spec.input_schema()["properties"]
 
 
