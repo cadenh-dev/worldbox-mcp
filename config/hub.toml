@@ -49,3 +49,14 @@ model = ""
 turns = false
 turn_timeout_s = 60
 auto_apply_every_s = 30
+# a01/a02 audience chat adapters; optional section (chat is off by default).
+# [audience]
+# enabled = false
+# platforms = []
+# command_prefix = "!"
+# user_cooldown_s = 5.0
+# banned_users = []
+# twitch_channel = ""
+# youtube_video_id = ""
+# youtube_mode = "auto"
+# youtube_poll_interval_s = 5.0

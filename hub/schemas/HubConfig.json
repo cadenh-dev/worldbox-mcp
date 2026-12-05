@@ -1,5 +1,89 @@
 {
   "$defs": {
+    "AudienceConfig": {
+      "additionalProperties": false,
+      "description": "Optional `[audience]` in `config/hub.toml` (a01, a02; CONTRACTS.md section 9.1).",
+      "properties": {
+        "banned_users": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Banned Users",
+          "type": "array"
+        },
+        "command_prefix": {
+          "default": "!",
+          "maxLength": 4,
+          "minLength": 1,
+          "title": "Command Prefix",
+          "type": "string"
+        },
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "platforms": {
+          "items": {
+            "enum": [
+              "twitch",
+              "youtube"
+            ],
+            "type": "string"
+          },
+          "title": "Platforms",
+          "type": "array"
+        },
+        "twitch_channel": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Twitch Channel"
+        },
+        "user_cooldown_s": {
+          "default": 5.0,
+          "minimum": 0,
+          "title": "User Cooldown S",
+          "type": "number"
+        },
+        "youtube_mode": {
+          "default": "auto",
+          "enum": [
+            "auto",
+            "official",
+            "pytchat"
+          ],
+          "title": "Youtube Mode",
+          "type": "string"
+        },
+        "youtube_poll_interval_s": {
+          "default": 5.0,
+          "minimum": 5.0,
+          "title": "Youtube Poll Interval S",
+          "type": "number"
+        },
+        "youtube_video_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Youtube Video Id"
+        }
+      },
+      "title": "AudienceConfig",
+      "type": "object"
+    },
     "BridgeConfig": {
       "additionalProperties": false,
       "description": "`[bridge]` in `config/hub.toml`.",
@@ -267,6 +351,9 @@
   "additionalProperties": false,
   "description": "`config/hub.toml`.",
   "properties": {
+    "audience": {
+      "$ref": "#/$defs/AudienceConfig"
+    },
     "bridge": {
       "$ref": "#/$defs/BridgeConfig"
     },
