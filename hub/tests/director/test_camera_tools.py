@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from support import DIRECTOR_TOKEN_ENV, WALL, FakeObsPort, RecordingBridge
+from support import DIRECTOR_TOKEN_ENV, WALL, FakeNow, FakeObsPort, RecordingBridge, make_event
 
 from aigod.contracts.common import Role
 from aigod.contracts.config import GodConfig, GodsFile
@@ -16,7 +16,13 @@ from aigod.contracts.studio import Cue, CueKind
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode, JsonlReader
 from aigod.core.testing import FixedClock
-from aigod.director.service import OBS_PORT
+from aigod.director.auto import (
+    COOLDOWN_S,
+    DIRECTOR_QUIET_S,
+    HUMAN_BACKOFF_S,
+    AutoDirector,
+)
+from aigod.director.service import DIRECTOR_ACTIVITY_PORT, OBS_PORT
 from aigod.gods.registry import DASHBOARD_TOKEN_ENV, GodIdentity, GodRegistry
 from aigod.mcp_server.pipeline import ToolPipeline
 from aigod.studio.cues.log import CueLog
@@ -112,6 +118,104 @@ async def test_a_god_is_refused_by_the_pipeline(
     assert result.data["started"] is True
 
 
+# --- the automatic director learns who is at the camera ---------------------------------------
+
+
+@pytest.fixture
+def studio(
+    bridge_port: RecordingBridge,
+    episode: Episode,
+    clock: FixedClock,
+    cue_log: CueLog,
+    now: FakeNow,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """The real pipeline over the tool registry, with the automatic director as its port."""
+    monkeypatch.setenv(DIRECTOR_TOKEN_ENV, "tok-director")
+    monkeypatch.setenv(DASHBOARD_TOKEN_ENV, "tok-human")
+    registry = GodRegistry(
+        GodsFile(
+            god=[
+                GodConfig(
+                    id="chronos", role=Role.director, token_env=DIRECTOR_TOKEN_ENV, persona="time"
+                )
+            ]
+        )
+    )
+    director = AutoDirector(bridge_port, clock, cue_log=cue_log, now=now)
+    container = ServiceContainer()
+    container.set("god_registry", registry)
+    container.set("tool_registry", load_all())
+    container.set("episode", episode)
+    container.set("clock", clock)
+    container.set("bridge_port", bridge_port)
+    container.set("cue_log", cue_log)
+    container.set(DIRECTOR_ACTIVITY_PORT, director)
+    pipeline = ToolPipeline(container)
+    human = registry.human_identity()
+    assert human is not None
+    return pipeline, registry.get("chronos"), human, director
+
+
+async def test_a_director_god_camera_move_stands_the_automatic_director_down(
+    studio, bridge_port: RecordingBridge, episode: Episode, now: FakeNow
+) -> None:
+    """Through the real pipeline: camera tools publish no god_action, so the tool reports itself."""
+    pipeline, chronos, _human, director = studio
+    await pipeline.call(chronos, "camera_move", {"x": 10, "y": 10}, Via.mcp)
+    assert cues_written(episode)[0].god_id == "chronos"
+    bridge_port.calls.clear()
+
+    now.advance(COOLDOWN_S)
+    await director.handle(make_event(1, importance=95, x=30, y=40))
+    assert bridge_port.args_of("aigod_camera_move") == []
+
+    now.advance(DIRECTOR_QUIET_S - COOLDOWN_S)  # 120 s: still the god's camera
+    await director.handle(make_event(2, importance=95, x=30, y=40))
+    assert bridge_port.args_of("aigod_camera_move") == []
+
+    now.advance(1)  # 121 s
+    await director.handle(make_event(3, importance=95, x=30, y=40))
+    assert len(bridge_port.args_of("aigod_camera_move")) == 1
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("camera_follow", {"actor_id": 3}),
+        ("camera_fit", {}),
+        ("ui_clean", {"on": True}),
+    ],
+)
+async def test_every_camera_tool_of_a_director_god_stands_the_director_down(
+    tool: str, args: dict[str, Any], studio, bridge_port: RecordingBridge, now: FakeNow
+) -> None:
+    pipeline, chronos, _human, director = studio
+    await pipeline.call(chronos, tool, args, Via.mcp)
+    bridge_port.calls.clear()
+    now.advance(30)
+    await director.handle(make_event(1, importance=95, x=30, y=40))
+    assert bridge_port.args_of("aigod_camera_move") == []
+
+
+async def test_the_human_camera_move_costs_only_the_ten_second_backoff(
+    studio, bridge_port: RecordingBridge, episode: Episode, now: FakeNow
+) -> None:
+    pipeline, _chronos, human, director = studio
+    await director.handle(make_event(1, importance=90, x=30, y=40))  # the director's own shot
+    now.advance(COOLDOWN_S)
+    await pipeline.call(human, "camera_move", {"x": 70, "y": 70}, Via.mcp)
+    assert cues_written(episode)[-1].god_id == "human"
+    bridge_port.calls.clear()
+
+    await director.handle(make_event(2, importance=95, x=30, y=40))
+    assert bridge_port.args_of("aigod_camera_move") == []  # the human moved the camera
+
+    now.advance(HUMAN_BACKOFF_S)
+    await director.tick()
+    assert len(bridge_port.args_of("aigod_camera_move")) == 1  # not 120 s
+
+
 # --- camera_move ----------------------------------------------------------------------------
 
 
@@ -126,6 +230,7 @@ async def test_camera_move_sends_the_tile_and_logs_a_camera_cue(
     (cue,) = cues_written(episode)
     assert cue.kind == CueKind.camera
     assert (cue.x, cue.y) == (30, 31)
+    assert cue.god_id == "chronos"
     assert cue.params["tool"] == "camera_move"
 
 

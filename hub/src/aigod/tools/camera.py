@@ -27,6 +27,8 @@ logger = logging.getLogger(__name__)
 CAMERA_ROLES = frozenset({Role.director, Role.human})
 CUE_LOG_PORT = "cue_log"
 OBS_PORT = "obs_port"
+# The automatic director; a director god's camera tools report to it (touch).
+DIRECTOR_ACTIVITY_PORT = "director_activity"
 # `aigod_camera_move` accepts 0..30 s; the bridge default is 2.0.
 MAX_MOVE_DURATION_S = 30.0
 
@@ -110,6 +112,7 @@ class SetSceneArgs(ContractModel):
 
 async def camera_move(ctx: ToolContext, args: CameraMoveArgs) -> ToolResult:
     """Glide the camera to a tile, optionally changing the zoom."""
+    _note_director(ctx)
     payload: dict[str, Any] = {"x": args.x, "y": args.y}
     if args.zoom is not None:
         payload["zoom"] = args.zoom
@@ -128,6 +131,7 @@ async def camera_move(ctx: ToolContext, args: CameraMoveArgs) -> ToolResult:
 
 async def camera_follow(ctx: ToolContext, args: CameraFollowArgs) -> ToolResult:
     """Follow an actor; re-apply the clean plate when it was on."""
+    _note_director(ctx)
     payload: dict[str, Any] = {"actor_id": args.actor_id}
     if args.zoom is not None:
         payload["zoom"] = args.zoom
@@ -148,6 +152,7 @@ async def camera_follow(ctx: ToolContext, args: CameraFollowArgs) -> ToolResult:
 
 async def camera_fit(ctx: ToolContext, _args: NoArgs) -> ToolResult:
     """Fit the whole map in view."""
+    _note_director(ctx)
     result = await ctx.bridge.call("aigod_camera_fit_world", {})
     cue_id = await _log_cue(ctx, text="camera fit world", params={"tool": "camera_fit"})
     return ToolResult(_with_cue(result, cue_id))
@@ -155,6 +160,7 @@ async def camera_fit(ctx: ToolContext, _args: NoArgs) -> ToolResult:
 
 async def ui_clean(ctx: ToolContext, args: UiCleanArgs) -> ToolResult:
     """Hide or restore the main UI for a clean recording plate."""
+    _note_director(ctx)
     result = await ctx.bridge.call("aigod_ui_set", {"main_hidden": args.on})
     cue_id = await _log_cue(
         ctx,
@@ -166,6 +172,7 @@ async def ui_clean(ctx: ToolContext, args: UiCleanArgs) -> ToolResult:
 
 async def set_scene(ctx: ToolContext, args: SetSceneArgs) -> ToolResult:
     """Switch the OBS program scene. Needs `[obs] enabled = true`."""
+    _note_director(ctx)
     if not ctx.container.contains(OBS_PORT):
         raise HubError(HubErrorCode.NOT_FOUND, "OBS is not enabled")
     obs = ctx.container.get(OBS_PORT)
@@ -176,6 +183,20 @@ async def set_scene(ctx: ToolContext, args: SetSceneArgs) -> ToolResult:
         params={"tool": "set_scene", "scene": args.name},
     )
     return ToolResult(_with_cue({"scene": args.name}, cue_id))
+
+
+def _note_director(ctx: ToolContext) -> None:
+    """Tell the automatic director a director god is at the camera.
+
+    The camera tools are not acting, so the pipeline publishes no `god_action`
+    for them: this call is how the automatic director learns to stand down.
+    The human is not a director and keeps the short human backoff instead.
+    """
+    if ctx.god.role != Role.director:
+        return
+    if not ctx.container.contains(DIRECTOR_ACTIVITY_PORT):
+        return
+    ctx.container.get(DIRECTOR_ACTIVITY_PORT).touch(ctx.god.god_id)
 
 
 async def _main_hidden(ctx: ToolContext) -> bool | None:
@@ -222,7 +243,13 @@ async def _log_cue(
         return None
     try:
         cue = await cue_log.add(
-            CueKind.camera, start_rec=start_rec, text=text, x=x, y=y, params=params
+            CueKind.camera,
+            start_rec=start_rec,
+            god_id=ctx.god.god_id,
+            text=text,
+            x=x,
+            y=y,
+            params=params,
         )
     except HubError:
         # The camera already moved; a failed cue write must not fail the call.

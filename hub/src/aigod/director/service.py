@@ -50,6 +50,8 @@ CUE_LOG_PORT = "cue_log"
 EVENT_BUS_PORT = "event_bus"
 BRIDGE_PORT = "bridge_port"
 GOD_REGISTRY_PORT = "god_registry"
+# The camera tools call `touch(god_id)` on this when a director god uses one.
+DIRECTOR_ACTIVITY_PORT = "director_activity"
 # How often the chapter mirror looks for new cues.
 CHAPTER_POLL_S = 1.0
 
@@ -81,8 +83,13 @@ class ChapterMirror:
         """Mirror the chapter cues written since the last poll. Returns the marker count."""
         marked = 0
         for cue in await asyncio.to_thread(self._read_new):
-            if await self._markers.handle(cue):
-                marked += 1
+            # One chapter OBS cannot take must not drop the rest of the batch:
+            # the offset already moved past all of them.
+            try:
+                if await self._markers.handle(cue):
+                    marked += 1
+            except Exception:
+                logger.warning("chapter %s was not marked in OBS", cue.cue_id, exc_info=True)
         return marked
 
     async def run(self) -> None:
@@ -110,12 +117,15 @@ class ChapterMirror:
         complete = chunk[: end + 1]
         self._offset += len(complete)
         cues: list[Cue] = []
-        for line in complete.decode("utf-8").splitlines():
-            if line.strip() == "":
+        # A line ends at "\n" only. `str.splitlines` would also cut at U+2028,
+        # U+2029 and U+0085, which may sit inside a chapter title.
+        for raw in complete.split(b"\n"):
+            raw = raw.removesuffix(b"\r")
+            if raw.strip() == b"":
                 continue
             try:
-                cues.append(Cue.model_validate_json(line))
-            except ValidationError:
+                cues.append(Cue.model_validate_json(raw.decode("utf-8")))
+            except (UnicodeDecodeError, ValidationError):
                 logger.warning("skipping an unreadable cue line in %s", self._path)
         return cues
 
@@ -131,6 +141,7 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
         cue_log=_cue_log(container),
         is_director=_director_checker(container),
     )
+    container.set(DIRECTOR_ACTIVITY_PORT, director)
     container.add_task(lambda: _run_auto_director(container, director))
 
 

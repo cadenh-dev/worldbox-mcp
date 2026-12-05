@@ -6,14 +6,21 @@ Rules, all on the monotonic clock `now` (tests pass a fake one):
   with a `focus` tile always may: the shot holds for the length of the line
   and no event replaces it while the line plays.
 * At most one camera move every 12 s. Between moves the events are kept as
-  candidates, and the move takes the highest importance, then the newest.
+  candidates, and the move takes the highest importance, then the highest
+  event seq (the newest).
 * A move glides for 2.5 s and the shot holds 8 s (`director.shots`). With no
   event for 30 s the camera returns to the wide shot.
-* A director god who acted in the last 120 s owns the camera: automatic moves
-  stop until it has been quiet for 120 s.
+* A director god who showed activity in the last 120 s owns the camera:
+  automatic moves stop until it has been quiet for 120 s. A director god's
+  tools are not acting, so the pipeline publishes no `god_action` for them;
+  the camera tools report each call through `touch` (the `director_activity`
+  port), and a `god_spoke` of a director god counts too.
 * After a human move the camera is left alone for 10 s. A human move is
   `aigod_camera_get` reporting `moving`, or a pose that differs from the one
-  this director last asked for (checked once the glide is over).
+  this director last asked for (checked once the glide is over). A zoom-only
+  change is not detected; the live g10 check tunes the tolerances.
+* A spoken line that arrives during a glide waits for the glide to end and is
+  then shown for what is left of the line.
 
 The director publishes its decisions as `camera` cues and never as events.
 """
@@ -24,6 +31,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from aigod.contracts.errors import HubError
@@ -71,7 +79,8 @@ def wants(event: Event) -> bool:
         # A director god acting is how a director god shows it is connected.
         return True
     if event.type == HubEventType.god_spoke:
-        return event.x is not None and event.y is not None
+        # A line without a tile still tells whether a director god is talking.
+        return True
     return event.importance >= MIN_IMPORTANCE and event.x is not None and event.y is not None
 
 
@@ -81,6 +90,9 @@ class AutoDirector:
     `cue_log` is optional: without it the decisions stay in memory. `is_director`
     says whether a god id holds the director role; without it no god is
     treated as one. `cooldown_s` is how long one camera move owns the shot.
+
+    The instance is also the `director_activity` port: the camera tools call
+    `touch` when a director god uses one.
     """
 
     def __init__(
@@ -104,6 +116,7 @@ class AutoDirector:
         self._glide_until = float("-inf")
         self._hold_until = float("-inf")
         self._speech_until = float("-inf")
+        self._queued_speech: tuple[float, Shot] | None = None
         self._human_until = float("-inf")
         self._director_at: float | None = None
         self._last_event_at: float | None = None
@@ -148,6 +161,7 @@ class AutoDirector:
             self._note_action(event, now)
             return
         if event.type == HubEventType.god_spoke:
+            self._note_action(event, now)
             if event.x is None or event.y is None:
                 return
             self._last_event_at = now
@@ -166,6 +180,16 @@ class AutoDirector:
         await self._fire(now)
         await self._maybe_wide(now)
 
+    def touch(self, god_id: str) -> None:
+        """A director god just used a camera tool: it owns the camera for a while.
+
+        The caller has checked the role; the camera tools are the only callers.
+        """
+        self._director_at = self._now()
+        # The camera is the god's now: its pose is not ours to compare with.
+        self._pose = None
+        logger.debug("director god %s is driving the camera", god_id)
+
     # -- decisions -----------------------------------------------------------------------
 
     async def _take_speech(self, event: Event, now: float) -> None:
@@ -174,15 +198,43 @@ class AutoDirector:
         if shot is None:
             return
         if self._blocked(now, speech=True):
+            if not self._director_driving(now) and now >= self._human_until:
+                # Only the glide is in the way: show the line when it ends.
+                self._queued_speech = (now, shot)
             return
+        await self._show_speech(shot, now, now)
+
+    async def _show_speech(self, shot: Shot, spoken_at: float, now: float) -> bool:
+        """Move to a speaking god. Returns True when the camera was asked.
+
+        `spoken_at` is when the line began; the shot holds for what is left of it.
+        """
         if await self._human_took_over(now):
-            return
-        await self._move(shot, now)
-        self._speech_until = now + shot.hold_s
+            return False
+        left = spoken_at + shot.hold_s - now
+        if not await self._move(replace(shot, hold_s=left), now):
+            return True
+        self._speech_until = spoken_at + shot.hold_s
+        return True
+
+    async def _play_queued_speech(self, now: float) -> bool:
+        """Show a line that waited out a glide. True when it was tried this tick."""
+        if self._queued_speech is None:
+            return False
+        spoken_at, shot = self._queued_speech
+        if now >= spoken_at + shot.hold_s:
+            self._queued_speech = None  # the line is over
+            return False
+        if self._blocked(now, speech=True):
+            return False
+        self._queued_speech = None
+        return await self._show_speech(shot, spoken_at, now)
 
     async def _fire(self, now: float) -> None:
         """Move to the best waiting candidate when a move is allowed."""
         self._prune(now)
+        if await self._play_queued_speech(now):
+            return
         if self._blocked(now):
             return
         best = self._best()
@@ -228,10 +280,13 @@ class AutoDirector:
         return False
 
     def _best(self) -> Shot | None:
-        """The highest importance candidate, the newest of equal ones."""
+        """The highest importance candidate, the highest event seq of equal ones."""
         if not self._pending:
             return None
-        _at, shot = max(self._pending, key=lambda item: (item[1].importance, item[0]))
+        _at, shot = max(
+            self._pending,
+            key=lambda item: (item[1].importance, -1 if item[1].seq is None else item[1].seq),
+        )
         return shot
 
     def _prune(self, now: float) -> None:
@@ -245,7 +300,7 @@ class AutoDirector:
         return now - self._director_at <= DIRECTOR_QUIET_S
 
     def _note_action(self, event: Event, now: float) -> None:
-        """Remember when a director god last acted."""
+        """Remember when a director god last acted or spoke."""
         god_id = event.caused_by
         if god_id is None or not self._is_director(god_id):
             return
@@ -286,8 +341,13 @@ class AutoDirector:
         self._human_until = now + HUMAN_BACKOFF_S
         self._pose = None
 
-    async def _move(self, shot: Shot, now: float) -> None:
-        """Ask the game for one shot and record the decision."""
+    async def _move(self, shot: Shot, now: float) -> bool:
+        """Ask the game for one shot and record the decision.
+
+        Returns False when the bridge refused: then no cue is written and the
+        pose, glide, hold and cooldown stay as they were, so the shot is tried
+        again (a candidate waits at most `PENDING_TTL_S`).
+        """
         if shot.is_wide:
             name, args = CAMERA_FIT, {"duration_s": GLIDE_S}
         else:
@@ -298,10 +358,8 @@ class AutoDirector:
         try:
             await self._bridge.call(name, args)
         except HubError as exc:
-            # The camera may be busy or the bridge briefly down. Keep the
-            # cooldown so a failed move is retried at the next window, not
-            # on every tick.
             logger.warning("auto director camera call failed (%s): %s", name, exc)
+            return False
         self._last_move_at = now
         self._glide_until = now + GLIDE_S
         # The hold starts when the glide ends: the shot is owned for both.
@@ -310,6 +368,7 @@ class AutoDirector:
         self._wide = shot.is_wide
         self._pending.clear()
         await self._log_cue(shot)
+        return True
 
     async def _log_cue(self, shot: Shot) -> None:
         """Log the decision as a `camera` cue. Nothing is published to the bus."""

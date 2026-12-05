@@ -184,16 +184,22 @@ def speech_event(
     )
 
 
-def director_action_event(seq: int = 1, god_id: str = "chronos") -> Event:
-    """A `god_action` event, as h03 publishes it after a tool call."""
+def spoken_line(
+    seq: int = 1,
+    *,
+    god_id: str = "chronos",
+    x: int | None = None,
+    y: int | None = None,
+) -> Event:
+    """A `god_spoke` event, with or without a focus tile."""
     return make_event(
         seq,
-        type="god_action",
-        importance=30,
-        x=None,
-        y=None,
-        text=f"{god_id} used camera_move",
-        params={"tool": "camera_move", "args": {}, "cost": 0},
+        type="god_spoke",
+        importance=35,
+        x=x,
+        y=y,
+        text=f"{god_id}: And so it begins.",
+        params={"text": "And so it begins.", "emotion": "neutral", "duration_s": 3.0},
         caused_by=god_id,
         source=EventSource.hub,
     )
