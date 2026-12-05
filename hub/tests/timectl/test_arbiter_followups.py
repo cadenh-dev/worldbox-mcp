@@ -7,6 +7,7 @@ event, so the dashboard never learned why it was gone.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -87,6 +88,119 @@ async def test_a_failed_approval_keeps_the_request_open(tmp_path: Path) -> None:
 
 def _expired(bus: RecordingBus) -> list[Any]:
     return [event for event in bus.events if event.params["state"] == "expired"]
+
+
+async def test_approval_crossing_ttl_never_expires(tmp_path: Path) -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+
+    class BlockingBridge(TimeBridge):
+        async def call(self, name: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
+            if name == "pause":
+                started.set()
+                await release.wait()
+            return await super().call(name, args)
+
+    bus = RecordingBus()
+    arbiter, clock = _arbiter(tmp_path, BlockingBridge(), bus)
+    request = _pause(arbiter)
+    await arbiter.enqueue(request)
+
+    async with asyncio.TaskGroup() as tasks:
+        approval = tasks.create_task(arbiter.resolve(request.request_id, approve=True, by="boss"))
+        await asyncio.wait_for(started.wait(), timeout=2)
+        clock.advance(REQUEST_TTL_S + 1)
+        arbiter.pending()
+        release.set()
+        await approval
+
+    assert arbiter.pending() == []
+    assert [event.params["state"] for event in bus.events] == ["requested", "approved"]
+    await arbiter.enqueue(_pause(arbiter, "mira"))
+    assert _expired(bus) == []
+
+
+@pytest.mark.parametrize("outcome", ["approved", "rejected", "superseded"])
+async def test_terminal_request_never_expires(tmp_path: Path, outcome: str) -> None:
+    bus = RecordingBus()
+    arbiter, clock = _arbiter(tmp_path, TimeBridge(), bus)
+    request = _pause(arbiter)
+    await arbiter.enqueue(request)
+
+    if outcome == "superseded":
+        await arbiter.apply_direct("pause", None, by="boss")
+    else:
+        await arbiter.resolve(request.request_id, approve=outcome == "approved", by="boss")
+
+    clock.advance(REQUEST_TTL_S + 1)
+    assert arbiter.pending() == []
+    await arbiter.enqueue(_pause(arbiter, "mira"))
+    assert [
+        event.params["state"]
+        for event in bus.events
+        if event.params["request_id"] == request.request_id
+    ] == ["requested", outcome]
+
+
+async def test_expiry_publish_failure_is_logged_and_retried(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    class FailingBus(RecordingBus):
+        async def publish(self, event: Any) -> None:
+            if (
+                not self.failed
+                and event.params["state"] == "expired"
+                and event.params["requested_by"] == "ignis"
+            ):
+                self.failed = True
+                raise OSError("event bus unavailable")
+            await super().publish(event)
+
+        failed = False
+
+    bus = FailingBus()
+    arbiter, clock = _arbiter(tmp_path, TimeBridge(), bus)
+    ignis, mira = _pause(arbiter), _pause(arbiter, "mira")
+    await arbiter.enqueue(ignis)
+    await arbiter.enqueue(mira)
+    clock.advance(REQUEST_TTL_S)
+
+    terra = _pause(arbiter, "terra")
+    await arbiter.enqueue(terra)
+
+    assert arbiter.pending() == [terra]
+    assert [event.params["request_id"] for event in _expired(bus)] == [mira.request_id]
+    assert ignis.request_id in caplog.text
+    assert "OSError: event bus unavailable" in caplog.text
+    await arbiter.resolve(terra.request_id, approve=False, by="boss")
+    assert [event.params["request_id"] for event in _expired(bus)] == [
+        mira.request_id,
+        ignis.request_id,
+    ]
+
+
+async def test_cancelled_expiry_publish_is_retried(tmp_path: Path) -> None:
+    class CancellingBus(RecordingBus):
+        async def publish(self, event: Any) -> None:
+            if event.params["state"] == "expired" and not self.cancelled:
+                self.cancelled = True
+                raise asyncio.CancelledError
+            await super().publish(event)
+
+        cancelled = False
+
+    bus = CancellingBus()
+    arbiter, clock = _arbiter(tmp_path, TimeBridge(), bus)
+    request = _pause(arbiter)
+    await arbiter.enqueue(request)
+    clock.advance(REQUEST_TTL_S)
+
+    next_request = _pause(arbiter, "mira")
+    with pytest.raises(asyncio.CancelledError):
+        await arbiter.enqueue(next_request)
+    assert arbiter.pending() == []
+
+    await arbiter.enqueue(next_request)
+    assert [event.params["request_id"] for event in _expired(bus)] == [request.request_id]
 
 
 async def test_every_expired_request_publishes_one_event(tmp_path: Path) -> None:

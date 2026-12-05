@@ -94,6 +94,8 @@ class SubscriptionStore:
         state = self._require(god_id, subscription_id)
         del state.subscriptions[subscription_id]
         state.pending = deque(_without(state.pending, subscription_id), maxlen=self._buffer_size)
+        if not state.subscriptions:
+            state.dropped = 0
         state.wakeup.set()
 
     def count(self, god_id: str) -> int:
@@ -122,20 +124,14 @@ class SubscriptionStore:
         except TimeoutError:
             state = self._require(god_id, subscription_id)
             events = []
-        except HubError as exc:
-            if exc.code == HubErrorCode.NOT_FOUND:
-                # A refused wait reports nothing, so the drops it counted
-                # must not reach the god's next successful wait.
-                refused = self._gods.get(god_id)
-                if refused is not None:
-                    refused.dropped = 0
-            raise
         dropped = state.dropped
         state.dropped = 0
         return events, not events, dropped
 
     def _require(self, god_id: str, subscription_id: str | None) -> _GodState:
         state = self._gods.get(god_id)
+        if state is not None and not state.subscriptions:
+            state.dropped = 0
         if subscription_id is None:
             if state is None or not state.subscriptions:
                 raise HubError(

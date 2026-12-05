@@ -1,7 +1,6 @@
 """x10 follow-ups for the h09 subscriptions: the drop count and stored lines.
 
-A `wait` refused with NOT_FOUND used to leave the god's `dropped` count as it
-was, so the next successful wait reported drops from before the refusal.
+The drop count belongs to the god's active subscriptions.
 `read_recent` must return every record of a CRLF file and of a file whose last
 record has no newline (HANDOFF section 9: split on "\\n" only).
 """
@@ -25,7 +24,7 @@ from aigod.events.subscriptions import SubscriptionStore, read_recent
 IMPORTANCE = ImportanceConfig(importance={}, attribution={})
 
 
-async def test_a_not_found_wait_resets_the_dropped_count(tmp_path: Path) -> None:
+async def test_a_mistyped_subscription_id_preserves_drops(tmp_path: Path) -> None:
     episode = Episode.create(tmp_path, "live", now=WALL)
     clock = FixedClock(WALL, rec=None)
     bus = InMemoryEventBus(episode, IMPORTANCE, clock_of=lambda: clock)
@@ -38,10 +37,36 @@ async def test_a_not_found_wait_resets_the_dropped_count(tmp_path: Path) -> None
         await store.wait("ignis", "s9", timeout_s=0, max_count=10)
     assert error.value.code == HubErrorCode.NOT_FOUND
 
-    # `wait_events` tells the god to subscribe again after NOT_FOUND.
-    assert store.subscribe("ignis", EventFilter()) == "s2"
     events, timed_out, dropped = await store.wait("ignis", None, timeout_s=0, max_count=10)
     assert [event.seq for event in events] == [2, 3]
+    assert timed_out is False
+    assert dropped == 1
+
+
+@pytest.mark.parametrize("stale_count", [False, True], ids=["unsubscribe", "stale-wait"])
+async def test_drops_reset_when_no_subscriptions_remain(tmp_path: Path, stale_count: bool) -> None:
+    episode = Episode.create(tmp_path, "live", now=WALL)
+    clock = FixedClock(WALL, rec=None)
+    bus = InMemoryEventBus(episode, IMPORTANCE, clock_of=lambda: clock)
+    store = SubscriptionStore(bus, buffer_size=2)
+    subscription_id = store.subscribe("ignis", EventFilter())
+    for _ in range(3):
+        await bus.publish_hub("city_new", text="a city was founded", importance=25)
+    store.unsubscribe("ignis", subscription_id)
+
+    if stale_count:
+        # Seed a count left behind by the old unsubscribe behavior.
+        store._gods["ignis"].dropped = 1
+        with pytest.raises(HubError) as error:
+            await store.wait("ignis", subscription_id, timeout_s=0, max_count=10)
+        assert error.value.code == HubErrorCode.NOT_FOUND
+
+    subscription_id = store.subscribe("ignis", EventFilter())
+    await bus.publish_hub("city_new", text="another city was founded", importance=25)
+    events, timed_out, dropped = await store.wait(
+        "ignis", subscription_id, timeout_s=0, max_count=10
+    )
+    assert [event.seq for event in events] == [4]
     assert timed_out is False
     assert dropped == 0
 

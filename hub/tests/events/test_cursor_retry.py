@@ -91,3 +91,6 @@ async def test_a_failed_cursor_save_is_retried_on_the_next_poll(tmp_path: Path) 
     assert writes == [2, 2]
     assert _saved(episode) == 2
     assert (episode.path / "events.jsonl").read_text(encoding="utf-8").count("\n") == 2
+
+    await poller.poll_once()
+    assert writes == [2, 2]
