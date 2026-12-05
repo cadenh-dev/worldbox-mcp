@@ -245,7 +245,7 @@ This section is a snapshot for the next orchestrator. STATUS.md stays the tracke
 | h11-snapshots | build (Mistral DeepSeek) | wp/h11-snapshots | Kiro, Sonnet, merge; then r05 can be specced |
 | p03-subtitles | build (Mistral Large 4) | wp/p03-subtitles | Kiro, Sonnet, merge; then p04 and p06 can be specced |
 | p12-director | fix round 1 on the Sonnet overflow (Codex limited) | wp/p12-director-r2s | parent mechanical check, Sonnet re-review (HIGH: director stand-down via a director_activity port; MEDIUM: chapter mirror split on "\n"), merge, LIVE_TESTS row |
-| r02-prophecies | fix round 2 on the Sonnet overflow | wp/r02-prophecies-r3s | parent mechanical check, Sonnet re-review of the "time alone" rule (CONTRACTS 6.3, 306e8e9) and the refund-failure log, merge |
+| r02-prophecies | fix round 2 done (942c556, Sonnet overflow); parent mechanical PASS; Sonnet re-review (medium) running | wp/r02-prophecies-r3s | on approve: merge, `make check`, delete stale r02 branches/worktrees |
 
 Stale branches from failed Codex attempts (no fix commits, only a merge of ai-god-plan): `wp/p12-director-r2`, `wp/r02-prophecies-r3`, and their `t3/*` start branches. Delete them (and their worktrees) after the Sonnet rounds merge. `wp/r02-prophecies-r3`'s worktree has one uncommitted test edit from the failed attempt; discard it.
 
