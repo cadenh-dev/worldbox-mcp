@@ -32,6 +32,13 @@ def year_or_king_killed(year: int) -> dict[str, Any]:
     return {"any": [{"year": {"op": ">=", "value": year}}, KING_KILLED]}
 
 
+def year_and_kingdom(year: int) -> dict[str, Any]:
+    """True from `year` on, but only while kingdom 1 exists (it does in the fake world)."""
+    return {
+        "all": [{"year": {"op": ">=", "value": year}}, {"exists": {"meta": "kingdom", "id": 1}}]
+    }
+
+
 def identity(hub, god_id: str = "ignis"):
     registry = hub.container.get("god_registry")
     if god_id == "human":
@@ -324,6 +331,31 @@ async def test_declaration_save_failure_refunds_the_committed_stake(hub, monkeyp
     await assert_declaration_rolled_back(hub, before)
 
 
+async def test_a_failing_refund_is_logged_and_the_original_error_is_raised(
+    hub, monkeypatch, caplog
+) -> None:
+    state = hub.container.get("rules_state")
+    ledger = hub.container.get("mana_ledger")
+
+    async def fail_save(episode):
+        raise OSError("disk unavailable")
+
+    async def fail_grant(*args, **kwargs):
+        raise RuntimeError("ledger down")
+
+    monkeypatch.setattr(state, "asave", fail_save)
+    monkeypatch.setattr(ledger, "grant", fail_grant)
+    with caplog.at_level(logging.ERROR):
+        with pytest.raises(HubError) as raised:
+            await declare(hub)
+    assert raised.value.code == HubErrorCode.INTERNAL
+    assert "disk unavailable" in str(raised.value.__cause__ or raised.value)
+    assert "ledger down" not in str(raised.value)
+    (record,) = [r for r in caplog.records if "could not refund" in r.getMessage()]
+    assert "10 mana to ignis" in record.getMessage()
+    assert record.exc_info is not None and "ledger down" in str(record.exc_info[1])
+
+
 @pytest.mark.parametrize("stage", ["commit", "save"])
 async def test_cancellation_during_declaration_refunds_the_stake(hub, monkeypatch, stage) -> None:
     ledger = hub.container.get("mana_ledger")
@@ -365,19 +397,81 @@ async def test_already_true_uses_the_bridge_year_with_no_engine_year(hub) -> Non
     assert engine.year is None
     assert await engine.current_year() == 1
     error = await bad(
-        hub, {"text": TEXT, "condition": year_or_king_killed(1), "deadline_year": 50, "stake": 10}
+        hub, {"text": TEXT, "condition": year_and_kingdom(1), "deadline_year": 50, "stake": 10}
     )
     assert error.message == "condition is already true"
     assert mana_rows(hub) == []
 
 
-@pytest.mark.parametrize("nested", [False, True])
-async def test_year_only_conditions_are_refused_even_when_false(hub, nested) -> None:
-    year = {"year": {"op": ">=", "value": 10}}
-    condition = {"all": [year, {"not": {"any": [year]}}]} if nested else year
+TIME_ALONE = "the condition can come true by time alone"
+YEAR_10 = {"year": {"op": ">=", "value": 10}}
+STAT = {"stat": {"meta": "kingdom", "id": 1, "field": "population", "op": ">=", "value": 5}}
+EXISTS = {"exists": {"meta": "kingdom", "id": 1}}
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        YEAR_10,
+        {"year": {"op": "==", "value": 30}},
+        {"all": [YEAR_10, {"not": {"any": [KING_KILLED]}}]},
+        {"any": [YEAR_10, KING_KILLED]},
+        {"all": [{"not": KING_KILLED}, YEAR_10]},
+        {"not": KING_KILLED},
+        {"any": [{"all": [YEAR_10, {"not": STAT}]}, EXISTS]},
+    ],
+    ids=[
+        "year",
+        "year_eq",
+        "nested_year",
+        "any_year_event",
+        "all_not_event",
+        "not_event",
+        "nested",
+    ],
+)
+async def test_a_condition_that_can_come_true_by_time_alone_is_refused(hub, condition) -> None:
     error = await bad(hub, {"text": TEXT, "condition": condition, "deadline_year": 50, "stake": 10})
-    assert error.message == "condition needs an event, stat or exists leaf"
+    assert error.message == TIME_ALONE
     assert mana_rows(hub) == []
+    assert stored(hub).get("prophecies") is None
+    assert events_of(hub, "prophecy_declared") == []
+
+
+async def test_time_alone_looks_through_the_deadline_year_inclusive(hub) -> None:
+    await bad(  # true only in the deadline year itself
+        hub,
+        {
+            "text": TEXT,
+            "condition": {"year": {"op": "==", "value": 50}},
+            "deadline_year": 50,
+            "stake": 10,
+        },
+    )
+    # True only after the deadline: time alone cannot make it true in time.
+    prophecy = await declare(
+        hub, condition={"any": [{"year": {"op": ">", "value": 50}}, KING_KILLED]}, deadline_year=50
+    )
+    assert prophecy["state"] == "open"
+
+
+@pytest.mark.parametrize(
+    "condition",
+    [
+        {"all": [YEAR_10, KING_KILLED]},
+        KING_KILLED,
+        STAT,
+        {"all": [YEAR_10, {"not": {"not": EXISTS}}]},
+        {"any": [{"year": {"op": ">=", "value": 99}}, KING_KILLED]},
+    ],
+    ids=["all_year_event", "event", "stat", "year_and_exists", "year_beyond_deadline"],
+)
+async def test_a_condition_that_needs_the_world_is_accepted(hub, condition) -> None:
+    hub.container.get("rules_engine").evaluator._stats = StubStats(
+        {("kingdom", 1): {"population": 0}}
+    )
+    prophecy = await declare(hub, condition=condition, deadline_year=50)
+    assert prophecy["state"] == "open"
 
 
 async def test_a_condition_that_already_holds_is_refused(hub) -> None:
@@ -664,8 +758,9 @@ async def test_event_with_unknown_year_uses_engine_bridge_or_zero(
 async def test_unexpected_resolution_error_does_not_abort_the_tick(
     hub, monkeypatch, caplog, tick
 ) -> None:
-    first = (await declare(hub, condition=year_or_king_killed(5)))["prophecy_id"]
-    second = (await declare(hub, condition=year_or_king_killed(5)))["prophecy_id"]
+    condition = KING_KILLED if tick == "event" else year_and_kingdom(5)
+    first = (await declare(hub, condition=condition))["prophecy_id"]
+    second = (await declare(hub, condition=condition))["prophecy_id"]
     manager = hub.container.get("prophecy_manager")
     original = manager._resolve
 
@@ -688,7 +783,7 @@ async def test_unexpected_resolution_error_does_not_abort_the_tick(
 
 
 async def test_a_year_leaf_fulfils_on_a_year_tick_without_an_event(hub) -> None:
-    prophecy = await declare(hub, condition=year_or_king_killed(10), deadline_year=20, stake=10)
+    prophecy = await declare(hub, condition=year_and_kingdom(10), deadline_year=20, stake=10)
     await hub.container.get("rules_engine").dispatch_year(9)
     assert events_of(hub, "prophecy_resolved") == []
     await hub.container.get("rules_engine").dispatch_year(10)
@@ -746,7 +841,7 @@ async def test_a_prophecy_fails_after_its_deadline_with_no_payout(hub) -> None:
 
 
 async def test_fulfilment_is_checked_before_expiry_in_the_same_tick(hub) -> None:
-    await declare(hub, condition=year_or_king_killed(5), deadline_year=6)
+    await declare(hub, condition=year_and_kingdom(5), deadline_year=6)
     await hub.container.get("rules_engine").dispatch_year(7)  # past the deadline, but true
     (resolved,) = events_of(hub, "prophecy_resolved")
     assert resolved["params"]["outcome"] == "fulfilled"
@@ -849,7 +944,7 @@ async def test_open_prophecies_reload_after_a_restart_and_still_resolve(
     await declare(
         hub,
         text="By year",
-        condition={"any": [{"year": {"op": ">=", "value": 10}}, {"event": {"type": "city_new"}}]},
+        condition=year_and_kingdom(10),
     )
     await happen(hub, "king_killed", caused_by="nix", year=2)  # fulfils pro_1
     grants_before = [r for r in mana_rows(hub) if r["kind"] == "grant"]

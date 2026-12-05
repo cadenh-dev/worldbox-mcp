@@ -31,12 +31,23 @@ from pydantic import ValidationError
 
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Event, HubEventType
-from aigod.contracts.rules import EventLeaf, ExistsLeaf, Prophecy, ProphecyState, StatLeaf
+from aigod.contracts.rules import (
+    AllLeaf,
+    AnyLeaf,
+    EventLeaf,
+    ExistsLeaf,
+    NotLeaf,
+    Predicate,
+    Prophecy,
+    ProphecyState,
+    StatLeaf,
+    YearLeaf,
+)
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
 from aigod.gods.registry import HUMAN_GOD_ID, GodIdentity
 from aigod.rules.engine import RulesEngine
-from aigod.rules.predicate import iter_leaves, placeholder_ids
+from aigod.rules.predicate import compare, placeholder_ids
 from aigod.rules.prophecies.models import (
     DEADLINE_MAX_YEARS,
     DEADLINE_MIN_YEARS,
@@ -145,10 +156,6 @@ class ProphecyManager:
         left = placeholder_ids(condition)
         if left:
             raise _bad(f"unresolved id placeholder: {left[0]}")
-        if not any(
-            isinstance(leaf, (EventLeaf, StatLeaf, ExistsLeaf)) for leaf in iter_leaves(condition)
-        ):
-            raise _bad("condition needs an event, stat or exists leaf")
         year = await self._engine.current_year()  # an unknown year lets its HubError through
         deadline = args.deadline_year
         if not year + DEADLINE_MIN_YEARS <= deadline <= year + DEADLINE_MAX_YEARS:
@@ -156,6 +163,8 @@ class ProphecyManager:
                 f"deadline_year {deadline} must be between {year + DEADLINE_MIN_YEARS} "
                 f"and {year + DEADLINE_MAX_YEARS} (current year {year})"
             )
+        if _true_by_time_alone(condition, year, deadline):
+            raise _bad("the condition can come true by time alone")
         if await self._engine.evaluator.evaluate(condition, event=None, year=year):
             raise _bad("condition is already true")
         async with self._lock:
@@ -215,7 +224,7 @@ class ProphecyManager:
                 self._save(self._dump(rows, self._renown, self._next_id + 1))
             )
         except (Exception, asyncio.CancelledError):
-            await _finish_shielded(self._refund(reservation, record))
+            await self._refund_or_log(reservation, record)
             raise
 
         try:
@@ -231,11 +240,24 @@ class ProphecyManager:
                 # A failed rollback leaves the saved declaration and its stake in place.
                 logger.exception("could not roll back declaration %s", prophecy.prophecy_id)
             else:
-                await _finish_shielded(self._refund(reservation, record))
+                await self._refund_or_log(reservation, record)
                 raise
         self._records[prophecy.prophecy_id] = record
         self._next_id += 1
         return cancelled
+
+    async def _refund_or_log(self, reservation: str, record: ProphecyRecord) -> None:
+        """Refund a failed declaration; a failing refund is logged, not raised."""
+        prophecy = record.prophecy
+        try:
+            await _finish_shielded(self._refund(reservation, record))
+        except (Exception, asyncio.CancelledError):
+            logger.exception(
+                "could not refund %s mana to %s for declaration %s",
+                prophecy.stake,
+                prophecy.god_id,
+                prophecy.prophecy_id,
+            )
 
     async def _refund(self, reservation: str, record: ProphecyRecord) -> None:
         ledger = self._container.get("mana_ledger")
@@ -448,6 +470,25 @@ async def _check_cancelled(cancelled: asyncio.CancelledError | None) -> None:
     if cancelled is not None:
         raise cancelled
     await checkpoint_if_cancelled()
+
+
+def _true_by_time_alone(condition: Predicate, first_year: int, last_year: int) -> bool:
+    """True when `condition` holds in some year with every event, stat and exists leaf false."""
+    return any(_holds(condition.root, year) for year in range(first_year, last_year + 1))
+
+
+def _holds(node: object, year: int) -> bool:
+    if isinstance(node, YearLeaf):
+        return compare(node.year.op, year, node.year.value)
+    if isinstance(node, EventLeaf | StatLeaf | ExistsLeaf):
+        return False
+    if isinstance(node, AllLeaf):
+        return all(_holds(child.root, year) for child in node.all)
+    if isinstance(node, AnyLeaf):
+        return any(_holds(child.root, year) for child in node.any)
+    if isinstance(node, NotLeaf):
+        return not _holds(node.not_.root, year)
+    raise HubError(HubErrorCode.INTERNAL, "unknown predicate node")
 
 
 def _bad(message: str) -> HubError:
