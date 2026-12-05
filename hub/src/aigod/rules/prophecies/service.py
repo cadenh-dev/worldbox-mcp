@@ -23,3 +23,4 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
     )
     container.set("prophecy_manager", manager)
     engine.register("prophecies", manager)
+    container.add_shutdown_hook(manager.flush_payouts)

@@ -58,8 +58,9 @@ def register(registry: ToolRegistry) -> None:
                 "Declare a public prophecy: a condition and a deadline year. The stake "
                 f"({MIN_STAKE}-{MAX_STAKE} mana) is paid now; when the condition holds before "
                 f"the deadline passes, the hub pays double and adds renown, otherwise the stake "
-                f"is lost. At most {MAX_OPEN_PER_GOD} open prophecies per god. The condition may "
-                "not hold already, and your own events never fulfil your prophecy. "
+                f"is lost. At most {MAX_OPEN_PER_GOD} open prophecies per god. Include an event, "
+                "stat or exists condition that can still come true. Your own events never fulfil "
+                "your prophecy. Callers without a mana pool stake and earn nothing. "
                 "Returns {prophecy}."
             ),
             params=ProphesyArgs,

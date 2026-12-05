@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from pathlib import Path
@@ -12,6 +13,7 @@ from rules_support import StubBridge, StubStats, jsonl, make_hub
 
 from aigod.contracts.common import Role
 from aigod.contracts.errors import HubError, HubErrorCode
+from aigod.core.app import _run_shutdown_hooks
 from aigod.core.episode import Episode
 
 
@@ -24,6 +26,10 @@ def hub(tmp_path, monkeypatch, bridge, config_dir):
 
 KING_KILLED = {"event": {"type": "king_killed"}}
 TEXT = "The comet will fall"
+
+
+def year_or_king_killed(year: int) -> dict[str, Any]:
+    return {"any": [{"year": {"op": ">=", "value": year}}, KING_KILLED]}
 
 
 def identity(hub, god_id: str = "ignis"):
@@ -253,6 +259,127 @@ async def test_at_most_three_open_prophecies_per_god(hub) -> None:
     assert len(stored(hub)["prophecies"]["items"]) == 4
 
 
+async def test_concurrent_declarations_charge_only_three_stakes(hub, monkeypatch) -> None:
+    manager = hub.container.get("prophecy_manager")
+    ledger = hub.container.get("mana_ledger")
+    original_declare = manager.declare
+    original_reserve = ledger.reserve
+    all_entered = asyncio.Event()
+    entrants = 0
+
+    async def enter(identity, args):
+        nonlocal entrants
+        entrants += 1
+        if entrants == 6:
+            all_entered.set()
+        return await original_declare(identity, args)
+
+    async def reserve(god, amount, tool, ref_seq=None):
+        if tool == "prophesy" and amount > 0:
+            await asyncio.wait_for(all_entered.wait(), timeout=5)
+        return await original_reserve(god, amount, tool, ref_seq)
+
+    monkeypatch.setattr(manager, "declare", enter)
+    monkeypatch.setattr(ledger, "reserve", reserve)
+    before = await balance(hub)
+    results = await asyncio.gather(*(declare(hub) for _ in range(6)), return_exceptions=True)
+    assert sorted(r["prophecy_id"] for r in results if isinstance(r, dict)) == [
+        "pro_1",
+        "pro_2",
+        "pro_3",
+    ]
+    assert [r.code for r in results if isinstance(r, HubError)] == [HubErrorCode.RATE_LIMITED] * 3
+    assert await balance(hub) == before - 30
+    assert len(mana_rows(hub)) == 3
+    assert ledger.open_reservations() == 0
+
+
+async def assert_declaration_rolled_back(hub, before: int) -> None:
+    assert await balance(hub) == before
+    assert hub.container.get("mana_ledger").open_reservations() == 0
+    assert [(row["kind"], row["amount"]) for row in mana_rows(hub)] == [
+        ("reserve", 10),
+        ("refund", 10),
+    ]
+    assert await listing_of(hub) == {}
+    assert events_of(hub, "prophecy_declared") == []
+    state = hub.container.get("rules_state")
+    await state.asave(episode_of(hub))  # A later save of shared state must not restore the record.
+    assert stored(hub).get("prophecies", {}).get("items", {}) == {}
+    assert (await declare(hub))["prophecy_id"] == "pro_1"
+
+
+async def test_declaration_save_failure_refunds_the_committed_stake(hub, monkeypatch) -> None:
+    state = hub.container.get("rules_state")
+    before = await balance(hub)
+
+    async def fail_save(episode):
+        raise OSError("disk unavailable")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(state, "asave", fail_save)
+        with pytest.raises(HubError) as raised:
+            await declare(hub)
+        assert raised.value.code == HubErrorCode.INTERNAL
+    await assert_declaration_rolled_back(hub, before)
+
+
+@pytest.mark.parametrize("stage", ["commit", "save"])
+async def test_cancellation_during_declaration_refunds_the_stake(hub, monkeypatch, stage) -> None:
+    ledger = hub.container.get("mana_ledger")
+    state = hub.container.get("rules_state")
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    original = ledger.commit if stage == "commit" else state.asave
+    before = await balance(hub)
+
+    async def pause(arg):
+        entered.set()
+        await release.wait()
+        await original(arg)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            ledger if stage == "commit" else state,
+            "commit" if stage == "commit" else "asave",
+            pause,
+        )
+        task = asyncio.create_task(declare(hub))
+        try:
+            await asyncio.wait_for(entered.wait(), timeout=5)
+            assert await balance(hub) == before - 10
+            assert events_of(hub, "prophecy_declared") == []
+            task.cancel()
+            await asyncio.sleep(0)
+        finally:
+            release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    if stage == "save":
+        assert stored(hub)["prophecies"]["items"] == {}
+    await assert_declaration_rolled_back(hub, before)
+
+
+async def test_already_true_uses_the_bridge_year_with_no_engine_year(hub) -> None:
+    engine = hub.container.get("rules_engine")
+    assert engine.year is None
+    assert await engine.current_year() == 1
+    error = await bad(
+        hub, {"text": TEXT, "condition": year_or_king_killed(1), "deadline_year": 50, "stake": 10}
+    )
+    assert error.message == "condition is already true"
+    assert mana_rows(hub) == []
+
+
+@pytest.mark.parametrize("nested", [False, True])
+async def test_year_only_conditions_are_refused_even_when_false(hub, nested) -> None:
+    year = {"year": {"op": ">=", "value": 10}}
+    condition = {"all": [year, {"not": {"any": [year]}}]} if nested else year
+    error = await bad(hub, {"text": TEXT, "condition": condition, "deadline_year": 50, "stake": 10})
+    assert error.message == "condition needs an event, stat or exists leaf"
+    assert mana_rows(hub) == []
+
+
 async def test_a_condition_that_already_holds_is_refused(hub) -> None:
     # Kingdom 1 exists in the fake world, and the check runs without an event.
     error = await bad(
@@ -412,13 +539,156 @@ async def test_the_same_event_never_resolves_a_prophecy_twice(hub) -> None:
     assert [r["kind"] for r in mana_rows(hub)] == ["reserve", "grant"]
 
 
+@pytest.mark.parametrize("retry", ["year", "shutdown"])
+async def test_failed_resolution_save_retries_the_original_payout(hub, monkeypatch, retry) -> None:
+    prophecy_id = (await declare(hub))["prophecy_id"]
+    after_stake = await balance(hub)
+    state = hub.container.get("rules_state")
+    engine = hub.container.get("rules_engine")
+    ledger = hub.container.get("mana_ledger")
+    original_grant = ledger.grant
+
+    async def fail_save(episode):
+        raise OSError("disk unavailable")
+
+    async def grant(*args, **kwargs):
+        persisted = stored(hub)["prophecies"]
+        assert persisted["items"][prophecy_id]["prophecy"]["state"] == "fulfilled"
+        assert persisted["renown"] == {"ignis": 1}
+        await original_grant(*args, **kwargs)
+
+    monkeypatch.setattr(ledger, "grant", grant)
+    with monkeypatch.context() as patch:
+        patch.setattr(state, "asave", fail_save)
+        event = await happen(hub, caused_by="nix", year=3)
+        assert await balance(hub) == after_stake
+        assert stored(hub)["prophecies"]["items"][prophecy_id]["prophecy"]["state"] == "open"
+        assert state.get("prophecies")["items"][prophecy_id]["prophecy"]["state"] == "open"
+        assert events_of(hub, "prophecy_resolved") == []
+
+    if retry == "year":
+        await declare(hub, text="Declared before the payout retry")
+        after_stake -= 10
+        assert stored(hub)["prophecies"]["items"][prophecy_id]["prophecy"]["state"] == "open"
+        await engine.dispatch_year(4)
+    else:
+        await _run_shutdown_hooks(hub.container)
+    await engine.dispatch_year(5)
+    await _run_shutdown_hooks(hub.container)
+    assert await balance(hub) == after_stake + 20
+    (payout,) = [row for row in mana_rows(hub) if row["kind"] == "grant"]
+    assert payout["ref_seq"] == event.seq
+    (resolved,) = events_of(hub, "prophecy_resolved")
+    assert resolved["params"]["event_seq"] == event.seq
+    assert (await listing_of(hub))[prophecy_id]["resolved_year"] == 3
+
+
+async def test_cancelling_a_resolution_flush_still_pays_once(hub, monkeypatch) -> None:
+    await declare(hub)
+    after_stake = await balance(hub)
+    state = hub.container.get("rules_state")
+    original = state.asave
+    entered = asyncio.Event()
+    release = asyncio.Event()
+
+    async def pause(episode):
+        entered.set()
+        await release.wait()
+        await original(episode)
+
+    monkeypatch.setattr(state, "asave", pause)
+    task = asyncio.create_task(happen(hub, caused_by="nix"))
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=5)
+        task.cancel()
+        await asyncio.sleep(0)
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    await _run_shutdown_hooks(hub.container)
+    assert await balance(hub) == after_stake + 20
+    assert len(events_of(hub, "prophecy_resolved")) == 1
+
+
+async def test_grant_failure_still_publishes_and_pays_the_next_prophecy(
+    hub, monkeypatch, caplog
+) -> None:
+    first = (await declare(hub, stake=5))["prophecy_id"]
+    second = (await declare(hub, stake=10))["prophecy_id"]
+    after_stakes = await balance(hub)
+    ledger = hub.container.get("mana_ledger")
+    original = ledger.grant
+
+    async def grant(god, amount, kind, ref_seq=None):
+        await original(god, amount, kind, ref_seq)
+        if amount == 10:
+            raise OSError("grant failed after crediting mana")
+
+    monkeypatch.setattr(ledger, "grant", grant)
+    await happen(hub, caused_by="nix")
+    assert f"payout failed for prophecy {first}" in caplog.text
+    assert [row["params"]["prophecy_id"] for row in events_of(hub, "prophecy_resolved")] == [
+        first,
+        second,
+    ]
+    assert {row["state"] for row in (await listing_of(hub)).values()} == {"fulfilled"}
+    await hub.container.get("rules_engine").dispatch_year(4)
+    assert await balance(hub) == after_stakes + 30
+    assert len(events_of(hub, "prophecy_resolved")) == 2
+
+
+@pytest.mark.parametrize(
+    "engine_year, bridge_year, expected", [(9, None, 9), (None, 2, 2), (None, None, 0)]
+)
+async def test_event_with_unknown_year_uses_engine_bridge_or_zero(
+    hub, monkeypatch, engine_year, bridge_year, expected
+) -> None:
+    engine = hub.container.get("rules_engine")
+    prophecy_id = (await declare(hub))["prophecy_id"]
+    if engine_year is not None:
+        await engine.dispatch_year(engine_year)
+
+    async def current_year():
+        if bridge_year is None:
+            raise HubError(HubErrorCode.BRIDGE_UNAVAILABLE, "no world year")
+        return bridge_year
+
+    monkeypatch.setattr(engine, "current_year", current_year)
+    await happen(hub, caused_by="nix", year=0)
+    assert (await listing_of(hub))[prophecy_id]["resolved_year"] == expected
+
+
+@pytest.mark.parametrize("tick", ["event", "year"])
+async def test_unexpected_resolution_error_does_not_abort_the_tick(
+    hub, monkeypatch, caplog, tick
+) -> None:
+    first = (await declare(hub, condition=year_or_king_killed(5)))["prophecy_id"]
+    second = (await declare(hub, condition=year_or_king_killed(5)))["prophecy_id"]
+    manager = hub.container.get("prophecy_manager")
+    original = manager._resolve
+
+    async def resolve(record, **kwargs):
+        if record.prophecy.prophecy_id == first:
+            raise RuntimeError("unexpected failure")
+        await original(record, **kwargs)
+
+    monkeypatch.setattr(manager, "_resolve", resolve)
+    if tick == "event":
+        await happen(hub, caused_by="nix")
+    else:
+        await hub.container.get("rules_engine").dispatch_year(5)
+    assert f"{tick} check failed for prophecy {first}" in caplog.text
+    listed = await listing_of(hub)
+    assert (listed[first]["state"], listed[second]["state"]) == ("open", "fulfilled")
+
+
 # --- fulfil / fail on a year tick ------------------------------------------------------------
 
 
 async def test_a_year_leaf_fulfils_on_a_year_tick_without_an_event(hub) -> None:
-    prophecy = await declare(
-        hub, condition={"year": {"op": ">=", "value": 10}}, deadline_year=20, stake=10
-    )
+    prophecy = await declare(hub, condition=year_or_king_killed(10), deadline_year=20, stake=10)
     await hub.container.get("rules_engine").dispatch_year(9)
     assert events_of(hub, "prophecy_resolved") == []
     await hub.container.get("rules_engine").dispatch_year(10)
@@ -455,9 +725,7 @@ async def test_a_stat_leaf_fulfils_on_a_year_tick(hub) -> None:
 
 
 async def test_a_prophecy_fails_after_its_deadline_with_no_payout(hub) -> None:
-    prophecy = await declare(
-        hub, condition={"year": {"op": ">=", "value": 100}}, deadline_year=10, stake=10
-    )
+    prophecy = await declare(hub, condition=year_or_king_killed(100), deadline_year=10, stake=10)
     after_stake = await balance(hub)
     await hub.container.get("rules_engine").dispatch_year(10)  # deadline year itself: still open
     assert events_of(hub, "prophecy_resolved") == []
@@ -478,7 +746,7 @@ async def test_a_prophecy_fails_after_its_deadline_with_no_payout(hub) -> None:
 
 
 async def test_fulfilment_is_checked_before_expiry_in_the_same_tick(hub) -> None:
-    await declare(hub, condition={"year": {"op": ">=", "value": 5}}, deadline_year=6)
+    await declare(hub, condition=year_or_king_killed(5), deadline_year=6)
     await hub.container.get("rules_engine").dispatch_year(7)  # past the deadline, but true
     (resolved,) = events_of(hub, "prophecy_resolved")
     assert resolved["params"]["outcome"] == "fulfilled"
@@ -487,7 +755,7 @@ async def test_fulfilment_is_checked_before_expiry_in_the_same_tick(hub) -> None
 
 async def test_a_predicate_error_leaves_the_prophecy_open_and_warns_once(hub, caplog) -> None:
     condition = {"all": [{"exists": {"meta": "kingdom", "id": 1}}, KING_KILLED]}
-    await declare(hub, condition=condition)
+    await declare(hub, condition=condition, deadline_year=4)
     engine = hub.container.get("rules_engine")
     engine.evaluator._bridge = StubBridge(
         aigod_meta_get=HubError(HubErrorCode.BRIDGE_UNAVAILABLE, "bridge down")
@@ -522,9 +790,10 @@ async def test_the_human_declares_without_mana_and_wins_nothing(hub) -> None:
     await happen(hub, "king_killed", caused_by="nix")
     (resolved,) = events_of(hub, "prophecy_resolved")
     assert resolved["params"]["outcome"] == "fulfilled"
-    assert resolved["params"]["payout"] == 20
+    assert resolved["params"]["payout"] == 0
+    assert stored(hub)["prophecies"]["items"][prophecy["prophecy_id"]]["payout"] == 0
     assert [r for r in mana_rows(hub) if r["god_id"] == "human"] == []  # no pool: no grant
-    assert (await call(hub, "human", "prophecies"))["renown"] == {"human": 1}
+    assert (await call(hub, "human", "prophecies"))["renown"] == {}
 
 
 # --- listing ----------------------------------------------------------------------------------
@@ -577,7 +846,11 @@ async def test_open_prophecies_reload_after_a_restart_and_still_resolve(
     hub, tmp_path, monkeypatch, bridge, config_dir
 ) -> None:
     await declare(hub, text="By event")
-    await declare(hub, text="By year", condition={"year": {"op": ">=", "value": 10}})
+    await declare(
+        hub,
+        text="By year",
+        condition={"any": [{"year": {"op": ">=", "value": 10}}, {"event": {"type": "city_new"}}]},
+    )
     await happen(hub, "king_killed", caused_by="nix", year=2)  # fulfils pro_1
     grants_before = [r for r in mana_rows(hub) if r["kind"] == "grant"]
     assert len(grants_before) == 1

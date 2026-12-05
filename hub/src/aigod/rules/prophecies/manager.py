@@ -19,19 +19,24 @@ same tick) and then failed when the year passed its deadline.
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import Coroutine
+from dataclasses import replace
 from typing import Any
 
+from anyio import CancelScope
+from anyio.lowlevel import checkpoint_if_cancelled
 from pydantic import ValidationError
 
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.events import Event, HubEventType
-from aigod.contracts.rules import Prophecy, ProphecyState
+from aigod.contracts.rules import EventLeaf, ExistsLeaf, Prophecy, ProphecyState, StatLeaf
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
-from aigod.gods.registry import GodIdentity
+from aigod.gods.registry import HUMAN_GOD_ID, GodIdentity
 from aigod.rules.engine import RulesEngine
-from aigod.rules.predicate import placeholder_ids
+from aigod.rules.predicate import iter_leaves, placeholder_ids
 from aigod.rules.prophecies.models import (
     DEADLINE_MAX_YEARS,
     DEADLINE_MIN_YEARS,
@@ -60,7 +65,9 @@ class ProphecyManager:
         self._state = state
         self._episode = episode
         self._container = container
+        self._lock = asyncio.Lock()
         self._records: dict[str, ProphecyRecord] = {}
+        self._pending_payouts: dict[str, ProphecyRecord] = {}
         self._renown: dict[str, int] = {}
         self._next_id = 1
         self._predicate_errors: set[tuple[str, HubErrorCode]] = set()
@@ -100,7 +107,10 @@ class ProphecyManager:
             self._records[record.prophecy.prophecy_id] = record
             self._next_id = max(self._next_id, _number(record.prophecy.prophecy_id) + 1)
 
-    def _dump(self) -> dict[str, Any]:
+    @staticmethod
+    def _dump(
+        records: dict[str, ProphecyRecord], renown: dict[str, int], next_id: int
+    ) -> dict[str, Any]:
         return {
             "items": {
                 prophecy_id: {
@@ -110,21 +120,21 @@ class ProphecyManager:
                     "resolved_seq": record.resolved_seq,
                     "payout": record.payout,
                 }
-                for prophecy_id, record in self._records.items()
+                for prophecy_id, record in records.items()
             },
-            "next_id": self._next_id,
-            "renown": dict(self._renown),
+            "next_id": next_id,
+            "renown": dict(renown),
         }
 
-    async def _save(self) -> None:
-        self._state.set(RULE_KEY, self._dump())
-        await self._state.asave(self._episode)
-
-    async def _save_quietly(self) -> None:
+    async def _save(self, data: dict[str, Any]) -> None:
+        previous = self._state.get(RULE_KEY, {"items": {}, "next_id": 1, "renown": {}})
+        self._state.set(RULE_KEY, data)
         try:
-            await self._save()
-        except Exception:
-            logger.exception("rules.json could not be saved")
+            await self._state.asave(self._episode)
+        except (Exception, asyncio.CancelledError):
+            # Other rules also save this shared state.
+            self._state.set(RULE_KEY, previous)
+            raise
 
     # --- tools --------------------------------------------------------------------------
 
@@ -135,6 +145,10 @@ class ProphecyManager:
         left = placeholder_ids(condition)
         if left:
             raise _bad(f"unresolved id placeholder: {left[0]}")
+        if not any(
+            isinstance(leaf, (EventLeaf, StatLeaf, ExistsLeaf)) for leaf in iter_leaves(condition)
+        ):
+            raise _bad("condition needs an event, stat or exists leaf")
         year = await self._engine.current_year()  # an unknown year lets its HubError through
         deadline = args.deadline_year
         if not year + DEADLINE_MIN_YEARS <= deadline <= year + DEADLINE_MAX_YEARS:
@@ -142,54 +156,97 @@ class ProphecyManager:
                 f"deadline_year {deadline} must be between {year + DEADLINE_MIN_YEARS} "
                 f"and {year + DEADLINE_MAX_YEARS} (current year {year})"
             )
-        if self._open_count(god_id) >= MAX_OPEN_PER_GOD:
-            raise HubError(
-                HubErrorCode.RATE_LIMITED,
-                f"at most {MAX_OPEN_PER_GOD} open prophecies per god",
-            )
-        # Evaluated once now, without an event: a condition that already holds is refused.
-        if await self._engine.evaluate(condition, event=None):
+        if await self._engine.evaluator.evaluate(condition, event=None, year=year):
             raise _bad("condition is already true")
-        # The stake leaves the balance now; `commit` at once settles the reservation.
-        ledger = self._container.get("mana_ledger")
-        reservation_id = await ledger.reserve(god_id, args.stake, "prophesy")
-        await ledger.commit(reservation_id)
-        prophecy_id = f"pro_{self._next_id}"
-        self._next_id += 1
-        # The bus assigns seq before dispatch. Skip events already queued at declaration.
-        bus_seq = getattr(self._container.get("event_bus"), "_seq", None)
-        record = ProphecyRecord(
-            prophecy=Prophecy(
-                prophecy_id=prophecy_id,
-                god_id=god_id,
-                text=args.text,
-                condition=condition,
-                deadline_year=deadline,
-                stake=args.stake,
-                state=ProphecyState.open,
-            ),
-            created_year=year,
-            declared_seq=bus_seq if isinstance(bus_seq, int) else None,
+        async with self._lock:
+            if self._open_count(god_id) >= MAX_OPEN_PER_GOD:
+                raise HubError(
+                    HubErrorCode.RATE_LIMITED,
+                    f"at most {MAX_OPEN_PER_GOD} open prophecies per god",
+                )
+            prophecy_id = f"pro_{self._next_id}"
+            record = ProphecyRecord(
+                prophecy=Prophecy(
+                    prophecy_id=prophecy_id,
+                    god_id=god_id,
+                    text=args.text,
+                    condition=condition,
+                    deadline_year=deadline,
+                    stake=args.stake,
+                    state=ProphecyState.open,
+                ),
+                created_year=year,
+            )
+            cancelled = await self._escrow_and_save(record)
+        _, publish_cancelled = await _finish_shielded(
+            self._engine.publish(
+                HubEventType.prophecy_declared.value,
+                text=f"{god_id} prophesies: {args.text}",
+                params={
+                    "prophecy_id": prophecy_id,
+                    "god_id": god_id,
+                    "text": args.text,
+                    "deadline_year": deadline,
+                    "stake": args.stake,
+                },
+                caused_by=god_id,
+            )
         )
-        self._records[prophecy_id] = record
-        try:
-            await self._save()
-        except Exception:
-            del self._records[prophecy_id]
-            raise
-        await self._engine.publish(
-            HubEventType.prophecy_declared.value,
-            text=f"{god_id} prophesies: {args.text}",
-            params={
-                "prophecy_id": prophecy_id,
-                "god_id": god_id,
-                "text": args.text,
-                "deadline_year": deadline,
-                "stake": args.stake,
-            },
-            caused_by=god_id,
-        )
+        if cancellation := cancelled or publish_cancelled:
+            raise cancellation
+        await checkpoint_if_cancelled()
         return record
+
+    async def _escrow_and_save(self, record: ProphecyRecord) -> asyncio.CancelledError | None:
+        prophecy = record.prophecy
+        ledger = self._container.get("mana_ledger")
+        reservation, cancelled = await _finish_shielded(
+            ledger.reserve(prophecy.god_id, prophecy.stake, "prophesy")
+        )
+        try:
+            await _check_cancelled(cancelled)
+            _, cancelled = await _finish_shielded(ledger.commit(reservation))
+            await _check_cancelled(cancelled)
+            # Skip events already queued when the declaration is recorded.
+            bus_seq = getattr(self._container.get("event_bus"), "_seq", None)
+            record.declared_seq = bus_seq if isinstance(bus_seq, int) else None
+            rows = {**self._records, prophecy.prophecy_id: record}
+            _, cancelled = await _finish_shielded(
+                self._save(self._dump(rows, self._renown, self._next_id + 1))
+            )
+        except (Exception, asyncio.CancelledError):
+            await _finish_shielded(self._refund(reservation, record))
+            raise
+
+        try:
+            await _check_cancelled(cancelled)
+        except asyncio.CancelledError as exc:
+            # A shielded write may finish after cancellation. Remove its record before refunding.
+            cancelled = exc
+            try:
+                await _finish_shielded(
+                    self._save(self._dump(self._records, self._renown, self._next_id))
+                )
+            except Exception:
+                # A failed rollback leaves the saved declaration and its stake in place.
+                logger.exception("could not roll back declaration %s", prophecy.prophecy_id)
+            else:
+                await _finish_shielded(self._refund(reservation, record))
+                raise
+        self._records[prophecy.prophecy_id] = record
+        self._next_id += 1
+        return cancelled
+
+    async def _refund(self, reservation: str, record: ProphecyRecord) -> None:
+        ledger = self._container.get("mana_ledger")
+        try:
+            await ledger.refund(reservation)
+        except HubError as exc:
+            if exc.code != HubErrorCode.BAD_ARGS or exc.detail.get("state") != "committed":
+                raise
+            # The ledger can refund only open reservations. Restore a committed stake as credit.
+            prophecy = record.prophecy
+            await ledger.grant(prophecy.god_id, prophecy.stake, "refund")
 
     def page(
         self, *, state: ProphecyState | None, limit: int, offset: int
@@ -223,28 +280,43 @@ class ProphecyManager:
 
     async def on_event(self, event: Event) -> None:
         """Fulfil each open prophecy whose condition matches `event`."""
-        for record in self._open():
+        year = event.year or self._engine.year or None
+        for record in await self._open():
             if event.caused_by == record.prophecy.god_id:
                 continue
             if record.declared_seq is not None and event.seq <= record.declared_seq:
                 continue
-            if await self._check(record, event) is True:
-                await self._resolve(record, fulfilled=True, event=event)
+            try:
+                if await self._check(record, event) is True:
+                    if year is None:
+                        try:
+                            year = await self._engine.current_year()
+                        except HubError:
+                            year = 0
+                    await self._resolve(record, fulfilled=True, year=year, event_seq=event.seq)
+            except Exception:
+                logger.exception("event check failed for prophecy %s", record.prophecy.prophecy_id)
+        await self.flush_payouts()
 
     async def on_year(self, year: int) -> None:
         """Check every open prophecy without an event; fail the ones past their deadline."""
-        for record in self._open():
-            if await self._check(record, None) is True:
-                await self._resolve(record, fulfilled=True, event=None, year=year)
-            elif year > record.prophecy.deadline_year:
-                await self._resolve(record, fulfilled=False, event=None, year=year)
+        for record in await self._open():
+            try:
+                holds = await self._check(record, None)
+                if holds is True or (holds is False and year > record.prophecy.deadline_year):
+                    await self._resolve(record, fulfilled=holds, year=year)
+            except Exception:
+                logger.exception("year check failed for prophecy %s", record.prophecy.prophecy_id)
+        await self.flush_payouts()
 
-    def _open(self) -> list[ProphecyRecord]:
-        return [
-            record
-            for record in self._records.values()
-            if record.prophecy.state == ProphecyState.open
-        ]
+    async def _open(self) -> list[ProphecyRecord]:
+        async with self._lock:
+            return [
+                record
+                for prophecy_id, record in self._records.items()
+                if record.prophecy.state == ProphecyState.open
+                and prophecy_id not in self._pending_payouts
+            ]
 
     async def _check(self, record: ProphecyRecord, event: Event | None) -> bool | None:
         """Evaluate a prophecy's condition; a `HubError` leaves it open (None)."""
@@ -263,32 +335,86 @@ class ProphecyManager:
         record: ProphecyRecord,
         *,
         fulfilled: bool,
-        event: Event | None,
-        year: int | None = None,
+        year: int,
+        event_seq: int | None = None,
     ) -> None:
+        """Decide the outcome once and keep it pending until the save succeeds."""
         prophecy = record.prophecy
-        prophecy.state = ProphecyState.fulfilled if fulfilled else ProphecyState.failed
-        prophecy.resolved_year = year if year is not None else self._engine.year
-        record.payout = prophecy.stake * 2 if fulfilled else 0
-        record.resolved_seq = event.seq if event is not None else None
-        if fulfilled:
-            self._renown[prophecy.god_id] = self._renown.get(prophecy.god_id, 0) + 1
-        # Save the resolution BEFORE paying: a restart never pays a resolved prophecy twice.
-        await self._save()
-        if fulfilled:
+        prophecy_id = prophecy.prophecy_id
+        async with self._lock:
+            if self._records[prophecy_id] is not record or prophecy_id in self._pending_payouts:
+                return
+            payout = (
+                prophecy.stake * 2 if fulfilled and await self._has_pool(prophecy.god_id) else 0
+            )
+            resolved = prophecy.model_copy(
+                update={
+                    "state": ProphecyState.fulfilled if fulfilled else ProphecyState.failed,
+                    "resolved_year": year,
+                }
+            )
+            self._pending_payouts[prophecy_id] = replace(
+                record, prophecy=resolved, payout=payout, resolved_seq=event_seq
+            )
+
+    async def _has_pool(self, god_id: str) -> bool:
+        if god_id == HUMAN_GOD_ID:
+            return (await self._container.get("mana_ledger").status(god_id))["max"] > 0
+        return self._container.get("god_registry").get(god_id).config.mana is not None
+
+    async def flush_payouts(self) -> None:
+        """Retry pending resolutions on ticks and before the hub shuts down."""
+        if self._pending_payouts:
+            _, cancelled = await _finish_shielded(self._flush_payouts())
+            await _check_cancelled(cancelled)
+
+    async def _flush_payouts(self) -> None:
+        async with self._lock:
+            if not self._pending_payouts:
+                return
+            payouts = self._pending_payouts
+            records = {**self._records, **payouts}
+            renown = dict(self._renown)
+            for record in payouts.values():
+                if record.payout:
+                    god_id = record.prophecy.god_id
+                    renown[god_id] = renown.get(god_id, 0) + 1
+            try:
+                await self._save(self._dump(records, renown, self._next_id))
+            except Exception:
+                logger.exception("could not save prophecy resolutions")
+                return
+            self._records = records
+            self._renown = renown
+            self._pending_payouts = {}
+        for record in payouts.values():
+            try:
+                await self._pay_and_publish(record)
+            except Exception:
+                logger.exception("could not publish resolution for %s", record.prophecy.prophecy_id)
+
+    async def _pay_and_publish(self, record: ProphecyRecord) -> None:
+        prophecy = record.prophecy
+        if record.payout:
             ledger = self._container.get("mana_ledger")
-            await ledger.grant(prophecy.god_id, record.payout, "grant", ref_seq=record.resolved_seq)
+            try:
+                await ledger.grant(
+                    prophecy.god_id, record.payout, "grant", ref_seq=record.resolved_seq
+                )
+            except Exception:
+                # A grant may have credited the balance before raising.
+                logger.exception("payout failed for prophecy %s", prophecy.prophecy_id)
         params: dict[str, Any] = {
             "prophecy_id": prophecy.prophecy_id,
             "god_id": prophecy.god_id,
             "outcome": prophecy.state.value,
             "payout": record.payout,
         }
-        if event is not None:
-            params["event_seq"] = event.seq
+        if record.resolved_seq is not None:
+            params["event_seq"] = record.resolved_seq
         text = (
             f"{prophecy.god_id}'s prophecy came true: {prophecy.text}"
-            if fulfilled
+            if prophecy.state == ProphecyState.fulfilled
             else f"{prophecy.god_id}'s prophecy failed: {prophecy.text}"
         )
         await self._engine.publish(
@@ -297,6 +423,31 @@ class ProphecyManager:
             params=params,
             caused_by=prophecy.god_id,
         )
+
+
+async def _finish_shielded[T](
+    operation: Coroutine[Any, Any, T],
+) -> tuple[T, asyncio.CancelledError | None]:
+    """Finish an operation while deferring both task and AnyIO cancellation."""
+    cancelled = None
+    with CancelScope(shield=True):
+        task = asyncio.create_task(operation)
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError as exc:
+                cancelled = exc
+            except Exception:
+                break
+    if cancelled is not None and not task.cancelled() and task.exception() is not None:
+        raise cancelled from task.exception()
+    return task.result(), cancelled
+
+
+async def _check_cancelled(cancelled: asyncio.CancelledError | None) -> None:
+    if cancelled is not None:
+        raise cancelled
+    await checkpoint_if_cancelled()
 
 
 def _bad(message: str) -> HubError:
