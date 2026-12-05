@@ -180,7 +180,7 @@ function safePortraitUrl(url) {
     return null;
   }
   const trimmed = url.trim();
-  if (trimmed.startsWith("/")) {
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
     return trimmed;
   }
   return null;

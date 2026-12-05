@@ -223,7 +223,12 @@ async def _read_time(container: ServiceContainer, episode: Episode | None) -> Ap
         except Exception as exc:
             logger.debug("aigod_world_time unavailable, falling back to events: %s", exc)
 
-    year, game_time = await asyncio.to_thread(_last_known_event_time, episode)
+    try:
+        year, game_time = await asyncio.to_thread(_last_known_event_time, episode)
+    except (HubError, ValidationError, OSError) as exc:
+        # A torn or corrupt events.jsonl must not turn /api/state into a 500.
+        logger.warning("could not read the last event time: %s", exc)
+        year, game_time = 0, 0.0
     return ApiTime(
         year=year,
         game_time=game_time,
