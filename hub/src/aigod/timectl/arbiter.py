@@ -7,6 +7,7 @@ swap in a `FixedClock` after the app is built.
 
 from __future__ import annotations
 
+import logging
 from asyncio import Lock
 from dataclasses import dataclass
 from datetime import datetime
@@ -20,6 +21,8 @@ from aigod.contracts.ports import BridgePort, Clock
 from aigod.core.container import ServiceContainer
 from aigod.gods.registry import GodRegistry
 from aigod.timectl.events import publish_time_changed
+
+logger = logging.getLogger(__name__)
 
 TimeAction = Literal["pause", "resume", "set_speed"]
 
@@ -62,6 +65,8 @@ class TimeArbiter:
         self._registry = registry
         self._config = config
         self._pending: dict[str, TimeRequest] = {}
+        # Expired requests whose `time_changed` event still has to be published.
+        self._expired: list[TimeRequest] = []
         self._queue_lock = Lock()
         self._auto_applying = False
         self._last_auto_apply: datetime | None = None
@@ -94,7 +99,7 @@ class TimeArbiter:
     async def enqueue(self, request: TimeRequest) -> None:
         """Queue a request and replace any open request from the same caller."""
         async with self._queue_lock:
-            self._prune_expired()
+            await self._publish_expired()
             previous = self._pending.pop(request.god_id, None)
             if len(self._pending) >= MAX_PENDING_REQUESTS:
                 raise HubError(HubErrorCode.RATE_LIMITED, "the time request queue is full")
@@ -109,19 +114,27 @@ class TimeArbiter:
         return list(self._pending.values())
 
     async def resolve(self, request_id: str, approve: bool, by: str) -> None:
-        """Remove an open request, applying it if approved, and publish the outcome."""
+        """Apply an approved request, or drop a rejected one, and publish the outcome.
+
+        An approval keeps the request open until the game accepted the change,
+        so a failed bridge call loses nothing.
+        """
         async with self._queue_lock:
+            await self._publish_expired()
             request = next((r for r in self.pending() if r.request_id == request_id), None)
             if request is None:
                 raise HubError(HubErrorCode.NOT_FOUND, f"no open time request: {request_id}")
-            del self._pending[request.god_id]
             if approve:
                 await apply_time_change(self._bridge(), request.action, request.speed_id)
+                # A dashboard read may have pruned this request during the bridge call.
+                self._expired[:] = [expired for expired in self._expired if expired is not request]
+            self._pending.pop(request.god_id, None)
             await self._publish_request(request, "approved" if approve else "rejected", by)
 
     async def apply_direct(self, action: TimeAction, speed_id: str | None, by: str) -> dict:
         """Apply a director or human command and supersede matching open requests."""
         async with self._queue_lock:
+            await self._publish_expired()
             result = await apply_time_change(self._bridge(), action, speed_id)
             matching = [
                 request
@@ -164,6 +177,11 @@ class TimeArbiter:
         return max(0.0, self._config.auto_apply_every_s - elapsed)
 
     def _prune_expired(self) -> None:
+        """Drop stale requests and queue one `time_changed` event each.
+
+        Publishing needs an `await`, so an expired request waits in `_expired`
+        until an async caller drains it. `pending()` only collects.
+        """
         now = self._now()
         expired = [
             god_id
@@ -171,9 +189,21 @@ class TimeArbiter:
             if (now - request.wall_time).total_seconds() >= REQUEST_TTL_S
         ]
         for god_id in expired:
-            del self._pending[god_id]
+            self._expired.append(self._pending.pop(god_id))
 
-    async def _publish_request(self, request: TimeRequest, state: str, by: str) -> None:
+    async def _publish_expired(self) -> None:
+        """Publish queued expiries and leave failed publishes for the next drain."""
+        self._prune_expired()
+        for _ in range(len(self._expired)):
+            request = self._expired[0]
+            try:
+                await self._publish_request(request, "expired", None)
+            except Exception:
+                logger.exception("failed to publish expiry for time request %s", request.request_id)
+                self._expired.append(request)
+            del self._expired[0]
+
+    async def _publish_request(self, request: TimeRequest, state: str, by: str | None) -> None:
         target = request.action
         if request.speed_id is not None:
             target += f" to {request.speed_id}"

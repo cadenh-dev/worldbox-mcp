@@ -94,6 +94,8 @@ class SubscriptionStore:
         state = self._require(god_id, subscription_id)
         del state.subscriptions[subscription_id]
         state.pending = deque(_without(state.pending, subscription_id), maxlen=self._buffer_size)
+        if not state.subscriptions:
+            state.dropped = 0
         state.wakeup.set()
 
     def count(self, god_id: str) -> int:
@@ -128,6 +130,8 @@ class SubscriptionStore:
 
     def _require(self, god_id: str, subscription_id: str | None) -> _GodState:
         state = self._gods.get(god_id)
+        if state is not None and not state.subscriptions:
+            state.dropped = 0
         if subscription_id is None:
             if state is None or not state.subscriptions:
                 raise HubError(

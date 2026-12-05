@@ -72,6 +72,9 @@ class ChroniclePoller:
         self._clock_of = clock_of
         self._sleep = asyncio.sleep if sleep is None else sleep
         self._cursor = read_chronicle_cursor(episode)
+        # What `episode.json` holds. A failed save leaves it behind the cursor,
+        # so the next `_persist` tries again.
+        self._saved_cursor = self._cursor
         self._needs_probe = self._cursor > 0
         self._logged_down = False
 
@@ -162,9 +165,12 @@ class ChroniclePoller:
         self._persist()
 
     def _persist(self) -> None:
-        if read_chronicle_cursor(self._episode) == self._cursor:
+        # Compare with the last save that succeeded, not with `episode.json`:
+        # `store_chronicle_cursor` sets `record.state` before the save can fail.
+        if self._saved_cursor == self._cursor:
             return
         store_chronicle_cursor(self._episode, self._cursor)
+        self._saved_cursor = self._cursor
 
     def _persist_or_log(self) -> None:
         try:
