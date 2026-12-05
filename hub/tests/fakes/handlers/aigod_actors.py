@@ -212,6 +212,8 @@ def _name(raw: object) -> str:
 
 def actor_detail(world: FakeWorld, actor: Actor) -> dict[str, Any]:
     """Every `ActorDetail` key, with an explicit null for no value."""
+    from fakes.handlers.aigod_equipment import equipment_of
+
     return {
         "id": actor.id,
         "name": actor.name,
@@ -236,7 +238,7 @@ def actor_detail(world: FakeWorld, actor: Actor) -> dict[str, Any]:
         "is_city_leader": _is_city_leader(world, actor),
         "is_favorite": actor.is_favorite,
         "traits": sorted(actor.traits),
-        "equipment": [],
+        "equipment": equipment_of(actor),
     }
 
 
