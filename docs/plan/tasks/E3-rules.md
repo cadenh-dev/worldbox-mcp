@@ -81,16 +81,44 @@ All Phase 4 WPs are marked **needs-refine** (HANDOFF.md §6) except r01, which i
 
 ---
 
-## r03-prayers — Prayers (needs-refine)
+## r03-prayers — Prayers
 
-| Phase 4 · implementation · 3 · Cursor Grok 4.7 (high) · depends on h12, h06, r01 · contracts §6.4 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 3 |
+| Target | Cursor · Grok 4.7 (high) → builds on Mistral Vibe DeepSeek V4.1 Flash (thinking=max) per the HANDOFF 2 user rule |
+| Depends on | h12-stats-reader, h06-mana, r01-triggers |
+| Read | CONTRACTS.md §3.2 (`prayer`, `prayer_answered`), §4.2 (ManaEntry kind `answer_prayer`), §6.4 (Prayer), §8 (rules row, errors); **money-safety reference: `hub/src/aigod/rules/bets/manager.py`** (lock, shielded finish, payout after save, retry once); `aigod.rules.engine`, `aigod.rules.state`; `aigod.mcp_server.pipeline.ToolPipeline.call` (port `tool_pipeline`) and how `rules/triggers/manager.py` calls it; `aigod.mana.ledger.ManaLedger.price` and `.grant`; `aigod.mana.ownership.OwnershipGrid` (public; make your own instance); `aigod.stats` (`stats_reader` port: `latest`, `series`) and the column names in `hub/tests/fixtures/stats/build_fixture.py` |
 
-**Objective.** Kingdoms in trouble send prayers to their patron god (or any god); gods may answer by acting nearby and gain mana/renown.
+**Objective.** Kingdoms in trouble send prayers; a god may answer by acting inside that kingdom, and gets back half the action's price plus a bonus, and renown.
 
-**Scope sketch**: `rules/prayers/**`, `tools/rules_prayers.py`. Every 5 in-game years, check each kingdom's latest stats (starving/sick/army losses/war deaths) and recent disaster events; create a prayer with need and severity; text from templates (optionally LLM-written later by p-writers). Tools `prayers(open_only)`, `answer_prayer(prayer_id, tool, args)` → runs the action with a 50 % discount, marks answered, grants renown and a mana refund of `severity × 5`. Unanswered prayers expire after 10 years and lower the patron god's renown.
+**Write scope**: `hub/src/aigod/rules/prayers/**` (new package), `hub/src/aigod/tools/rules_prayers.py`, `hub/tests/rules/prayers/**`.
 
-**Refine questions**: thresholds per need; how renown is stored and shown.
+**Decisions (Opus refine; CONTRACTS §3.2 updated)**
+- The "50 % discount" is a **rebate**: the action runs through the normal pipeline at full price (mana checks, cooldowns and refunds stay in one place); after it succeeds, the god is granted `ceil(quote × 0.5) + severity × 5` with ManaEntry kind `answer_prayer`, where `quote` is `ledger.price(...)` for the same call taken just before it.
+- "Nearby" = the action's tile is owned by the prayer's kingdom (own `OwnershipGrid`, refreshed at most every 10 s before the check). A tool call without a tile (`x`/`y`, or the first point of `points`) is refused with `BAD_ARGS "answer with an action at a place in the kingdom"`.
+- Renown: per-god integers in rules state key `prayers` (`renown`), separate from prophecy renown; shown by `prayers()`. +1 to the answering god; −1 (floor 0) to the patron when its kingdom's prayer expires unanswered.
+
+**Spec**
+1. Detection (`detect.py`, pure functions over stats rows): every in-game year where `year % 5 == 0` (rules engine `on_year`), for each kingdom with a stats row: `famine` when `starving / population` ≥ 0.10; `plague` when `sick / population` ≥ 0.05; `war` when the sum of `deaths_weapon` over the last 5 yearly rows ≥ 10 % of population; `monsters` when the sum of `deaths_eaten` over the last 5 rows ≥ 5 %; `disaster` when an event of type `worldlog_disaster_*` (or `god_action` with `params.category == "disaster"`) named the kingdom in the last 5 years (from the engine's events). Severity 1..5 by ratio bands (famine 10/20/30/40/50 %, plague 5/10/20/30/40 %, war and monsters 10/20/30/40/50 % and 5/10/20/30/40 %, disaster 1 + number of such events, max 5). Population 0 or missing → skip. One prayer per kingdom per check: the need with the highest severity (ties: the order famine, plague, war, monsters, disaster); no new prayer when that kingdom already has an open one; at most 20 open prayers overall.
+2. Prayer records (§6.4): `prayer_id` `pr000001`…, `patron_god_id` = the god whose `patron_kingdom_id` is that kingdom (else null), `text` from a template per need with the kingdom name, `expires_year = created_year + 10`. Publish `prayer` (params `prayer_id, kingdom_id, need, severity, patron_god_id?`). On each year tick, open prayers with `year >= expires_year` become `expired` (and lower the patron's renown); `ignored` is not used by this WP.
+3. Tool `prayers(open_only=true, limit=20, offset=0)` (all roles, free): `{prayers, total, has_more, renown: {god_id: int}}`, newest first.
+4. Tool `answer_prayer(prayer_id, tool, args)` (god, human; free itself, `price_key=None`). Money-safety checklist (Sonnet reviews against it):
+   - Under one manager lock: the prayer exists (`NOT_FOUND`), is `open` (`BAD_ARGS`), not being answered by another call (`RATE_LIMITED "being answered"`); `tool` is an acting tool other than `answer_prayer` and the rules tools (`BAD_ARGS`); the tile check passes. Mark it `answering` in memory, take the `quote`, release the lock.
+   - Run `tool_pipeline.call(identity, tool, args, via)` (same via as the outer call). A `HubError` clears `answering` and re-raises; the pipeline has already refunded its own reservation. Cancellation also clears `answering` (in a `finally`).
+   - On success, re-take the lock, set `answered`, `answered_by`, `answered_year`, renown +1, and save rules state (shielded, like `_finish_shielded` in the pipeline). Only after the save succeeds: `ledger.grant(god, rebate, "answer_prayer", ref_seq)`, retried exactly once; a second failure is logged and never raised. The human (no mana pool) gets no rebate.
+   - No mana is ever granted by time alone; expiry only changes state and renown.
+   - Publish `prayer_answered` (params `prayer_id, god_id, tool, rebate, renown`). Return `{prayer_id, result: <the action's data>, rebate, renown}`.
+5. `service.py` (`PRIORITY = 57`): creates the manager, registers it as `"prayers"`; needs `stats_reader`, `mana_ledger`, `tool_pipeline`; without `stats_reader` no prayers are created (logged once).
+
+**Acceptance** (each a test; fake bridge, fake stats reader, temp config folders with `write_test_importance`)
+- Detection: each need at its threshold and bands; highest severity wins with the tie order; skip at population 0; no duplicate open prayer; the 20 cap; only on years divisible by 5.
+- Expiry and patron renown −1 (floor 0); `prayers()` output and paging.
+- answer_prayer: success path (action ran at full price, then the exact rebate granted after the save, renown +1, `prayer_answered`); refused tool / non-acting tool / no tile / tile outside the kingdom → `BAD_ARGS` and no action; a failing action leaves the prayer open and grants nothing; a concurrent second answer → `RATE_LIMITED`; cancellation clears `answering`; a failing save grants nothing; a failing first grant is retried once; the human gets no rebate.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/rules/prayers`; `make check`.
 
 ---
 
