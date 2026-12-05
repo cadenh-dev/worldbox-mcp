@@ -342,12 +342,12 @@ Python `typing.Protocol`s in `aigod.contracts.ports`. Implementations live in th
 | events (h09) | `subscribe`, `unsubscribe`, `wait_events` (long poll ≤ 60 s), `recent_events` | all |
 | history (h12, h13) | `stats_series`, `history_summary`, `highlights` | all |
 | speech (c04, c01) | `speak`; `create_character` (c01: god, narrator, director; explicit roles; refused with `GAME_REJECTED` once the caller has a sheet; listed for every allowed role, per-identity hiding is a later registry feature) | god, narrator, director, human |
-| memory (c05, c06) | `journal_write`, `journal_read`, `bible_read`, `bible_propose` | all |
+| memory (c05, c06) | `journal_write`, `journal_read`, `bible_read`, `bible_propose`, `bible_proposals`; `bible_accept`, `bible_reject` (narrator, human only) | all |
 | rules (r01–r06) | `trigger_create`, `trigger_list`, `trigger_cancel`, `prophesy`, `prophecies`, `prayers`, `answer_prayer`, `bet_propose`, `bet_accept`, `bets`, `objectives`, `name_champion`, `command_champion` | god, human (list tools: all) |
 | camera (p12) | `camera_move`, `camera_follow`, `camera_fit`, `ui_clean`, `set_scene` (OBS scene preset or raw name; NOT_FOUND when OBS is not enabled) | director, human |
 | history, charts (o04) | `show_chart` (meta, ids 1..5, field, from_year?, to_year?, title?, duration_s 3..20 = 8); tool group `history` with explicit roles | director, narrator, human |
 | snapshots (h11) | `snapshots`, `branch_from` | director, human |
-| lore (l01) | `write_book` | god, narrator, human |
+| lore (l01, l02) | `write_book` (god, narrator, human); `suggest_names` (l02; god, narrator, director, human; free, read-only) | see tools |
 
 Every acting tool accepts an optional `intent` string (§4.1). The `human` role (§8.1) appears in every row: it may use every tool group.
 
@@ -448,7 +448,8 @@ episodes/<episode_id>/
   exports/            highlights.json, subtitles.srt, timeline.otio, timeline.fcpxml, shorts/*.mp4, wiki/
 data/
   gods/<god_id>/character.json, portraits/*.png, journal.jsonl, summary.md
-  world_bible/<section>.md
+  world_bible/<section>.md   (factions, gods, history, places, rules; c06)
+  world_bible/proposals.json   c06 proposals: [{proposal_id, section, text, author, role, episode_id, year, wall_time, state: open|accepted|rejected, decided_by?, decided_wall?}]
   books/<book_id>.md
 ```
 

@@ -126,16 +126,49 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 **From p01 (2026-12-04)**: if the hub crashed before `finish`, `cues.closed.jsonl` does not exist; fall back to `cues.jsonl` and treat open cues as ending at the last known rec time.
 
-## p04-timeline-export — Timeline for DaVinci Resolve (needs-refine)
+## p04-timeline-export — Timeline for DaVinci Resolve
 
-| Phase 3 · implementation · 4 · Codex sol (high) · depends on p01, h13, p03 · extras `video` |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 3 |
+| Role · depth | implementation · 4 |
+| Target | Codex · gpt-6.2-sol (reasoningEffort=high) |
+| Depends on | p01-cue-clock, h13-highlights, p03-subtitles |
+| Extras | `video` (OpenTimelineIO) for the `.otio` file only |
+| Read | CONTRACTS.md §5.3 (Cue), §5.5 (Highlight), §10 (episode folder, `recording`); `aigod.studio.subtitles.export.read_cues` and `cue_end_rec` (p03); `aigod.contracts.studio.Highlight` |
 
-**Objective.** One command turns an episode into an editable timeline: track V1 = OBS recording, A1 = game audio, A2 = god voices (WAV stems at cue times), A3 = music/SFX (p08), subtitles track, chapter markers, highlight markers.
+**Objective.** One command turns an episode into an editable timeline: V1 = OBS recording, A1 = its audio, A2 = god voices (speech WAVs at cue times), A3 = music and SFX cues, chapter markers, highlight markers; plus a Resolve script that imports it.
 
-**Scope sketch**: `studio/timeline/**`. Build an OpenTimelineIO timeline, export `.otio` and `.fcpxml` (OTIO adapter) and `.edl` fallback. `resolve_import.py`: a Resolve scripting script (run by the user inside Resolve or via the DaVinci MCP server) that creates a project, imports media and the FCPXML, and adds markers. Option `--rough-cut`: keep only highlight ranges (+ padding) and speech.
+**Write scope**: `hub/src/aigod/studio/timeline/**` (`__init__.py` exists), `hub/src/aigod/core/commands/timeline.py`, `hub/tests/studio/timeline/**`.
 
-**Refine questions**: frame rate source (read from the recording with ffprobe); Resolve Studio scripting module path on Windows.
+**Decisions (Opus refine)**
+- OpenTimelineIO ≥ 0.16 no longer ships the FCPXML and CMX3600 adapters, and we add no dependency. So the WP builds its own neutral model and writes **`.fcpxml` and `.edl` with the standard library** (`xml.etree`, plain text). Only `.otio` uses the `video` extra (imported inside the function; skipped with a printed note when missing).
+- Frame rate and size come from the recording with `ffprobe` (system binary, `shutil.which`); `--fps` overrides; without ffprobe or the file, fall back to 60 fps, 1920×1080 and print a warning.
+- Subtitles: OTIO and EDL have no subtitle track. The Resolve script imports `exports/subtitles.srt` (p03) into the media pool and adds it to a subtitle track when the API allows; otherwise it prints the manual step.
+- Speech audio is `audio/<cue_id>.wav` (§10); `Cue.audio_path` is used when set. Music/SFX clips use `Cue.audio_path` (p08 sets it); cues without an existing file are skipped and counted.
+
+**Spec**
+1. `model.py` (pure): `TimelineModel{name, fps: Fraction, width, height, duration_frames, tracks: [Track{name, kind: video|audio, clips: [Clip{media: Path, start_frame, source_in_frame, duration_frames, name}]}], markers: [Marker{frame, duration_frames, name, note, color: blue|red|green}]}`. Times convert with `frame = round(rec_time × fps)`. `rec_time` = video time (0 = recording start).
+2. `probe.py`: `probe_media(path) -> MediaInfo{fps: Fraction, width, height, duration_s}` from `ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate,width,height:format=duration -of json`; parses `60/1` and `30000/1001`. Raises `HubError(NOT_FOUND)` when ffprobe or the file is missing (the CLI turns that into the fallback + warning). Duration fallback without a recording: the largest cue end or highlight `end_rec`, plus 1 s.
+3. `build.py`: `build_timeline(episode, store?, *, fps=None, rough_cut=False, pad_s=3.0) -> (TimelineModel, BuildReport)`. Reads `episode.json` `recording.file` (absolute path from OBS; may be missing), cues via p03's `read_cues` (prefers `cues.closed.jsonl`; open cues end at the last known rec time like p03), and `exports/highlights.json` (list of `Highlight`; missing file = none). Tracks: V1 and A1 = one clip of the recording, full length; A2 = one clip per speech cue whose WAV exists, duration from the WAV header (`wave` module) else `end - start`; A3 = `music` and `sfx` cues with an existing `audio_path`. Markers: `chapter` cues (blue, name = text), highlights with `start_rec` (red, name = title, duration = `end_rec − start_rec`, note = `score` and gods). `BuildReport` counts skipped cues by reason.
+4. Rough cut (`roughcut.py`, pure): ranges = each highlight `[start_rec − pad, end_rec + pad]` and each speech cue `[start − 0.5, end + 0.5]`, clamped to `[0, duration]`, merged when they overlap or the gap is < 1.0 s, sorted. `remap(t)` maps a source time into the cut timeline (or None when outside every range). V1/A1 become one subclip per range, back to back; A2/A3 clips are trimmed to the ranges and remapped; markers outside every range are dropped. Output names get the suffix `_rough`.
+5. Writers: `fcpxml.py` writes FCPXML 1.9 (`<fcpxml version="1.9">`, `<resources>` with one `<format>` (`frameDuration` as a rational, e.g. `1001/60000s`) and one `<asset>` per media file with `src` = `Path.as_uri()`, then `library/event/project/sequence/spine`; the recording is an `asset-clip` on the spine; A2 clips are connected clips at `lane="-1"`, A3 at `lane="-2"`; highlight markers are `<marker>`, chapters are `<chapter-marker>`; every time is a rational of whole frames). `edl.py` writes CMX3600 for V1 + A1 only (`TITLE:`, `FCM: NON-DROP FRAME`, one event per range, record and source timecodes at the integer timebase `round(fps)`), plus one `* LOC: <tc> <COLOR> <name>` comment per marker. `otio_writer.py` builds the same tracks with `opentimelineio` (`ExternalReference` per media) and writes `.otio`. All files UTF-8, LF, written atomically (copy p03's approach; p01's `atomic_write_text` is private).
+6. `resolve_import.py`: a standalone script, **standard library only, no `aigod` imports** (it runs in Resolve's Python). The CLI copies it to `exports/resolve_import.py`. Usage: `python resolve_import.py <episode folder> [--rough]` or from Resolve's Workspace > Scripts. Steps: find the scripting module (`RESOLVE_SCRIPT_API` env, else Windows `%PROGRAMDATA%/Blackmagic Design/DaVinci Resolve/Support/Developer/Scripting/Modules`, macOS `/Library/Application Support/Blackmagic Design/DaVinci Resolve/Developer/Scripting/Modules`, Linux `/opt/resolve/Developer/Scripting/Modules`; set `RESOLVE_SCRIPT_LIB` when unset: Windows `C:/Program Files/Blackmagic Design/DaVinci Resolve/fusionscript.dll`, Linux `/opt/resolve/libs/Fusion/fusionscript.so`), `import DaVinciResolveScript`, `scriptapp("Resolve")`; create project `aigod_<episode_id>` (suffix `_2`, `_3`… when taken); `SetSetting("timelineFrameRate", …)` before import; `MediaPool.ImportMedia` for every media file; `MediaPool.ImportTimelineFromFile(<fcpxml>, {"timelineName": …, "importSourceClips": False})`; when the imported timeline has no markers, add them with `Timeline.AddMarker` from a sidecar `exports/timeline_markers.json` the CLI writes (`[{frame, duration_frames, color, name, note}]`); import `subtitles.srt` when present. Clear message and exit 2 when Resolve is not running or the module is missing. Pure helpers (`module_paths(platform, env)`, `project_name(existing, episode_id)`) are unit-tested; the flow is tested with a fake `resolve` object.
+7. CLI `aigod timeline <episode> [--rough-cut] [--pad S] [--fps N] [--format all|otio|fcpxml|edl]` (default `all`; episode by id or folder like `aigod subtitles`). Writes `exports/timeline.{otio,fcpxml,edl}` (or `timeline_rough.*`), `exports/timeline_markers.json` and `exports/resolve_import.py`; prints the paths, the fps source (probe / `--fps` / fallback) and the skipped counts. Exit 1 with a clear message on `HubError`.
+
+**Acceptance** (each a test; synthetic episode folders; no real Resolve, OBS or recording)
+- Frame math: 60, 30 and 30000/1001 fps; rounding; `probe_media` parses ffprobe JSON (fake subprocess) and raises NOT_FOUND without ffprobe.
+- Build: V1/A1/A2/A3 contents from a fixed episode; WAV duration from the header; skipped counts (no WAV, no audio_path, missing file); chapter and highlight markers; `cues.closed.jsonl` preferred; missing `highlights.json` and missing `recording.file` handled.
+- Rough cut: range merge (overlap and < 1 s gap), clamping, `remap`, trimmed audio clips, dropped markers.
+- FCPXML golden string for a small fixed model, and it parses with `xml.etree`; EDL golden string incl. `* LOC:` lines and timecodes at 30000/1001.
+- `.otio` written and read back with `opentimelineio` (`pytest.importorskip("opentimelineio")`).
+- `resolve_import.py`: module path per platform, project name suffixes, the flow against a fake Resolve (calls in order; AddMarker only when the timeline has none), exit 2 without Resolve; the file imports with no `aigod` on the path.
+- CLI: default writes all files; `--format`; `--rough-cut`; unknown episode exit 1.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/timeline`; `make check`.
+
+**Live check (human)**: run `aigod timeline` on a recorded episode, then `resolve_import.py` in Resolve Studio 21; the timeline lines up with the recording and voices.
 
 ---
 
@@ -150,12 +183,44 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ---
 
-## p06-shorts — Vertical highlight clips (needs-refine)
+## p06-shorts — Vertical highlight clips
 
-| Phase 3 · implementation · 3 · Antigravity Hydrogen (high) · depends on h13, p03 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 3 |
+| Role · depth | implementation · 3 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=high) |
+| Depends on | h13-highlights, p03-subtitles |
+| Read | CONTRACTS.md §5.3 (Cue), §5.5 (Highlight), §10; `aigod.studio.subtitles` (p03: `read_cues`, `build_entries`, `split.py`) and `aigod.studio.characters.store.CharacterStore` (c01) |
 
-**Objective.** Cut the top N highlights from the recording into 1080×1920 clips (crop around the highlight's screen position when known, else center; burned-in captions from speech in range; title card first 2 s) with ffmpeg. Output `exports/shorts/*.mp4` plus a `shorts.json` with titles and descriptions.
+**Objective.** Cut the top N highlights from the recording into 1080×1920 clips with burned-in captions and a 2 s title, using ffmpeg. Output `exports/shorts/*.mp4` and `exports/shorts/shorts.json`.
+
+**Write scope**: `hub/src/aigod/studio/shorts/**` (`__init__.py` exists), `hub/src/aigod/core/commands/shorts.py`, `hub/tests/studio/shorts/**`.
+
+**Decisions (Opus refine)**
+- Crop is always centered. The recording does not store where a tile was on screen; the director (p12) centers the camera on highlights. A screen-position crop is a later follow-up.
+- Captions and the title are one **ASS subtitle file** per short, burned in with ffmpeg's `subtitles` filter (libass). No `drawtext`, so no font paths. Run ffmpeg with `cwd` = the short's work folder and pass the ASS file by bare name, so Windows paths need no filter escaping.
+- No LLM. Titles come from the highlight; descriptions from a template.
+
+**Spec**
+1. Selection (`select.py`, pure): read `exports/highlights.json` (list of `Highlight`; missing or empty → `HubError(NOT_FOUND, "no highlights; run aigod highlights first")`). Keep highlights with both `start_rec` and `end_rec`. Order by `score` desc, then `start_rec`, then `highlight_id`; take `top` (default 5, 1..20). Clip range: `[start_rec − 2.0, end_rec + 2.0]` clamped to `[0, duration]`; shorter than 15 s → extend both sides equally (clamped); longer than 60 s → keep the start, end at start + 60. Ranges may overlap (each short stands alone).
+2. Probe (`probe.py`): the recording is `episode.json` `recording.file`; `ffprobe` gives width, height, duration. Missing ffmpeg/ffprobe or file → `HubError(NOT_FOUND)` with a clear message.
+3. Crop (pure): source W×H → crop width `round_even(H × 9/16)` (or the full width when narrower), height H, x = `(W − cw) / 2` rounded to even; then `scale=1080:1920`. Filter string built by a pure function.
+4. Captions (`ass.py`, pure): speech cues that overlap the clip, via p03's `read_cues` and `build_entries` (speaker names from character sheets), shifted to clip time (subtract clip start; clip to `[0, clip_len]`). ASS header with `PlayResX: 1080`, `PlayResY: 1920`, two styles: `Title` (top centre, large, bold, outline) and `Caption` (bottom centre, `MarginV` 300, outline). Line length for the vertical frame: at most 24 characters per line, 2 lines (reuse p03's `wrap_lines`-style rules with these values; do not edit p03). Title event `0:00:00.00 → 0:00:02.00` with the highlight title (≤ 60 chars, wrapped). Escape `{`, `}` and `\` in text; newlines as `\N`. Times `H:MM:SS.cc`.
+5. ffmpeg (`render.py`): pure `ffmpeg_args(src, start, length, crop_filter, ass_name, out)` → `["ffmpeg", "-y", "-ss", f"{start:.3f}", "-i", src, "-t", f"{length:.3f}", "-vf", f"{crop},scale=1080:1920,subtitles={ass_name}", "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", out]`. Run with `subprocess.run` in a worker thread, timeout 600 s per short; a failure is reported for that short and the rest continue.
+6. Output: `exports/shorts/<nn>_<slug>.mp4` (`nn` = rank 01.., slug = ASCII lowercase title, `[a-z0-9-]`, ≤ 40 chars, fallback `highlight-<id>`). `shorts.json` (atomic write): `[{rank, highlight_id, file, title, description, start_rec, end_rec, duration_s, score, gods: [god_id], ok, error?}]`. Description template: `"<title>. Years <start_year>–<end_year>. With <god names joined by ', '>."` (`Year <y>` when equal; no gods → drop that sentence). Work files go in a temp folder, removed after.
+7. CLI `aigod shorts <episode> [--top N] [--dry-run]` (episode by id or folder like `aigod subtitles`): prints each output path and failures; `--dry-run` prints the selected ranges and the ffmpeg commands and writes nothing. Exit 1 on `HubError`; exit 1 when every short failed.
+
+**Acceptance** (each a test; synthetic episodes)
+- Selection order, top N, highlights without rec times skipped, range padding, 15 s minimum, 60 s maximum, clamping at 0 and at the duration.
+- Crop math for 1920×1080, 2560×1440 and an odd width; filter string.
+- ASS golden string: header, both styles, title event, shifted captions with speaker names, wrap at 24 × 2, escaping.
+- `ffmpeg_args` exact list; ffmpeg run with a fake `subprocess.run` (one short fails, the others are written, `ok`/`error` in `shorts.json`).
+- Real ffmpeg end-to-end on a 4 s `testsrc`/`sine` clip made by ffmpeg in a temp folder; skipped when `shutil.which("ffmpeg")` is None. Output is 1080×1920 (ffprobe).
+- Slugs and description template; `--dry-run` writes nothing; missing highlights and missing recording exit 1.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/shorts`; `make check`.
 
 ---
 
@@ -194,12 +259,47 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ---
 
-## p08-music-sfx — Mood music and stingers (needs-refine)
+## p08-music-sfx — Mood music and stingers
 
-| Phase 3 · implementation · 3 · Mistral Vibe Mistral Large 4 (high) · depends on p01, h08 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 3 |
+| Role · depth | implementation · 3 |
+| Target | Mistral Vibe · Mistral Large 4 (thinking=high) |
+| Depends on | p01-cue-clock, h08-event-bus |
+| Read | CONTRACTS.md §3.1, §3.2, §5.3 (Cue), §10; `aigod.studio.cues.log.CueLog` (`add`, `close`) and `aigod.studio.cues.service` (how a service follows the bus: `container.add_task`, `bus.subscribe(filter)`, `contextlib.aclosing`) |
 
-**Objective.** A mood state machine (peace, tension, war, disaster, wonder, ending) driven by events; logs `music` cues (track id per mood from a user-supplied library in `data/music/<mood>/*.ogg`) and `sfx` cues for stingers (war horn on war start, bass drop on cataclysm). Optional live playback. No music is generated or downloaded by the hub.
+**Objective.** A mood state machine driven by events logs `music` cues (one track per mood from a user library) and `sfx` cues for stingers, so the editor (p04 track A3) gets a score. No music is generated or downloaded; no live playback in this WP.
+
+**Write scope**: `hub/src/aigod/studio/music/**` (`__init__.py` exists), `hub/src/aigod/core/commands/music.py`, `hub/tests/studio/music/**`.
+
+**Decisions (Opus refine)**
+- No new config file or section: the rules below are module constants. Live playback is a later WP.
+- Library: `<data_dir>/music/<mood>/*` and stingers in `<data_dir>/music/stingers/<stinger>.*`; extensions `.ogg`, `.mp3`, `.wav`, `.flac`. A missing or empty folder still logs the cue with `audio_path` null and `params.track_id` null.
+- `Cue.audio_path` is relative to the episode folder (§5.3): `os.path.relpath(track, episode.path)` with forward slashes; when that fails (another drive on Windows) use the absolute path and log a warning once.
+
+**Spec**
+1. `moods.py` (pure): `Mood = peace | tension | war | disaster | wonder | ending`. `MoodMachine(start_rec)` starts in `peace`. `feed(event, rec) -> list[Change | Stinger]` and `tick(rec) -> list[Change]`. State: `active_wars` (+1 on `diplomacy_war_started` and `total_war_started`, −1 on `diplomacy_war_ended`, never below 0), a 90 s window of events with importance ≥ 60, and timed holds.
+   - Base mood: `war` when `active_wars > 0`; else `tension` when the window's importance sum ≥ 150; else `peace`.
+   - `disaster` on any `worldlog_disaster_*` event, `kingdom_destroyed`, or a `god_action` with `params.category == "disaster"`; held 60 s after the last such event.
+   - `wonder` on `age_changed`, `prophecy_resolved` or `kingdom_new`; held 45 s.
+   - `ending` on `episode_ended`; final, nothing changes it.
+   - Priority: ending > disaster > wonder > war > tension > peace. Hysteresis: a mood lasts at least 30 s before a change to a lower-priority mood; a change to a higher-priority mood is immediate.
+   - Stingers: `war_horn` on `diplomacy_war_started` / `total_war_started`; `bass_drop` on `kingdom_destroyed` and on `worldlog_disaster_*` with importance ≥ 80; `choir` on `prophecy_resolved` and `age_changed`. The same stinger at most once per 20 s.
+2. `library.py`: `MusicLibrary(data_dir)` lists tracks per mood and stingers (sorted, re-scanned at most every 30 s). `pick(mood, episode_id, n, previous)`: deterministic (`random.Random(f"{episode_id}:{mood}:{n}")`), never the previous track of that mood when there are 2 or more.
+3. `service.py` (`PRIORITY = 22`): needs the `cue_log`, `event_bus` and `episode` ports; when one is missing it logs once and does nothing. A task follows the bus (all events), calls `feed`, and every 5 s calls `tick`. On `Change`: close the open `music` cue at that rec time, then `cue_log.add("music", start_rec=rec, audio_path=…, params={"mood", "track_id", "reason_seq"})`. On `Stinger`: `cue_log.add("sfx", start_rec=rec, end_rec=rec + 3.0, audio_path=…, params={"stinger", "reason_seq"})`. `rec` = `event.rec_time` when set, else the cue log's current time. The first `music` cue (peace) is added when the service starts. A `cue_log` error is logged and the loop continues; a finished cue log stops the task.
+4. CLI `aigod music` (`core/commands/music.py`): prints the library (tracks per mood and stingers, with the folder to fill) and exits 0; `--episode <id|folder>` also prints the mood timeline from that episode's `music` cues.
+
+**Acceptance** (each a test; fake bus and temp folders)
+- Mood rules: war count up and down, tension window, disaster and wonder holds, ending is final, priority order, 30 s hysteresis down and immediate up.
+- Stingers per event type and the 20 s limit.
+- Library scan, extensions, deterministic pick, no repeat, empty folder → null track.
+- `audio_path` relative to the episode folder; the absolute fallback.
+- Service: an event sequence produces the expected `music` and `sfx` cues in `cues.jsonl` (start, close, params); missing ports do nothing; a cue log error does not stop the loop.
+- CLI output for a temp library and for an episode (E2 tests rule: `make_test_config_dir` or `write_test_importance`).
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/music`; `make check`.
 
 ---
 

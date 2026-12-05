@@ -81,16 +81,36 @@ Contract additions that these WPs need are listed under "Refine questions". The 
 
 ---
 
-## l02-naming — Names that fit each language (needs-refine)
+## l02-naming — Names that fit each language
 
-| Phase 4 · implementation · 2 · Mistral Vibe GLM 5.3 (high, low-context) · depends on g08, g14 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 2 |
+| Target | Mistral Vibe · GLM 5.3 (thinking=high), tier E (normal brief; was tier F: the refined scope has a bridge corpus and a generator, more than §3.1 allows) |
+| Depends on | g08-meta-reads, g14-kingdom-mutators |
+| Read | CONTRACTS.md §2.3 (`aigod_actor_get` name), §2.7 (`aigod_meta_list`, `aigod_meta_get`, `MetaSummary`), §8 (roles, errors); `hub/tests/fakes/handlers/aigod_metaobjects.py` (`EXTRA_KEYS`: a kingdom's `extra.language_id`, a city's `extra.kingdom_id` and `leader_id`, a kingdom's `king_id`); `hub/src/aigod/tools/memory_journal.py` (tool registration pattern) |
 
-**Objective.** When a god renames a kingdom, city or champion, it can ask for a name that sounds like that kingdom's language.
+**Objective.** When a god renames a kingdom, city or person, it can ask for names that sound like that kingdom's language.
 
-**Scope sketch**: `lore/naming/**`, `tools/lore_naming.py`. Tool `suggest_names(kind = kingdom|city|person, kingdom_id, count ≤ 5)`. Builds a small character-level Markov model (order 2) from existing names in the same language (read through `aigod_meta_list` and `aigod_meta_get`). Falls back to a syllable table when fewer than 10 names exist. Deterministic with a seed. No LLM.
+**Write scope**: `hub/src/aigod/lore/naming/**`, `hub/src/aigod/tools/lore_naming.py`, `hub/tests/lore/naming/**`. Not `hub/src/aigod/lore/__init__.py`.
 
-**Refine questions**: which game objects expose names per language (check g08's result).
+**Decisions (Opus refine)**: the language of a kingdom is `aigod_meta_get(kingdom).extra.language_id` (g08). Names of one language are pooled across kinds (kingdoms, cities, kings and city leaders share phonology); `kind` only sets the length range. No LLM.
+
+**Spec**
+1. `markov.py` (pure): `MarkovNames(corpus, order=2)`: character-level, lowercase training with `^`/`$` padding; `generate(rng, min_len, max_len, avoid: set[str]) -> str | None` (at most 200 tries; capitalized; letters, `'` and `-` only; never a corpus name or one in `avoid`, compared case-insensitively). Lengths: kingdom 4..10, city 4..12, person 3..9.
+2. `syllables.py` (pure): a fallback syllable table (onsets, vowels, codas); a language gets a deterministic subset from `random.Random(f"lang:{language_id}")`, so one language keeps a stable sound; names of 2–3 syllables in the kind's length range.
+3. `corpus.py`: `collect_corpus(bridge, kingdom_id) -> Corpus{language_id, names}`. Reads the target kingdom (`aigod_meta_get`; unknown → `NOT_FOUND`), then all kingdoms (`aigod_meta_list`, paged, ≤ 200) and their `meta_get` (≤ 60 calls) to find those with the same `language_id`; their names, their kings' names (`aigod_actor_get`, skip errors), then cities (`aigod_meta_list type=city`, ≤ 300) with `meta_get` (≤ 120 calls total for cities) to keep those whose `kingdom_id` is a same-language kingdom, and their leaders' names. Stop early when 60 names are collected. A null `language_id` → only the target kingdom's own names. Cache per `(episode_id, language_id)` for 300 s.
+4. Tool `suggest_names(kind: kingdom|city|person, kingdom_id: int, count: int = 3 (1..5), seed: int = 0)` in `tools/lore_naming.py` (`register(registry)`, group `lore`, roles god, narrator, director, human; `acting=False`, free). Markov when the corpus has ≥ 10 names, else syllables; `rng = random.Random(f"{language_id}:{kind}:{seed}")`. Returns `{names: [str], language_id, source: "markov"|"syllables", corpus_size}`; fewer names than asked when generation runs out. Bridge errors pass through as usual.
+
+**Acceptance** (each a test; fake bridge)
+- Markov: deterministic for a seed; length range per kind; never returns a corpus name; allowed characters only.
+- Syllables: stable per language id; different ids differ.
+- Corpus: same-language kingdoms, cities and leaders are collected; other languages are not; call caps respected (count bridge calls); null language; unknown kingdom → `NOT_FOUND`; cache hit makes no bridge calls.
+- Tool: markov vs syllables switch at 10 names; `count` bounds (`BAD_ARGS`); roles (observer refused).
+- `make check` passes (E2 tests rule for config folders).
+
+**Commands**: `cd hub && uv run pytest -q tests/lore/naming`; `make check`.
 
 ---
 

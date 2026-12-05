@@ -158,11 +158,44 @@ Decisions: D-07 (characters once per god, one image backend), D-08 (pluggable TT
 
 ---
 
-## c06-world-bible — Shared lore bible (needs-refine)
+## c06-world-bible — Shared lore bible
 
-| Phase 4 · implementation · 2 · Mistral Vibe Mistral Large 4 (high) · depends on h03 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 4 |
+| Role · depth | implementation · 2 |
+| Target | Mistral Vibe · Mistral Large 4 (thinking=high) |
+| Depends on | h03-mcp-server |
+| Read | CONTRACTS.md §3.1, §8 (memory row, roles, errors), §10 (`data/world_bible/`); c05 as the pattern: `hub/src/aigod/memory/journal/store.py` (locks, `asyncio.to_thread`, `_atomic_write_text`), `tools/memory_journal.py` (registration), `memory/journal/summary.py` (`_escape_leading_hashes`) |
 
-**Objective.** One shared lore document so gods and narrator stay consistent across episodes.
+**Objective.** One shared lore document so gods and the narrator stay consistent across episodes.
 
-**Scope sketch**: `memory/bible/**`, `tools/memory_bible.py`. Sections as Markdown files in `data/world_bible/` (`factions.md`, `gods.md`, `history.md`, `places.md`, `rules.md`). `bible_read(section?)` for all; `bible_propose(section, text)` appends to `proposals.md`; the narrator role or the human accepts proposals (`bible_accept(proposal_id)`). Auto-append notable events (importance ≥ 80) to `history.md` with year.
+**Write scope**: `hub/src/aigod/memory/bible/**`, `hub/src/aigod/tools/memory_bible.py`, `hub/tests/memory/bible/**`. Not `hub/src/aigod/memory/__init__.py`, not `memory/journal/**` (copy small helpers; do not import private ones), not `aigod.contracts`.
+
+**Decisions (Opus refine; CONTRACTS §8.2 and §10 updated)**
+- Proposals are stored in `data/world_bible/proposals.json` (a list, rewritten atomically), not `proposals.md`.
+- `bible_accept` and `bible_reject` are narrator and human only. `bible_read` and `bible_propose` are for all roles.
+
+**Spec**
+1. `memory/bible/store.py`: `SECTIONS = ("factions", "gods", "history", "places", "rules")`. `BibleStore(data_dir)`; files `<data_dir>/world_bible/<section>.md`, created on first write with the heading `# <Section>`. One `asyncio.Lock` for all writes; file IO in `asyncio.to_thread`; atomic writes (temp file in the same folder + `os.replace`, retried briefly on Windows `PermissionError`). Section cap 50,000 characters.
+   - `Proposal = {proposal_id ("p000001"…), section, text, author (identity id), role, episode_id, year, wall_time, state: open|accepted|rejected, decided_by?, decided_wall?}` (pydantic, lives here). At most 200 open proposals; beyond that `bible_propose` is `RATE_LIMITED`. Decided proposals older than the last 500 are dropped when the file is rewritten.
+   - Text cleaning: strip, collapse whitespace and newlines to single spaces, escape a leading `#` (`\#`), 1..1000 characters after cleaning.
+2. Tools in `tools/memory_bible.py` (`register(registry)`, group `memory`, `acting=False`, free):
+   - `bible_read(section=None, max_chars=4000)` (all roles; `max_chars` 200..20000): without a section → `{sections: [{section, chars, updated_wall?}], open_proposals}`; with a section → `{section, text, truncated}` where a long file returns its heading plus the **last** `max_chars` characters (newest lore). Unknown section → `BAD_ARGS` listing the sections.
+   - `bible_propose(section, text)` (all roles): appends an open proposal; at most 20 per identity per episode (`RATE_LIMITED`). Returns `{proposal_id}`.
+   - `bible_proposals(state="open", limit=20, offset=0)` (all roles): `{proposals, total, has_more}`, newest first.
+   - `bible_accept(proposal_id, text=None)` (narrator, human): appends `- <text or the proposal text> _(<author>, year <year>)_` (`year unknown` when 0) to the section; marks it accepted. `bible_reject(proposal_id)` (narrator, human). An unknown id → `NOT_FOUND`; an already decided one → `BAD_ARGS`; a full section → `BAD_ARGS "section full"` and the proposal stays open.
+   - `year`: the event bus's latest known year if the container offers it, else 0. No bridge call.
+3. `memory/bible/service.py` (`PRIORITY = 27`): sets `bible_store`; when an `event_bus` exists, a task appends each event with importance ≥ 80 to `history.md` as `- Y<year>: <text>` (`text` cleaned; events without text are skipped), under a `## Episode <episode_id>` heading written once per episode. Dedupe by `seq` within the episode (survives a restart by scanning the episode's section). At most 200 lines per episode; past the cap, or when the section is full, stop and log once.
+4. `bible_context(store, max_chars=3000) -> str` (for h14/h15 later): `rules.md`, then `gods.md`, then the tail of `history.md`, cut to `max_chars`. `""` when the bible is empty.
+
+**Acceptance** (each a test; temp data folders, fake bus)
+- read index and section; truncation keeps the newest text; unknown section.
+- propose → accept appends the exact line; reject; `text` override; unknown and decided ids; the per-identity limit and the 200 open cap; text cleaning and the `#` escape.
+- Roles: a god cannot accept or reject (`FORBIDDEN_ROLE`); a narrator and the human can.
+- Service: importance ≥ 80 events append once with the episode heading; seq dedupe after a restart; the 200-line cap.
+- Atomic write retry on `PermissionError`; concurrent proposes keep every proposal.
+- `bible_context` order and cut.
+- `make check` passes (E2 tests rule: `make_test_config_dir` or `write_test_importance` for config folders).
+
+**Commands**: `cd hub && uv run pytest -q tests/memory/bible`; `make check`.
