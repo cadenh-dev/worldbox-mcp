@@ -95,7 +95,7 @@ def test_mana_status_is_registered_for_every_role() -> None:
     spec = registry.get("mana_status")
     assert (spec.group, spec.acting, spec.price_key) == ("mana", False, None)
     assert can_use(Role.god, spec)
-    assert {role for role in Role if can_use(role, spec)} == set(Role)
+    assert {role for role in Role if can_use(role, spec)} == set(Role) - {Role.audience}
     assert spec.params.model_fields == {}
 
 

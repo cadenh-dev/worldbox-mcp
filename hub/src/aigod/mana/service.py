@@ -49,6 +49,8 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
         logger.warning("mana is off: no god registry")
         return
     balance = load_balance(path)
+    if balance.audience is None:
+        logger.warning("no audience mana pool in balance.toml: poll winners act for free")
     episode: Episode | None = _optional(container, "episode")
     grid: OwnershipGrid | None = None
     if container.contains("bridge_port"):
@@ -61,6 +63,7 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
         bus=_optional(container, "event_bus"),
         clock=_optional(container, "clock"),
         human_uses_mana=HUMAN_USES_MANA,
+        audience_pool=balance.audience,
     )
     container.set("mana_ledger", ledger)
     _warn_missing_pools(container.get("god_registry"))
