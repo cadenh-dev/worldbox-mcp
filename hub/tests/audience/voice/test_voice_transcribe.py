@@ -32,9 +32,10 @@ def _install_fake_faster_whisper(
                 }
             )
 
-        def transcribe(self, audio: str, *, language: str | None = None):
+        def transcribe(self, audio: str, *, language: str | None = None, vad_filter: bool):
             nonlocal call_index
             del audio, language
+            assert vad_filter is True
             texts = segments_by_call[call_index]
             call_index += 1
             return (SimpleNamespace(text=t) for t in texts), SimpleNamespace(language="en")
@@ -109,22 +110,38 @@ def test_device_resolution_and_compute_type(
     ]
 
 
-def test_cuda_without_gpu_raises_bad_args(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cuda_without_gpu_raises_whisper_specific_error(monkeypatch: pytest.MonkeyPatch) -> None:
     _install_fake_faster_whisper(monkeypatch, [])
     transcriber = WhisperTranscriber("base", "cuda", "en", cuda_available=False)
     with pytest.raises(HubError) as exc_info:
         transcriber.load()
     assert exc_info.value.code == HubErrorCode.BAD_ARGS
+    assert exc_info.value.message == (
+        "Whisper device 'cuda' requested, but no CUDA GPU/runtime is available"
+    )
 
 
-def test_transcribe_joins_segments_and_handles_silence(
+def test_detect_cuda_treats_oserror_as_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    def missing_runtime() -> int:
+        raise OSError("CUDA runtime could not be loaded")
+
+    monkeypatch.setitem(
+        sys.modules, "ctranslate2", SimpleNamespace(get_cuda_device_count=missing_runtime)
+    )
+    _install_fake_faster_whisper(monkeypatch, [])
+    transcriber = WhisperTranscriber("base", "auto", "en")
+    transcriber.load()
+    assert transcriber.resolved_device == "cpu"
+
+
+def test_transcribe_enables_vad_joins_segments_and_handles_silence(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     calls = _install_fake_faster_whisper(
         monkeypatch,
         [
             [" Hello   world ", "  from   WorldBox!  "],
-            ["   ", ""],
+            [],
         ],
     )
     wav = tmp_path / "clip.wav"

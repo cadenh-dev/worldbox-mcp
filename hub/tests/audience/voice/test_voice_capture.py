@@ -5,14 +5,17 @@ from __future__ import annotations
 import io
 import signal
 import subprocess
+import sys
 import wave
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from aigod.audience.voice import capture
 from aigod.audience.voice.capture import (
     AudioDevice,
+    CaptureCommand,
     Recorder,
     capture_command,
     list_devices,
@@ -197,6 +200,20 @@ def test_list_devices_parses_arecord_output() -> None:
     ]
 
 
+def test_list_devices_decodes_utf8_names_with_replacement() -> None:
+    def fake_run(_argv, *, encoding, errors, **_kwargs):
+        assert encoding == "utf-8"
+        assert errors == "replace"
+        return SimpleNamespace(
+            stdout="", stderr='[dshow @ 000001] "Mikrofon \u00dcber USB" (audio)\n'
+        )
+
+    devices = list_devices(
+        platform="win32", run=fake_run, which=_which_from({"ffmpeg": "ffmpeg.exe"})
+    )
+    assert devices == [AudioDevice(id="Mikrofon \u00dcber USB", name="Mikrofon \u00dcber USB")]
+
+
 def test_list_devices_parses_pactl_and_skips_monitors() -> None:
     recorded = (
         "0\talsa_output.pci.analog-stereo.monitor\t"
@@ -327,3 +344,70 @@ def test_stop_process_sends_sigint_and_terminates_on_timeout() -> None:
     stop_process(proc, "sigint", timeout_s=3.0)
     assert proc.signals == [signal.SIGINT]
     assert proc.terminated is True
+
+
+def test_recorder_stop_sends_q_to_subprocess_and_returns_wav(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = tmp_path / "write_wav_on_quit.py"
+    script.write_text(
+        """
+import sys
+import wave
+
+for line in sys.stdin:
+    if line.strip() == "q":
+        with wave.open(sys.argv[1], "wb") as out:
+            out.setparams((1, 2, 16000, 0, "NONE", "not compressed"))
+            out.writeframes(bytes(2 * 6400))
+        break
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        capture,
+        "capture_command",
+        lambda _device, path, **_kwargs: CaptureCommand(
+            argv=[sys.executable, str(script), str(path)], stop="stdin_q"
+        ),
+    )
+    recorder = Recorder(device="Stub Mic", temp_dir=tmp_path)
+
+    wav = recorder.start()
+    assert recorder.stop() == wav
+    with wave.open(str(wav), "rb") as result:
+        assert result.getnframes() == 6400
+
+
+def test_recorder_stop_terminates_subprocess_that_ignores_q(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    script = tmp_path / "ignore_quit.py"
+    script.write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
+    monkeypatch.setattr(
+        capture,
+        "capture_command",
+        lambda _device, _path, **_kwargs: CaptureCommand(
+            argv=[sys.executable, str(script)], stop="stdin_q"
+        ),
+    )
+    children: list[subprocess.Popen] = []
+
+    def start_child(argv, **kwargs):
+        proc = subprocess.Popen(argv, **kwargs)
+        children.append(proc)
+        return proc
+
+    recorder = Recorder(device="Stub Mic", temp_dir=tmp_path, popen=start_child, stop_timeout_s=0.1)
+    wav = recorder.start()
+    proc = children[0]
+    try:
+        assert proc.poll() is None
+        assert recorder.stop() is None
+        assert proc.poll() not in (0, None)
+        assert not recorder.is_recording
+        assert not wav.exists()
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+            proc.wait(timeout=3)

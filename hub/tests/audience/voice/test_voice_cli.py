@@ -10,6 +10,7 @@ import pytest
 
 from aigod.audience.voice.capture import AudioDevice
 from aigod.audience.voice.ui import make_key_reader
+from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.core.cli import discover_commands, main
 from aigod.core.commands import voice as voice_cmd
 
@@ -71,6 +72,7 @@ def test_cli_missing_stt_extra_prints_message_and_exits_1(
     config_dir: Path,
 ) -> None:
     monkeypatch.setenv("AIGOD_DASHBOARD_TOKEN", "test-dashboard-token")
+    monkeypatch.setattr(voice_cmd.Recorder, "ensure_ready", lambda _self: None)
     monkeypatch.delitem(sys.modules, "faster_whisper", raising=False)
 
     real_import = builtins.__import__
@@ -86,3 +88,21 @@ def test_cli_missing_stt_extra_prints_message_and_exits_1(
     captured = capsys.readouterr()
     assert code == 1
     assert "install the stt extra: uv sync --extra stt" in captured.err
+
+
+def test_cli_checks_capture_before_loading_whisper(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], config_dir: Path
+) -> None:
+    monkeypatch.setenv("AIGOD_DASHBOARD_TOKEN", "test-dashboard-token")
+
+    def missing_ffmpeg(_recorder):
+        raise HubError(HubErrorCode.NOT_FOUND, "ffmpeg is missing")
+
+    def unexpected_load(_transcriber):
+        pytest.fail("Whisper loaded before capture readiness was checked")
+
+    monkeypatch.setattr(voice_cmd.Recorder, "ensure_ready", missing_ffmpeg)
+    monkeypatch.setattr(voice_cmd.WhisperTranscriber, "load", unexpected_load)
+
+    assert main(["voice", "--config-dir", str(config_dir)]) == 1
+    assert "ffmpeg is missing" in capsys.readouterr().err

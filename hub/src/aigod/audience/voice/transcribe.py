@@ -18,7 +18,7 @@ def _detect_cuda() -> bool:
         import ctranslate2
 
         return bool(ctranslate2.get_cuda_device_count() > 0)
-    except (ImportError, RuntimeError):
+    except (ImportError, RuntimeError, OSError):
         return False
 
 
@@ -57,7 +57,13 @@ class WhisperTranscriber:
         except ImportError as exc:
             raise HubError(HubErrorCode.INTERNAL, MISSING_STT_MESSAGE) from exc
 
-        resolved = resolve_device(self.device, self._is_cuda_available())
+        cuda_available = self._is_cuda_available()
+        if self.device == "cuda" and not cuda_available:
+            raise HubError(
+                HubErrorCode.BAD_ARGS,
+                "Whisper device 'cuda' requested, but no CUDA GPU/runtime is available",
+            )
+        resolved = resolve_device(self.device, cuda_available)
         compute_type = "float16" if resolved == "cuda" else "int8"
         self.resolved_device = resolved
         self.compute_type = compute_type
@@ -72,7 +78,7 @@ class WhisperTranscriber:
         """Transcribe a WAV file to a whitespace-normalized string (empty for silence)."""
         model = self.load()
         lang = None if self.language in (None, "", "auto") else self.language
-        segments, _info = model.transcribe(str(path), language=lang)
+        segments, _info = model.transcribe(str(path), language=lang, vad_filter=True)
         parts: list[str] = []
         for segment in segments:
             text = " ".join(str(getattr(segment, "text", "")).split())

@@ -151,7 +151,7 @@ def parse_avfoundation_devices(output: str) -> list[AudioDevice]:
 
 
 def _run_text(run: Callable[..., Any], argv: list[str]) -> str:
-    proc = run(argv, capture_output=True, text=True, check=False)
+    proc = run(argv, capture_output=True, encoding="utf-8", errors="replace", check=False)
     stdout = getattr(proc, "stdout", "") or ""
     stderr = getattr(proc, "stderr", "") or ""
     return f"{stdout}\n{stderr}"

@@ -47,15 +47,15 @@ def _run_voice(args: argparse.Namespace) -> int:
 
     try:
         config_dir, hub_config = load_config_and_dir(args)
+        recorder = Recorder(device=args.device)
+        recorder.ensure_ready()
+
         transcriber = WhisperTranscriber(
             model_size=args.whisper_model,
             device=args.whisper_device,
             language=args.language,
         )
         transcriber.load()
-
-        recorder = Recorder(device=args.device)
-        recorder.ensure_ready()
 
         llm, voice_model, refusal = resolve_voice_llm(
             args.voice_model,
