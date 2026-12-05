@@ -303,12 +303,38 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ---
 
-## p09-recaps — "Previously on" recaps (needs-refine)
+## p09-recaps — "Previously on" recaps
 
-| Phase 5 · implementation · 2 · Antigravity Hydrogen (medium) · depends on h13, c05 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 5 |
+| Role · depth | implementation · 2 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=medium) |
+| Depends on | h13-highlights, c05-memory (also uses c01 character sheets and c03 TTS) |
+| Read | CONTRACTS.md §5.1 (CharacterSheet voice), §5.5 (Highlight), §5.6 (`summary.md` sections), §9.1 `[tts]`, §9.2 (roles), §10; `aigod.studio.tts` (`create_tts_engine`, `TtsEngine.synthesize`, `default_voice`, `studio/tts/audio.py`), `aigod.memory.journal.store.JournalStore.summary_text`, `aigod.studio.characters.store.CharacterStore`, `aigod.core.commands.subtitles` (episode lookup pattern) |
 
-**Objective.** Write a 60–90 s recap script from the last episode's highlights and god summaries, and voice it with the narrator voice.
+**Objective.** Write a 60–90 s "Previously on…" script from an episode's highlights and the gods' summaries, and voice it with the narrator's voice.
+
+**Write scope**: `hub/src/aigod/studio/recaps/**` (new package), `hub/src/aigod/core/commands/recap.py`, `hub/tests/studio/recaps/**`.
+
+**Decisions (Opus refine)**: no LLM wiring (no model config yet): a deterministic template writes the script, behind a `RecapWriter` Protocol so a later WP can plug in an LLM. Output goes into the **source** episode's `exports/`; the next episode's editor places it at its start.
+
+**Spec**
+1. `facts.py`: `RecapFacts` from an episode folder: `episode_id`, the top 5 highlights by score (ties: earlier `start_year`, then `highlight_id`) from `exports/highlights.json` (missing → none), and for each god in `episode.json` `gods` with role `god`: its display name (character sheet `name`, else the id) and the first bullet of its `## Episode <episode_id> …` section in `summary.md` (c05; missing → none). Missing files count as empty, never fatal.
+2. `script.py`: `RecapLine{kind: opener|highlight|god|closer, text}`. `TemplateWriter.write(facts) -> list[RecapLine]`: opener `"Previously, in the world of the gods…"`; one highlight line per highlight, `"In year <start_year>, <title>."` (`"Between year <a> and <b>, …"` when the years differ); one god line per god with a summary bullet, `"<Name>: <bullet without the leading '- '>."`; closer `"And now, the story continues."`. Budget 150–225 words (about 60–90 s at 150 words per minute): drop the lowest-score highlight lines, then god lines, until ≤ 225 words; fewer than 150 is allowed (reported). Text is cleaned (no Markdown, collapsed spaces). A custom writer that raises or returns nothing falls back to the template (logged).
+3. `voice.py`: the narrator is the first enabled identity with role `narrator` in the config; its character sheet `voice` (engine, voice_id, speed, pitch). Without a narrator or sheet: `[tts].engine` with `default_voice(engine)`, speed 1.0, pitch 0. `render_audio(lines, engine, voice) -> (Path, timings)`: one `synthesize` call per line, joined with 0.4 s silence into one mono WAV (resample to the first line's rate with `resample_linear` when rates differ), written atomically to `exports/recap.wav`; `timings` = start and end seconds per line.
+4. Outputs: `exports/recap.md` (the script, one paragraph per line), `exports/recap.json` (`{source_episode_id, words, duration_s, voice: {engine, voice_id}, lines: [{kind, text, start_s, end_s}]}`) and `exports/recap.wav`. All writes atomic.
+5. CLI `aigod recap <episode> [--no-audio] [--engine E]` (episode by id or folder, like `aigod subtitles`): writes the files, prints the paths, word count and duration. `--no-audio` writes only `.md` and `.json` (times null). `--engine` overrides `[tts].engine` (tests use `null`). Exit 1 on `HubError`; an episode with no highlights and no summaries still writes the opener and closer and says so.
+
+**Acceptance** (each a test; temp folders; the `null` TTS engine)
+- Facts: highlight order and top 5; summary bullet parsing for the right episode section; missing files.
+- Template: exact script for a fixed input; the word budget drops highlights first, then gods; the fallback on a raising writer.
+- Voice choice: narrator sheet, no sheet, no narrator.
+- Audio: joined WAV duration = sum of lines + 0.4 s gaps (±10 ms); timings; resampling when rates differ.
+- Outputs and `--no-audio`; CLI with a temp config (E2 tests rule); unknown episode exit 1.
+- `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/recaps`; `make check`.
 
 ---
 
