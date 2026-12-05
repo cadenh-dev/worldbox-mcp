@@ -1,0 +1,214 @@
+{
+  "runs": 4,
+  "excluded_runs": [
+    {
+      "n": 3,
+      "slug": "bench-3",
+      "exit_reason": "timeout"
+    }
+  ],
+  "models": {
+    "mock:<alpha&>": {
+      "points": {
+        "n": 3,
+        "mean": 21.666666666666668,
+        "min": 5,
+        "max": 50,
+        "stddev": 20.138409955990955
+      },
+      "rank": {
+        "n": 3,
+        "mean": 1.6666666666666667,
+        "min": 1,
+        "max": 2,
+        "stddev": 0.4714045207910317
+      },
+      "usd": "0.62",
+      "tool_calls": 8,
+      "errors": 2,
+      "errors_by_code": {
+        "BAD_ARGS": 2
+      },
+      "actions_by_tier": {
+        "cataclysm": 2,
+        "other": 2,
+        "minor": 2,
+        "moderate": 2
+      },
+      "prophecy": {
+        "n": 4,
+        "fulfilled": 2,
+        "hit_rate": 0.5
+      },
+      "runner_stopped": {}
+    },
+    "mock:beta+mock:major": {
+      "points": {
+        "n": 3,
+        "mean": 30,
+        "min": 20,
+        "max": 40,
+        "stddev": 8.16496580927726
+      },
+      "rank": {
+        "n": 3,
+        "mean": 1.3333333333333333,
+        "min": 1,
+        "max": 2,
+        "stddev": 0.4714045207910317
+      },
+      "usd": "0.62",
+      "tool_calls": 8,
+      "errors": 2,
+      "errors_by_code": {
+        "BAD_ARGS": 2
+      },
+      "actions_by_tier": {
+        "cataclysm": 2,
+        "other": 2,
+        "minor": 2,
+        "moderate": 2
+      },
+      "prophecy": {
+        "n": 4,
+        "fulfilled": 2,
+        "hit_rate": 0.5
+      },
+      "runner_stopped": {
+        "episode_budget": 1
+      }
+    }
+  },
+  "by_seat": {
+    "mock:<alpha&>": {
+      "ignis": {
+        "points": {
+          "n": 1,
+          "mean": 10,
+          "min": 10,
+          "max": 10,
+          "stddev": 0.0
+        },
+        "rank": {
+          "n": 1,
+          "mean": 2,
+          "min": 2,
+          "max": 2,
+          "stddev": 0.0
+        },
+        "usd": "0.40",
+        "tool_calls": 4,
+        "errors": 2,
+        "errors_by_code": {
+          "BAD_ARGS": 2
+        },
+        "actions_by_tier": {
+          "cataclysm": 2,
+          "other": 2
+        },
+        "prophecy": {
+          "n": 2,
+          "fulfilled": 2,
+          "hit_rate": 1.0
+        },
+        "runner_stopped": {}
+      },
+      "nix": {
+        "points": {
+          "n": 2,
+          "mean": 27.5,
+          "min": 5,
+          "max": 50,
+          "stddev": 22.5
+        },
+        "rank": {
+          "n": 2,
+          "mean": 1.5,
+          "min": 1,
+          "max": 2,
+          "stddev": 0.5
+        },
+        "usd": "0.22",
+        "tool_calls": 4,
+        "errors": 0,
+        "errors_by_code": {},
+        "actions_by_tier": {
+          "minor": 2,
+          "moderate": 2
+        },
+        "prophecy": {
+          "n": 2,
+          "fulfilled": 0,
+          "hit_rate": 0.0
+        },
+        "runner_stopped": {}
+      }
+    },
+    "mock:beta+mock:major": {
+      "ignis": {
+        "points": {
+          "n": 2,
+          "mean": 35,
+          "min": 30,
+          "max": 40,
+          "stddev": 5.0
+        },
+        "rank": {
+          "n": 2,
+          "mean": 1.5,
+          "min": 1,
+          "max": 2,
+          "stddev": 0.5
+        },
+        "usd": "0.40",
+        "tool_calls": 4,
+        "errors": 2,
+        "errors_by_code": {
+          "BAD_ARGS": 2
+        },
+        "actions_by_tier": {
+          "cataclysm": 2,
+          "other": 2
+        },
+        "prophecy": {
+          "n": 2,
+          "fulfilled": 2,
+          "hit_rate": 1.0
+        },
+        "runner_stopped": {}
+      },
+      "nix": {
+        "points": {
+          "n": 1,
+          "mean": 20,
+          "min": 20,
+          "max": 20,
+          "stddev": 0.0
+        },
+        "rank": {
+          "n": 1,
+          "mean": 1,
+          "min": 1,
+          "max": 1,
+          "stddev": 0.0
+        },
+        "usd": "0.22",
+        "tool_calls": 4,
+        "errors": 0,
+        "errors_by_code": {},
+        "actions_by_tier": {
+          "minor": 2,
+          "moderate": 2
+        },
+        "prophecy": {
+          "n": 2,
+          "fulfilled": 0,
+          "hit_rate": 0.0
+        },
+        "runner_stopped": {
+          "episode_budget": 1
+        }
+      }
+    }
+  }
+}

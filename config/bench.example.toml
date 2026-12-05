@@ -1,0 +1,10 @@
+bench_id = "pantheon-2"
+scenario = "last_pantheon"
+repeats = 2
+rotate = true
+max_wall_s = 3600
+seeds = []  # Recorded only. WorldBox cannot apply a seed.
+
+[seats]
+ignis = "openai:CHOOSE_MODEL"
+mira = "deepseek:CHOOSE_MODEL"
