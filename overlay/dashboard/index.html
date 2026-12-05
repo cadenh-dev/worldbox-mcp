@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>AI God — Control Dashboard</title>
     <link rel="stylesheet" href="./dashboard.css">
+    <link rel="stylesheet" href="./human.css">
   </head>
   <body>
     <header class="topbar">
@@ -84,6 +85,66 @@
         </section>
       </aside>
 
+      <section id="human-panel" class="panel panel-human" aria-labelledby="heading-human">
+        <div class="panel-header">
+          <h2 id="heading-human">Act as god</h2>
+          <span id="human-tools-meta" class="panel-meta">Waiting for token</span>
+        </div>
+
+        <form id="human-form" class="human-grid" novalidate>
+          <div class="human-controls">
+            <label class="human-field">
+              <span class="human-label">Tool</span>
+              <select id="human-tool-select" class="select human-select" disabled>
+                <option value="">Loading tools…</option>
+              </select>
+            </label>
+
+            <div class="human-meta-row">
+              <span id="human-tool-kind" class="badge badge-muted" hidden></span>
+              <span id="human-tool-price" class="badge badge-muted" hidden></span>
+            </div>
+
+            <p id="human-tool-desc" class="human-desc">Enter a dashboard token to load tools.</p>
+
+            <label class="human-field" for="human-args-input">
+              <span class="human-label">Args (JSON)</span>
+              <textarea
+                id="human-args-input"
+                class="input human-textarea"
+                rows="6"
+                spellcheck="false"
+              >{}</textarea>
+            </label>
+
+            <div id="human-args-error" class="human-inline-error" role="alert" hidden></div>
+
+            <label id="human-intent-field" class="human-field" for="human-intent-input" hidden>
+              <span class="human-label">Intent (optional)</span>
+              <input
+                id="human-intent-input"
+                type="text"
+                maxlength="300"
+                placeholder="Reason recorded in the decision log…"
+                class="input human-intent-input"
+              >
+            </label>
+
+            <div class="human-actions">
+              <button id="human-run-btn" type="submit" class="btn btn-primary" disabled>Run</button>
+            </div>
+          </div>
+
+          <div class="human-result-pane">
+            <div class="human-result-header">
+              <span class="human-label">Result</span>
+              <span id="human-result-badge" class="badge badge-muted" hidden></span>
+            </div>
+            <pre id="human-output" class="human-output">No action run yet.</pre>
+          </div>
+        </form>
+      </section>
+
       <section class="panel panel-events" aria-labelledby="heading-events">
         <div class="panel-header">
           <h2 id="heading-events">Live Event Feed</h2>
@@ -141,5 +202,6 @@
     </div>
 
     <script type="module" src="./dashboard.js"></script>
+    <script type="module" src="./human.js"></script>
   </body>
 </html>
