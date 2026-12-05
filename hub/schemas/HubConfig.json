@@ -60,6 +60,25 @@
       "title": "GamePaths",
       "type": "object"
     },
+    "HubRunnerConfig": {
+      "additionalProperties": false,
+      "description": "Optional `[runner]` in `config/hub.toml`.",
+      "properties": {
+        "episode_budget_usd": {
+          "default": 0.0,
+          "minimum": 0,
+          "title": "Episode Budget Usd",
+          "type": "number"
+        },
+        "models_file": {
+          "default": "models.toml",
+          "title": "Models File",
+          "type": "string"
+        }
+      },
+      "title": "HubRunnerConfig",
+      "type": "object"
+    },
     "HubServer": {
       "additionalProperties": false,
       "description": "`[hub]` in `config/hub.toml`.",
@@ -125,7 +144,7 @@
     },
     "ObsConfig": {
       "additionalProperties": false,
-      "description": "`[obs]` in `config/hub.toml`.",
+      "description": "`[obs]` in `config/hub.toml`.\n\n`scenes` (`[obs.scenes]`, CONTRACTS.md section 9.1) maps a preset name\n(`main`, `map`, `credits`) to an OBS scene name. An empty map means a\ncaller passes raw OBS scene names.",
       "properties": {
         "enabled": {
           "title": "Enabled",
@@ -135,6 +154,17 @@
           "minLength": 1,
           "title": "Password Env",
           "type": "string"
+        },
+        "scenes": {
+          "additionalProperties": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "propertyNames": {
+            "minLength": 1
+          },
+          "title": "Scenes",
+          "type": "object"
         },
         "url": {
           "minLength": 1,
@@ -254,6 +284,17 @@
     },
     "obs": {
       "$ref": "#/$defs/ObsConfig"
+    },
+    "runner": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HubRunnerConfig"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
     },
     "snapshots": {
       "$ref": "#/$defs/SnapshotsConfig"

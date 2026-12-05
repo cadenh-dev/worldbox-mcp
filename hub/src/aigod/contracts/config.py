@@ -79,11 +79,19 @@ class SnapshotsConfig(ContractModel):
 
 
 class ObsConfig(ContractModel):
-    """`[obs]` in `config/hub.toml`."""
+    """`[obs]` in `config/hub.toml`.
+
+    `scenes` (`[obs.scenes]`, CONTRACTS.md section 9.1) maps a preset name
+    (`main`, `map`, `credits`) to an OBS scene name. An empty map means a
+    caller passes raw OBS scene names.
+    """
 
     enabled: bool
     url: str = Field(min_length=1)
     password_env: str = Field(min_length=1)
+    scenes: dict[Annotated[str, Field(min_length=1)], Annotated[str, Field(min_length=1)]] = Field(
+        default_factory=dict
+    )
 
 
 class TtsConfig(ContractModel):
@@ -134,6 +142,13 @@ class TimectlConfig(ContractModel):
     auto_apply_every_s: float = Field(default=30, gt=0, allow_inf_nan=False)
 
 
+class HubRunnerConfig(ContractModel):
+    """Optional `[runner]` in `config/hub.toml`."""
+
+    episode_budget_usd: float = Field(default=0.0, ge=0, allow_inf_nan=False)
+    models_file: str = "models.toml"
+
+
 class HubConfig(ContractModel):
     """`config/hub.toml`."""
 
@@ -146,6 +161,7 @@ class HubConfig(ContractModel):
     tts: TtsConfig
     images: ImagesConfig
     timectl: TimectlConfig = Field(default_factory=TimectlConfig)
+    runner: HubRunnerConfig | None = None
 
 
 class ManaPool(ContractModel):

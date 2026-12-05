@@ -1,0 +1,19 @@
+{
+  "additionalProperties": false,
+  "description": "Optional `[runner]` in `config/hub.toml`.",
+  "properties": {
+    "episode_budget_usd": {
+      "default": 0.0,
+      "minimum": 0,
+      "title": "Episode Budget Usd",
+      "type": "number"
+    },
+    "models_file": {
+      "default": "models.toml",
+      "title": "Models File",
+      "type": "string"
+    }
+  },
+  "title": "HubRunnerConfig",
+  "type": "object"
+}

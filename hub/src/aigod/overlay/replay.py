@@ -50,10 +50,11 @@ def load_replay(path: str | Path) -> list[Scheduled]:
     scheduled: list[Scheduled] = []
     order = 0
     try:
-        text = file_path.read_text(encoding="utf-8-sig")
+        text = file_path.read_bytes().decode("utf-8-sig")
     except OSError as exc:
         raise HubError(HubErrorCode.BAD_ARGS, f"could not read replay file: {file_path}") from exc
-    for number, line in enumerate(text.splitlines(), start=1):
+    for number, raw_line in enumerate(text.split("\n"), start=1):
+        line = raw_line.removesuffix("\r")
         if line.strip() == "":
             continue
         record = _parse_line(line, number)

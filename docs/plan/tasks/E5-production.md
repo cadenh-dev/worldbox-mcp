@@ -134,12 +134,38 @@ Phase 2 WPs (p01, p02, p12) are fully specified. Phase 3+ WPs are **needs-refine
 
 ---
 
-## p07-thumbnails — Thumbnails and map atlas (needs-refine)
+## p07-thumbnails — Thumbnails and map atlas
 
-| Phase 3 · implementation · 2 · Antigravity Hydrogen (medium) · depends on g10, g11, c02 |
-|---|
+| Field | Value |
+|---|---|
+| Phase | 3 |
+| Role · depth | implementation · 2 |
+| Target | Antigravity · Gemini 4 Hydrogen (thought_level=medium) |
+| Depends on | g10-camera-director, g11-ui-layers, c02-image-engine, h13-highlights |
+| Read | CONTRACTS.md §2.9 (camera), §2.10 (UI), §4.1, §5.1, §5.5, §10; docs/upstream/worldbox-mcp/command-reference.md (`screenshot`) |
 
 **Objective.** End-of-episode political map (full size, kingdom layer on, UI hidden) and a 1280×720 thumbnail composed with Pillow: best highlight screenshot + the two most active gods' portraits + a short title.
+
+**Write scope**: `hub/src/aigod/studio/thumbnails/**` (`compose.py`, `capture.py`, `__init__.py` exists), `hub/src/aigod/core/commands/thumbnail.py`, `hub/tests/studio/thumbnails/**`.
+
+**Spec**
+1. `compose.py` (pure, no bridge): `compose_thumbnail(screenshot: bytes, gods: list[GodArt], title: str) -> bytes` returns a 1280×720 PNG. The screenshot is scaled to cover and center-cropped; a dark gradient over the bottom 40 %; up to two round portraits (about 260 px) at the bottom left and bottom right, each with a 6 px ring in the god's `color_hex`; a god without a portrait file gets a filled `color_hex` disc (CONTRACTS 5.1 fallback); the title (1..60 chars, at most 2 lines, word-wrapped, centered, white with a dark outline) between them, font from `ImageFont.load_default(size=...)` (Pillow ≥ 10.1; no font files). `GodArt = {god_id, name, color_hex, portrait_path: Path | None}`. Deterministic: the same inputs give the same bytes. Bad screenshot bytes or a decompression bomb → `BAD_ARGS` (as c02 handles it).
+2. `capture.py` (async, uses the bridge port only):
+   - `capture_atlas(bridge) -> bytes`: read `aigod_ui_get` and `aigod_camera_get`; set `main_hidden=true` and `layers={"kingdoms": true}`; `aigod_camera_fit_world(duration_s=0.5)`; wait `SETTLE_S` (1.0 s, a module constant the tests patch); `screenshot(max_dimension=0, format="png")`; then always restore the previous UI state (`main_hidden` and every layer) and camera (`aigod_camera_move` to the saved x, y, zoom with `duration_s=0`) in `finally`.
+   - `capture_highlight(bridge, x, y) -> bytes`: same save and restore; UI hidden, all map layers off; `aigod_camera_move(x, y, duration_s=0)`; settle; `screenshot(max_dimension=1920, format="jpg")`.
+   - Read the image bytes from the bridge result the way the fake bridge's `screenshot` handler returns them (look at `hub/tests/fakes/` and `aigod.bridge.client`; do not depend on unmerged h04 code). Bridge errors pass through as `HubError`.
+3. Choosing content (pure helpers, tested): the best highlight is the first entry of `exports/highlights.json` that has `x` and `y` (if the file is missing, build highlights with `aigod.highlights` from `events.jsonl`); none → `NOT_FOUND` "no highlight with a place". The two most active gods: most `ok` ActionRecords in `decisions.jsonl` (ties by god_id), only ids with a character sheet or a gods.toml entry; names and colors from `CharacterStore` (c01), else the god id and a neutral grey. Title: `--title` or the highlight's `title`, cut to 60 chars on a word boundary.
+4. CLI `aigod thumbnail <episode> [--title TEXT] [--no-atlas]` (module discovered by the CLI loader; do not edit cli.py): connects to the bridge from hub config like the other bridge CLI commands, captures, composes, writes `episodes/<id>/images/thumbnail.png` and (unless `--no-atlas`) `images/atlas.png` atomically. Prints the paths. Exit 1 with a clear message on `HubError`.
+
+**Acceptance** (each a test; fake bridge and synthetic images only)
+- compose: output 1280×720 PNG; deterministic bytes; portrait and color-disc fallback; 0, 1 or 2 gods; long title wraps to 2 lines and is cut; bad bytes → `BAD_ARGS`.
+- capture: the exact call order and args for atlas and highlight; UI and camera restored after success and after a screenshot error (patched `SETTLE_S`).
+- content: best highlight with a place; missing highlights.json builds them; most active gods and ties; `NOT_FOUND` without a placed highlight.
+- CLI end to end with the fake bridge: both files written.
+- `make check` passes.
+- Live (LIVE_TESTS row, human): the atlas shows the whole map with kingdom colors and no UI; the thumbnail looks right.
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/thumbnails`; `make check`.
 
 ---
 
