@@ -230,7 +230,7 @@ Later-phase WPs (Phase 3+) have shorter sections. Before their wave launches, Op
 
 Snapshot for the next orchestrator. STATUS.md stays the tracker. Delete this section (keep §9) once its queue is done.
 
-**Repository.** `ai-god-plan` at or after `9b446a7` (r05 merge), clean. Nothing pushed (the user has not asked). Last green `make check`: 3455 py, 557 C# (after p09); a check after the r05 merge was still running at handoff, so run `make check` first. AiGodBridge last deployed 21:02 with g03; no C# merged since. Before `make deploy`, check WorldBox is not running. Known flaky test: a World Bible history test (`hub/tests/memory/bible/test_bible_service.py`) failed once under load and passed on rerun; and WinError 10055 (socket buffers) can hit `test_images_backends.py` when several suites run at once; rerun alone.
+**Repository.** `ai-god-plan` at or after `9b446a7` (r05 merge), clean. Nothing pushed (the user has not asked). Last green `make check`: 3521 py, 557 C# (after the r05 merge). AiGodBridge last deployed 21:02 with g03; no C# merged since. Before `make deploy`, check WorldBox is not running. Known flaky test: a World Bible history test (`hub/tests/memory/bible/test_bible_service.py`) failed once under load and passed on rerun; and WinError 10055 (socket buffers) can hit `test_images_backends.py` when several suites run at once; rerun alone.
 
 **Progress.** 83 WPs: 71 merged (53 Python/web accepted, 18 C# accepted-build), 4 in flight (below), 8 not started. Nothing is live-verified: the game has never been started with our mods; f05 and every LIVE_TESTS row are open.
 
@@ -244,7 +244,6 @@ Snapshot for the next orchestrator. STATUS.md stays the tracker. Delete this sec
 | l01-books-authoring | Kiro Gate 1 (builder done, d582bc3, only 9 tests) | `6baf685d-aea4-4eaf-8e30-6801f7d31877` | wp/l01-books-authoring | If K3 fails on coverage: Codex fix round for the missing tests. Then Sonnet, merge |
 | p05-timelapse | build (Mistral DeepSeek) | `5ac93bb3-496b-4c3b-9976-b50d605ff788` | wp/p05-timelapse | Kiro, Sonnet, merge |
 | r06-champions | build (Mistral DeepSeek) | `7044c665-5682-4314-a62d-0779966fc24b` | wp/r06-champions | Kiro, Sonnet with the money-safety check (pipeline pricing only), merge |
-| r05-scenarios | merged 9b446a7 | – | – | confirm `make check`, mark accepted in STATUS, delete `wp/r05-scenarios` and its worktree |
 
 **Not started (needs-refine unless noted).** r07 human-god panel (o06 merged: ready to spec; Mistral GLM). l03 wiki export (needs l01). v01 benchmark (r05 merged: ready to spec; tier A Codex; also needs O-03 models). a01-a04 audience: a design unit finished; its full proposal is in thread `thread:delegated-task:command%3Amcp%3Accec8100-389b-4847-84f1-d4cb8235d84d%3Adelegate-task%3Ab5a17115-5ebe-4435-a64e-e4e405b817ae` (WP sections, CONTRACTS additions, dependency findings) and is blocked on the user decisions below. x03 GPU packaging (dependency change: user). f05 (human).
 
@@ -265,7 +264,6 @@ Read, in order: AGENTS.md; docs/plan/HANDOFF.md (all of it, especially §2 routi
 Standing user rules are in HANDOFF §8 (models, caps, off-peak gate, Claude Zach only, no pushes, no game/Steam/OBS, wind-down state). Follow them.
 
 Start with the §8 queue:
-- r05: confirm make check, mark accepted, clean its branch.
 - r03, l01: read their Kiro threads (ids in §8); continue Gate 2 / fix rounds / merge as §8 says. r03 needs the money-safety review.
 - p05, r06: read their builder threads; when done, Kiro Gate 1, Sonnet Gate 2, merge.
 - Do not start new builds unless the user lifts the wind-down. If they do: spec r07 and v01 (ready), then the audience WPs once the user answers the decisions in §8.
