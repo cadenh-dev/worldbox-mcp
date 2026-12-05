@@ -6,7 +6,8 @@
         "all",
         "subtitle",
         "chart",
-        "title_card"
+        "title_card",
+        "poll"
       ],
       "title": "ClearTarget",
       "type": "string"

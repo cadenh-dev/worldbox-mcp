@@ -41,6 +41,7 @@ ROLE_GROUPS: dict[Role, frozenset[str]] = {
             "memory",
             "camera",
             "snapshots",
+            "audience",
         }
     ),
     Role.narrator: frozenset(
@@ -77,6 +78,7 @@ ROLE_GROUPS: dict[Role, frozenset[str]] = {
             "camera",
             "snapshots",
             "lore",
+            "audience",
         }
     ),
 }
