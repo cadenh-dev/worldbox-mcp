@@ -1,87 +1,91 @@
-# Next session prompt (session 7: live tests on another computer)
+# Next session prompt (session 8: Windows build round)
 
-Paste the block below into a new orchestrator thread on the other computer. It is self-contained.
+Paste the block below into a new orchestrator thread on the Windows build PC (DESKTOP-BQN5VN2). It is self-contained. After this round, the merged results go back to the Linux PC (CadenCachy) for live checks.
 
 ```text
-You are the orchestrating agent for the "AI God for WorldBox" project, now on a
-different computer from the Windows build PC (DESKTOP-BQN5VN2). This session is the
-user's LIVE_TESTS pass. You route work and run review gates; you do not build WPs.
+You are the orchestrating agent for the "AI God for WorldBox" project on the Windows
+build PC (DESKTOP-BQN5VN2). This session is a BUILD ROUND: refine, build, review and
+merge the follow-up work packages from the session 7 live pass, with the full model
+fleet. You route work and run review gates; you do not build WPs.
 
 REPO
 - https://github.com/cadenh-dev/worldbox-mcp, integration branch `ai-god-plan`
-  (head 40584b7 or newer, pushed 2026-12-05). Never base work on or push to `main`.
-- First time on this computer: `git clone https://github.com/cadenh-dev/worldbox-mcp`
-  then `git switch ai-god-plan`. Otherwise: `git fetch` then `git switch ai-god-plan && git pull`.
-- The working tree must be clean before any delegated launch.
+  (pushed 2026-12-06 from the Linux PC; includes the session 7 STATUS, HANDOFF §9 and
+  tasks/X-followups.md changes). Never base work on or push to `main`.
+- `git fetch` then `git switch ai-god-plan && git pull`. The working tree must be
+  clean before any delegated launch.
 
 READ FIRST, IN THIS ORDER
 1. AGENTS.md
-2. docs/plan/HANDOFF.md, the whole file. §1.1 and the §2 route ids were checked on
-   the Windows PC: re-check this computer's prerequisites and read live targets with
-   orchestrator_capabilities before any launch. §9 lessons, including the "Session 6"
-   entry (review units must work only in their own worktree; never name the main
-   checkout as the place to work).
-3. docs/plan/STATUS.md "Last update" (session 6).
-4. docs/plan/LIVE_TESTS.md (all rows; new in session 6: x14, x15, h17).
-5. docs/plan/DECISIONS.md: D-17 (Windows and Linux), D-18 (local subscription
-   harnesses), D-19 (Option A for loads), the O-03 answer sheet.
-Also run the session-kickoff skill and the subagent-orchestrator skill if this
-computer has them, as the user's global instructions say.
+2. docs/plan/HANDOFF.md, the whole file, especially §2 routes and §9 lessons including
+   the new "Session 7" entries (T3 subagents only; tokens are local labels; the TTS
+   extra and `uv run`; Antigravity MCP; fixture write scope).
+3. docs/plan/STATUS.md "Last update" (session 7) and the x16-x21 rows.
+4. docs/plan/tasks/X-followups.md: "x16", "x17" (merged) and "Session 7 follow-ups".
+5. docs/plan/DECISIONS.md: D-17, D-18, D-19, the O-03 answer sheet.
+Run the session-kickoff skill and the subagent-orchestrator skill, as the user's
+global instructions say. Read live targets with orchestrator_capabilities before any
+launch; on this PC Claude Zach and Kiro should be available again (re-check).
 
-STATE (2026-12-05, end of session 6)
-- 98 WPs: 77 merged hub/web, 19 merged C# waiting for live checks (accepted-build),
-  f05 live-verified, x03 not started (user: later). make check on ai-god-plan:
-  4427 py, 574 C#. Nothing running.
-- Session 6 merged x14 (runner gods hear the human, god_spoke 45), x15 (religion.json
-  persistence, no duplicate religion_adopted on a load, regen high-water mark), and
-  h17 (gods and a04 command mode through local CLI harnesses: runner.mode cli_mcp or
-  mcp_external, models.toml adapter "cli"). No C# changed since g15; the deployed DLL
-  on the Windows PC is g15's.
-- Live-verified earlier (session 4): f05, h16b, x13, a04 say mode. a01-a03 deferred
-  (no stream accounts).
-- User decisions: AI gods run on local CLI/MCP harnesses on the user's subscription,
-  not API keys (D-18). O-03 sheet is still blank: the user fills it in now that h17 is
-  merged, with conservative think_every_s (300 s or more) and max_parallel = 1.
-- Deferred until after this LIVE_TESTS pass (do not start them unasked): x03, Windows
-  `make deploy` (UnlockEverything Linux default path), 16:9 overlay centering,
-  auto-director champion follow, mid-action cancel refund, Windows bible test flake,
-  tasks/X-followups.md LOWs, the h17 and x15 review LOWs in STATUS, an optional
-  world-id fix for D-19.
+STATE (2026-12-06, end of session 7 on the Linux PC)
+- make check on ai-god-plan: 4451 py, 574 C#. No C# changed since g15.
+- Merged in session 7: x16-overlay-fit (overlay clipped on windows larger than
+  1920x1080; now centered and fitted) and x17-camera-zoom-scale ([director]
+  zoom_scale, default 1.25). Both were reviewed by the parent only (no Kiro or Claude
+  Zach on the Linux PC). Optional: a Sonnet re-review of both diffs here
+  (git diff 43d386d..0f3542b and 5fe05d3..d035b8e).
+- Live results so far are in STATUS (h17, h16b, r08, x14 rows). The C# livechecks
+  (f04, g01-g15) and several hub rows are still open; they run on the Linux PC.
+- The user picked these models for gods: ignis = local Claude CLI (Haiku 5.5,
+  cli_mcp); mira = on-demand (mcp_external) driven from a chat thread.
 
 THE JOB
-1. Check this computer: OS, Python 3.12 + uv, .NET SDK (~/.dotnet), GNU make,
-   WorldBox path and version, BepInEx 5 + WorldBoxBridge 0.6.0 installed, and on
-   Linux the Steam launch option `./run_bepinex.sh %command%` (HANDOFF §9). Run
-   `make check` once. Report what is missing; do not install system software unasked.
-2. Deploy: only after confirming WorldBox is not running (Linux:
-   `ps -eo comm | grep -x worldbox`; Windows: tasklist). `make deploy` from this
-   checkout; verify the deployed DLL hash matches the build.
-3. When the user sends the filled O-03 sheet: write the git-ignored config files
-   (config/gods.toml, config/models.toml, config/hub.toml [runner]) from the
-   examples. Never write keys or tokens into files; tokens stay in environment
-   variables (AIGOD_TOKEN_<ID>, AIGOD_DASHBOARD_TOKEN). Help the user create the god
-   profile once: `CLAUDE_CONFIG_DIR=<folder> claude /login` (subscription login, no
-   --bare). Start with the h17 live row (3-wake cap) before any long episode.
-4. Guide the LIVE_TESTS pass row by row. The user runs the game; you never start
-   WorldBox, Steam or OBS. Record each result in STATUS (C# rows become
-   accepted-live) and LIVE_TESTS, and commit after each batch.
-5. Batch real in-game findings with the deferred list into proposed follow-up WPs
-   (tier, target, which need a user decision). Do not launch unasked. When the user
-   picks WPs: draft them in a tasks file, commit contract text first, then follow
-   HANDOFF exactly (briefs §3, Kiro Gate 1 with the builder's report pasted, Sonnet
-   Gate 2, Opus second review in parallel for money-safety or shared-interface WPs,
-   fix rounds as new delegate_task units, merge commit, make check, STATUS after
-   every launch, gate and merge).
+1. Ask the user which of the drafted follow-ups to build now (all are needs-refine):
+   - x18-cli-token-usage (USER REQUEST, do first): the dashboard must show token usage
+     for subscription (cli_mcp) gods too. Parse the `claude -p --output-format json`
+     result (usage, total_cost_usd as a notional "not billed" value, num_turns,
+     modelUsage) per wake; extend /api/costs and the dashboard cost panel.
+   - x19-god-thoughts: show the gods' `intent` text (overlay card thought; optional
+     in-game bubble through the existing g12 marker). User picks the variant.
+   - x20-ingame-god-faith-ui (C#, tier A): patron god and worshipping gods in
+     WorldBox's own kingdom/religion windows. Needs a scope decision and GAME_API
+     research.
+   - x21-nml-listing: decision only (BepInEx plugins do not show in WorldBox "Manage
+     Mods"; expected). Ask before any work.
+   - The older deferred list in STATUS (x03, mid-action cancel refund, Windows bible
+     flake, X-followups LOWs, the h17/x15 review LOWs, optional D-19 world-id fix,
+     UnlockEverything Linux default path for Windows `make deploy`).
+2. For each picked WP: expand it (HANDOFF §6), commit contract text first, then
+   follow HANDOFF exactly: brief (§3), Kiro Gate 1 with the builder's report pasted,
+   Sonnet Gate 2, Opus second review in parallel for money-safety or shared-interface
+   WPs (x18 touches the shared ApiCost contract), fix rounds as new delegate_task
+   units, merge commit, make check, STATUS after every launch, gate and merge.
+   Contract-model WPs put hub/schemas/** and hub/tests/fixtures/contracts/** in scope.
+3. When the round is done: update STATUS "Last update", add LIVE_TESTS rows for every
+   merged WP that needs the game or a browser, and write docs/plan/NEXT_SESSION.md for
+   the next Linux live pass. Push ai-god-plan only when the user asks.
 
 RULES
+- Every subagent is a T3 subagent (delegate_task), never the native Agent tool.
 - Do not start WorldBox, Steam or OBS. Never read the real WorldBoxBridge.cfg or
   stats.s3db. Do not add dependencies. Push only when the user asks; never to main.
-- Delegated Claude units run on Claude Zach only (if this computer's T3 has it);
-  never Claude Caden for subtasks. If routes differ here, ask before swapping targets.
+- Claude subtasks run on Claude Zach only; never Claude Caden. If routes differ from
+  HANDOFF §2, ask before swapping targets.
 - Known flaky tests: tests/studio/music/test_music_service.py::test_follow_ticks_periodically,
   tests/audience/voting/test_voting_service.py::test_voting_service_consumes_audience_messages_and_shuts_down,
   tests/memory/bible/test_bible_service.py on Windows. Rerun before calling a failure real.
 - Contract changes regenerate hub/schemas (on Windows judge with
   `git diff --ignore-cr-at-eol`).
-- Start by reporting the step 1 check results, then wait for the user.
+- Start by reporting the live targets and asking which WPs to build.
 ```
+
+## Back on the Linux PC (session 9, live pass continued)
+
+Things that exist only on the Linux PC and are not in git:
+- `config/gods.toml`, `config/models.toml` (O-03 answers) and the session config copy `data/s7/config/` with episodes under `data/s7/episodes/`.
+- Hub tokens in `data/s7/tokens.env` (0600). The Claude Code local-scope MCP entry `aigod-mira` holds mira's token from that file; start the hub with `. data/s7/tokens.env` so it matches.
+- God portraits (Antigravity test images) in `data/s7/data/gods/{ignis,mira}/portraits*`.
+- The hub's venv has the `tts` extra; start the hub with `uv run --locked --extra tts aigod serve --config-dir ../data/s7/config [--episode …]`.
+- Portrait generator bake-off (ComfyUI on ROCm, `~/AI/ComfyUI`): research unit started 2026-12-06; the setup and bake-off are not started. Keep the best 1–2 models, delete the rest.
+
+Live pass order there: pull, `make deploy` (game closed), C# livechecks (f04 first, with the game closed; then g01-g15 in a fresh larger world with several kingdoms and religions), then the hub rows in STATUS "Open live parts", then the new rows from the Windows round.

@@ -298,3 +298,48 @@ Live finding (session 7): on a window larger than 1920x1080 the up-scaled stage 
 | Write scope | `hub/src/aigod/director/**`, `hub/src/aigod/contracts/config.py` (HubConfig: new optional `director` section), `hub/schemas/**` (regenerated), `config/hub.toml` (add the commented section), `hub/tests/director/**`, `hub/tests/contracts/**` |
 
 User request (session 7): the auto camera's shots are too close. CONTRACTS 9.1 `[director] zoom_scale` (default 1.25 when absent; finite, 0.5..3.0). Every event shot (EVENT_ZOOMS, PREFIX_ZOOMS, DEFAULT_ZOOM) and the speech shot (SPEECH_ZOOM) is multiplied by zoom_scale and capped at WIDE_ZOOM; the whole-map shot stays WIDE_ZOOM. The base table in shots.py stays as written (the scale is applied when a shot is built). Tests: default 1.25 gives speech 20, king_killed 25, default 35, kingdom_destroyed 60 (capped); zoom_scale 1.0 gives today's numbers; out-of-range or non-finite values are a config error; a hub.toml without the section loads. Acceptance: make check (schemas regenerated, no drift).
+
+## Session 7 follow-ups (2026-12-06, Linux PC live pass) — drafts, `needs-refine`
+
+The orchestrator expands each section before launch (HANDOFF §6) and commits any contract text first. User direction: build these on the Windows PC with the full model fleet, then bring them back to the Linux PC for live checks.
+
+### x18-cli-token-usage — Record god token usage for subscription harness turns (user request)
+
+| Field | Value |
+|---|---|
+| Depth | 3 |
+| Target | to route (hub + dashboard; shared contract) |
+| Depends on | h17, o06 |
+| State | needs-refine |
+
+Problem: a `cli_mcp` wake writes `runner_usage.jsonl` `{god_id, model, usd_delta: "0"}` only. `GET /api/costs` and the dashboard cost panel read tokens from `decisions.jsonl` (API-mode gods), so subscription gods show no usage. The `claude -p --output-format json` result already carries `usage` (input_tokens, cache_creation_input_tokens, cache_read_input_tokens, output_tokens), `total_cost_usd` (a notional price, not billed on a subscription), `num_turns` and `modelUsage` (per model). Want: per wake, parse that result and record tokens (and the notional USD, labelled as not billed); the dashboard shows per god tokens in/out/cache and wakes, also for subscription gods, with a "subscription (not billed)" marker. Decide in refine: where it is stored (extra optional fields on the runner_usage line vs a new `harness_usage.jsonl`), the `ApiCost` additions (CONTRACTS §12; e.g. `tokens_cache_read`, `notional_usd`, `billing: api|subscription`, `wakes`), and what other harnesses report (codex/kiro/vibe/opencode: unknown, record nothing). Keep money safety untouched: notional USD never counts toward any budget. `mcp_external` gods: the hub cannot see their usage; show "external".
+
+### x19-god-thoughts — Show what the gods think
+
+| Field | Value |
+|---|---|
+| Depth | 2–3 |
+| Target | to route (overlay; optional hub) |
+| Depends on | o08, h05 (intent), g12 (optional) |
+| State | needs-refine; user decision on the variants |
+
+Every acting tool takes an optional `intent` (CONTRACTS §4.1); runner gods fill it ("Lone Grifeth empire is too calm; drop one dragon beside King Cevador…"), but nothing shows it. Variants: (a) overlay: the latest intent as a short thought line or bubble on the god's card (o08 already receives the last actions); (b) in game: a short thought bubble at the action's tile through the existing g12 `aigod_marker_show` bubble (hub-side only, no C#). Also: tell external gods (mcp_external prompts) to always pass `intent`.
+
+### x20-ingame-god-faith-ui — God and faith in WorldBox's own windows (C#)
+
+| Field | Value |
+|---|---|
+| Depth | 4 |
+| Target | to route (tier A C#) |
+| Depends on | f04, g15, r08 |
+| State | needs-refine; user decision (scope) |
+
+User question: the mod adds nothing to the game's own UI about gods and faith. Proposal: a line "Patron god: <name>" in the kingdom window and "Worshipped by: <gods>" in the religion window, fed by a new bridge command the hub calls when patrons or religions change; optional small in-game god panel (portrait, mana) as an alternative to the OBS overlay. Needs GAME_API research (window classes, Harmony patch points) and live checks only.
+
+### x21-nml-listing — Show the mods in WorldBox "Manage Mods" (decision)
+
+AiGodBridge and UnlockEverything are BepInEx plugins, so WorldBox's mod manager (NeoModLoader, `worldbox/Mods/`) does not list them. Expected behavior. Options: leave as is (default), or package a NeoModLoader stub/info mod. Ask the user before any work.
+
+### Not WPs (local Linux PC tasks)
+
+- Portrait generator bake-off: ComfyUI on ROCm (RX 7900 XTX 24 GB) in `~/AI/ComfyUI`, outside the repo; setups FLUX.2 [klein] + pixel LoRA, Qwen-Image + Qwen-Image-Edit, SDXL + Pixel Art XL baseline; one shared pixelate post-step; outputs into `data/gods/<id>/portraits_src/`; keep the best 1–2 models, delete the rest. Research unit ran 2026-12-06 (see STATUS).
