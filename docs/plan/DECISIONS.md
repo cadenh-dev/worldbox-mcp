@@ -76,6 +76,30 @@ The hub, the plugin build and the live setup must work on Windows and Linux PCs 
 | O-07 | Video formats to prioritize first (long documentary, Shorts, live stream) | long documentary first | phase order of p05–p11 |
 | O-08 | ~~Web-research target `antigravity:gemini-3.8-flash` is not offered~~ **Resolved 2026-12-03:** web research goes to `antigravity:gemini-4-hydrogen` (routing policy updated) | – | none |
 
+## O-03 answer sheet (to fill in by the user; added 2026-12-05, session 6)
+
+Fill in every `<…>`. The orchestrator copies the answers into the git-ignored config files (`config/gods.toml`, `config/models.toml`, `config/hub.toml`); keys go only into environment variables, never here. Field rules are in CONTRACTS.md §9.1, §9.2, §9.4, §9.5 and §9.6.
+
+1. **Episode cost cap** (hub.toml `[runner] episode_budget_usd`, USD, > 0; the runner refuses to start at 0): `<e.g. 5.00>`
+2. **Per-god models and budgets** (gods.toml `runner = {…}`; one row per runner god; `budget_usd` > 0; the sum may exceed the episode cap, the cap still wins):
+
+   | god_id | routine_model (`<provider>:<model>`) | major_model (used for `prophesy`, `start_war`, `end_war` and major events) | budget_usd | think_every_s |
+   |---|---|---|---|---|
+   | ignis | `<…>` | `<…>` | `<…>` | `<20>` |
+   | mira | `<…>` | `<…>` | `<…>` | `<20>` |
+   | director | `<…>` | `<…>` | `<…>` | `<20>` |
+
+3. **Model table** (models.toml, one entry per model id named above):
+
+   | model id | adapter (`openai` = OpenAI-compatible, or `anthropic`) | api_key_env (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`) | base_url (openai adapter only) | max_input_tokens | input_usd_per_million | output_usd_per_million | disable_thinking? | output_token_parameter? |
+   |---|---|---|---|---|---|---|---|---|
+   | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` |
+
+   Prices: the provider's highest applicable rate (the runner reserves the worst case).
+4. **Voice command mode (a04)**: the models.toml id for `aigod voice --mode command --voice-model <id>`: `<…>` (may be one of the models above).
+5. **Benchmark (v01)**, optional now: `bench.toml` `[seats]` (god_id → model id, or `{routine, major}`) and `repeats` (1..50): `<…>`. The bench cap is `episode_budget_usd × runs`.
+6. **Keys set on this PC** (names only, as user environment variables): `<e.g. DEEPSEEK_API_KEY, ANTHROPIC_API_KEY>`.
+
 ## O-09 Open: new episode replay and game session id (2026-12-04)
 - A new episode starts reading the chronicle from cursor 0, so up to 5000 older lines reach overlays and chapters on the first polls. Kept for now (the fake-world tests rely on it). Revisit after the first live runs: if stale events show, a new episode starts at the ring tail.
 - Game-restart detection uses the probe `aigod_events_since(cursor = saved - 1, limit = 1)`. A restart whose new head already passed the saved cursor cannot be seen from the chronicle alone; a boot or session id in `aigod_ping` would fix it (a g01/f04 contract change, deferred).

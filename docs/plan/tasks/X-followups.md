@@ -197,3 +197,82 @@ Rules for every WP here:
 **Commands**: `cd hub && uv run pytest -q tests/overlay tests/tools`; `node --check` on each changed `.js`; `make check`.
 
 **Live check (human)**: in a browser or OBS: stop and restart the hub (the overlay reconnects with growing delays and does not storm); delete a portrait file and restore it (the head recovers); queue 8 era titles quickly (at most 5 wait); stop the hub while the family tree page is open with `?refresh=5` (the last tree stays with a stale note).
+
+---
+
+## Pre-live-test fixes (session 6, 2026-12-05)
+
+The user picked three bugs that would get in the way of the LIVE_TESTS pass. Everything else waits until that pass is done (STATUS "Last update"). The contract text for both WPs was committed by the orchestrator before launch (CONTRACTS §3.2 `religion_adopted`, §3.4, §4.2, §10); builders do not edit `docs/plan/**`.
+
+---
+
+## x14-human-speech-heard — Runner gods hear the human
+
+| Field | Value |
+|---|---|
+| Phase | follow-up |
+| Role · depth | implementation · 1 |
+| Target | Mistral Vibe · GLM 5.3 (high, low-context brief, HANDOFF §3.1) |
+| Depends on | – |
+| Read | CONTRACTS.md §3.4 (the `god_spoke` entry); `aigod.studio.speech.queue` (`GOD_SPOKE_IMPORTANCE`, `_publish_god_spoke`); `aigod.runner.loop` (`MIN_IMPORTANCE`, `RunnerEventFilter`); `aigod.gods.registry.HUMAN_GOD_ID` |
+
+**Objective.** Runner gods filter events at importance 40 (`aigod.runner.loop.MIN_IMPORTANCE`). The speech queue publishes every `god_spoke` at 35, so runner gods never see what the human says (live finding, session 4). Publish the human's lines at 45.
+
+**Write scope**: `hub/src/aigod/studio/speech/queue.py` (the constant block and `_publish_god_spoke` only), `hub/src/aigod/studio/speech/__init__.py` (export the new constant), new tests `hub/tests/studio/speech/test_speech_human_importance.py` and `hub/tests/runner/test_runner_hears_human.py`.
+
+**Spec**
+1. Add `HUMAN_SPOKE_IMPORTANCE = 45` next to `GOD_SPOKE_IMPORTANCE = 35` in `queue.py`, with a one-line comment: above the runner minimum (40), below the ticker and news minimum (50).
+2. In `_publish_god_spoke`, use `HUMAN_SPOKE_IMPORTANCE` when `item.god_id == HUMAN_GOD_ID` (import it from `aigod.gods.registry`), else `GOD_SPOKE_IMPORTANCE`. Nothing else changes: same type, params, text and `caused_by`.
+3. Do not change `config/importance.toml`, `aigod.runner.loop` or any other god's speech importance (gods still do not hear each other's chatter; that is a separate choice).
+
+**Tests**
+- `test_speech_human_importance.py`: a line spoken by `human` publishes `god_spoke` with importance 45; a line spoken by a god publishes 35. Use the existing speech queue test helpers (see `hub/tests/studio/speech/test_speech_queue.py`) and a recording bus.
+- `test_runner_hears_human.py`: `RunnerEventFilter().matches(...)` is true for a `god_spoke` event with `caused_by="human"` and importance 45, and false for a god's `god_spoke` at 35.
+
+**Acceptance**: both test files pass; existing speech, runner, overlay and highlights tests pass unchanged; `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/studio/speech tests/runner`; `make check`.
+
+**Live check (human)**: with one runner god and a real model (needs O-03): speak as the human (dashboard or `aigod voice`); the god's next turn reacts to the line (its decision log or speech mentions it). The line also appears in the dashboard event feed (importance >= 40); that is expected.
+
+---
+
+## x15-religion-reload — Religion state across restarts and loads; no double regen after a rewind
+
+| Field | Value |
+|---|---|
+| Phase | follow-up |
+| Role · depth | implementation · 3 |
+| Target | Codex · gpt-6.2-sol (high) — money path (regen and religion grants) |
+| Depends on | – (r08 and h06 are merged) |
+| Read | HANDOFF.md §9 money-safety checklist (reference `hub/src/aigod/rules/bets/manager.py`); `docs/plan/tasks/E8-pantheon-depth.md` r08 section, including its "Decisions" block (bonus timing, locking, adopt charge); CONTRACTS.md §3.2 (`religion_adopted`), §4.2 (ManaEntry, regen rule), §7 (`ManaLedger`), §9.2 (`patron_religion`), §9.3 (`[religion]`), §10 (`religion.json`); `aigod.mana.ledger` (`observe_year`, `forget_year`, `year`), `aigod.mana.regen`, `aigod.religion.manager`, `aigod.religion.service`, `aigod.rules.state` (atomic write and `.corrupt` pattern to copy) |
+
+**Objective.** Fix three r08/h06 defects found in session 5 so the r08 and o09 live checks are not confused by them:
+- a hub restart forgets each god's fixed religion, adoption cooldown and last bonus;
+- a world load or a menu trip republishes `religion_adopted` for every god although nothing changed;
+- when the in-game year goes back and then forward again (4 → 3 → 4), regen and the religion bonus are paid twice for year 4.
+
+**Write scope**: `hub/src/aigod/mana/ledger.py` (`observe_year`, `forget_year`, the `__init__` line that adds the new field, and their docstrings only), `hub/src/aigod/mana/regen.py` (module docstring only, if its wording changes), `hub/src/aigod/religion/**`, new tests `hub/tests/mana/test_regen_rewind.py`, `hub/tests/religion/test_religion_persistence.py`, `hub/tests/religion/test_religion_reload_events.py`; the smallest edits to existing tests in `hub/tests/mana/` and `hub/tests/religion/` whose pinned behavior an item changes (list each in the report). Not in scope: `docs/plan/**`, `config/**`, contracts modules, the overlay, prayers.
+
+**Items**
+1. **Regen high-water mark (`ManaLedger`).** Add `self._paid_through: int | None = None` (the highest year that was the baseline or was paid since the last baseline). `observe_year(year)`:
+   - `_year is None` (baseline): set `_year` and `_paid_through` to `year`, call the hook with `(year, 0)`, return 0. (Unchanged behavior.)
+   - `year == _year`: return 0; no hook call. (Unchanged.)
+   - otherwise: set `_year = year`; `years = max(0, year - _paid_through)`; when `years > 0`, pay regen exactly as today for `years` and set `_paid_through = year`. Then call the hook with `(year, years)` and return `years`. So the hook now also runs, with `years = 0`, when the year goes back and on each replayed year at or below `_paid_through`.
+   - `forget_year()` clears `_year` and `_paid_through` (a no-world poll starts a new baseline; unchanged meaning). Update the docstrings; `year()` still returns `_year`.
+   - Keep the lock order (`_regen_lock`, then `_lock` for the payment only; the hook runs outside `_lock`, as today).
+   - Tests (`test_regen_rewind.py`): 4 → 3 → 4 pays nothing after the first 4; 4 → 3 → 4 → 5 pays 1 year at 5; 4 → 2 → 6 pays 2 years at 6; 4 → 7 pays 3 (guard); `forget_year()` then 3 → 4 pays 1 (new baseline); the hook receives `(3, 0)` on the rewind and `(4, 0)` on the replayed 4; `mana.jsonl` has no second `regen` line for year 4.
+2. **Religion bonus follows the ledger.** `ReligionManager.observe_year(year, years_paid)` pays the bonus only when `years_paid >= 1` (as today). With item 1 that means no second bonus after a rewind. Test (in `test_regen_rewind.py` or `test_religion_reload_events.py`): ledger plus manager with the fake bridge, 4 → 3 → 4 gives exactly one `religion` grant for year 4; then 5 gives the next one.
+3. **No duplicate `religion_adopted` on a load (CONTRACTS §3.2).** In the `years_paid == 0` branch, keep clearing `_kingdoms` and `_resolved` and pruning `_adopted_year` entries later than `year`, but **do not clear `_published`**. A god's event is published only when the resolved id differs from the last published id (or nothing was published yet in this episode). Tests (`test_religion_reload_events.py`): baseline at year 10 publishes one event per god; `forget_year()` and a new baseline at year 10 with the same religions publishes nothing; the same after a rewind (10 → 8); when the loaded world gives the patron kingdom another religion, exactly one event with `via: auto` and the right `previous_religion_id`.
+4. **Persist religion state (`episodes/<id>/religion.json`, CONTRACTS §10).** Shape: `{version: 1, gods: {<god_id>: {override?: int, adopted_year?: int, published?: {religion_id: int|null}, last_bonus: int, last_bonus_year?: int}}}` (a key is absent when the manager has no value; `published` is absent until the god's first event in this episode).
+   - Put the file code in a new module `aigod/religion/store.py`: `load(episode_path) -> dict` and an async `save(episode_path, data)` that writes off the event loop (`asyncio.to_thread`) with a temp file and `os.replace` plus the Windows retry, copying the pattern of `aigod.rules.state` (do not import its private helpers). A missing or empty file is an empty state. An unreadable or invalid file is renamed to `religion.json.corrupt`, logged once as a warning, and the state starts empty.
+   - `religion.service.provide` passes the episode path (when the container has an `episode`) to the manager, and the manager restores `_overrides`, `_adopted_year`, `_published` and `_bonuses` at construction. Entries for god ids that are not in the registry, or not `role = "god"`, are ignored with one INFO line. `_resolved` and `_paid_changes` are not stored.
+   - Save after each change to the stored fields: after `adopt` applied its change (after commit), after a successful publish, after awards, and after the rewind pruning. Saves are serialized (one at a time, in call order). A failed save logs a warning and never raises into `adopt` or the tick: the charge stays committed, and the next change saves the full state again.
+   - Tests (`test_religion_persistence.py`, using a temp episode folder): manager A adopts religion 7 at year 10 (charge 20) and publishes; manager B built on the same folder reports `mode: fixed` and `next_adopt_year: 20` in `religion_status`; `adopt` at year 12 is `RATE_LIMITED` with no mana spent; B's first tick with religion 7 still alive publishes nothing; `last_bonus` and `last_bonus_year` survive; a corrupt file is renamed and B starts empty; a save that raises `OSError` during `adopt` logs, keeps the charge and returns the status.
+5. **Money safety.** Item 1 is a money path: follow the HANDOFF §9 checklist. No condition may pay by time alone; one bonus per paid tick; grants stay shielded as today.
+
+**Acceptance**: one test per item as named above; existing mana and religion tests pass (or are minimally updated and listed); `uv run pytest -q tests/mana tests/religion tests/rules` passes; `make check` passes.
+
+**Commands**: `cd hub && uv run pytest -q tests/mana tests/religion tests/rules`; `make check`.
+
+**Live check (human)**: added to the r08 row in LIVE_TESTS: stop and restart the hub with `aigod serve --episode <folder>` after an `adopt_religion`: `religion_status` keeps `mode: fixed` and `next_adopt_year`; no new `religion_adopted` appears. Go to the main menu and load the same world: no new `religion_adopted`. Load an older save (year goes back) and let it pass the old year: `mana.jsonl` has no second `regen` or `religion` line for the replayed years.
