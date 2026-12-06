@@ -19,6 +19,20 @@ public sealed class FaithLabelStoreTests
     public void RejectsInvalidIds(string id) =>
         Assert.Throws<ArgError>(() => FaithLabelStore.Validate(Kingdom(id, "Ignis")));
 
+    [Fact]
+    public void DecimalKeyFormsShareOneId()
+    {
+        var labels = new JObject { ["7"] = "Ignis", ["007"] = "Mira", ["07"] = "Last" };
+        var snapshot = new JObject { ["kingdoms"] = labels, ["religions"] = labels.DeepClone() };
+        var store = new FaithLabelStore();
+
+        Assert.Equal((1, 1), store.Replace(snapshot));
+        Assert.True(store.TryGetKingdom(7, out var kingdom));
+        Assert.True(store.TryGetReligion(7, out var religion));
+        Assert.Equal("Last", kingdom);
+        Assert.Equal("Last", religion);
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData(" \u2000 ")]

@@ -1,6 +1,7 @@
 """Validate the x20 snapshot contract at its wire boundaries."""
 
 import pytest
+from fakes.handlers.aigod_faith_labels import active_faith_labels
 from pydantic import ValidationError
 
 from aigod.contracts.bridge import FaithLabelsSetArgs, FaithLabelsSetResult
@@ -12,6 +13,19 @@ def test_faith_labels_valid_and_defaults() -> None:
     assert model.religions == {}
     assert FaithLabelsSetArgs().model_dump() == {"kingdoms": {}, "religions": {}}
     assert FaithLabelsSetResult(kingdoms=0, religions=256).religions == 256
+
+
+@pytest.mark.parametrize("field", ["kingdoms", "religions"])
+async def test_faith_label_decimal_key_forms_share_one_id(field, bridge, fake_world) -> None:
+    args = {field: {"7": "Ignis", "007": "Mira", "07": "Last"}}
+    expected = {"kingdoms": {}, "religions": {}, field: {"7": "Last"}}
+    assert FaithLabelsSetArgs.model_validate(args).model_dump() == expected
+    assert await bridge.call("aigod_faith_labels_set", args) == {
+        "kingdoms": 0,
+        "religions": 0,
+        field: 1,
+    }
+    assert active_faith_labels(fake_world).model_dump() == expected
 
 
 @pytest.mark.parametrize("key", ["0", "-1", "abc", "9223372036854775808", "+1", "١", "1\0"])

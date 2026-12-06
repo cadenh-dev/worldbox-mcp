@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from asyncio import sleep
 from collections import defaultdict
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from aigod.religion.manager import ReligionManager
 logger = logging.getLogger(__name__)
 PRIORITY = 42  # After the optional religion manager.
 CHECK_INTERVAL_S = 5.0
+RESYNC_INTERVAL_S = 60.0
 WARNING_INTERVAL_S = 60.0
 COMMAND = "aigod_faith_labels_set"
 MAX_LABEL_UNITS = 96
@@ -91,7 +93,7 @@ async def _run(
 ) -> None:
     clock = asyncio.get_running_loop().time
     next_warning = float("-inf")
-    loads = asyncio.Semaphore(0)
+    world_dirty = asyncio.Event()
     subscribed = asyncio.Event()
 
     def warn(operation: str, exc: Exception) -> None:
@@ -109,7 +111,7 @@ async def _run(
                 subscribed.set()
                 try:
                     async for _ in stream:
-                        loads.release()
+                        world_dirty.set()
                 finally:
                     close = getattr(stream, "aclose", None)
                     if close is not None:
@@ -121,11 +123,18 @@ async def _run(
 
     watcher = asyncio.create_task(watch_world_loads())
     accepted = None
-    force = True
     retry = False
     try:
         await subscribed.wait()
+        next_resync = clock() + RESYNC_INTERVAL_S
         while True:
+            now = clock()
+            resync = now >= next_resync
+            if resync:
+                next_resync = now + RESYNC_INTERVAL_S
+            # Clear before the bridge call so a load during the send stays pending.
+            force = world_dirty.is_set() or resync
+            world_dirty.clear()
             try:
                 snapshot = _snapshot(registry, religion, data_dir)
                 if force or retry or snapshot != accepted:
@@ -139,11 +148,7 @@ async def _run(
                 warn("update", exc)
                 retry = True
 
-            try:
-                await asyncio.wait_for(loads.acquire(), timeout=CHECK_INTERVAL_S)
-                force = True
-            except TimeoutError:
-                force = False
+            await sleep(CHECK_INTERVAL_S)
     finally:
         watcher.cancel()
         await asyncio.gather(watcher, return_exceptions=True)
