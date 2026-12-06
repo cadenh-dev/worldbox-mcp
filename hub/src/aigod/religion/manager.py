@@ -456,15 +456,17 @@ class ReligionManager:
         lost_override: bool,
     ) -> bool:
         event = self._change_event(god_id, stats, via, year)
-        if not await self._publish(event):
-            return False
-        self._resolved[god_id] = stats
-        if lost_override:
-            self._overrides.pop(god_id)
-        if event is not None or lost_override:
-            if cancellation := await self._save():
-                raise cancellation
-        return True
+        published, cancelled = await _finish_shielded(self._publish(event))
+        if published:
+            self._resolved[god_id] = stats
+            if lost_override:
+                self._overrides.pop(god_id)
+            if event is not None or lost_override:
+                save_cancelled = await self._save()
+                cancelled = cancelled or save_cancelled
+        if cancelled is not None:
+            raise cancelled
+        return published
 
     def _change_event(
         self, god_id: str, stats: ReligionStats | None, via: AdoptionVia, year: int

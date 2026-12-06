@@ -1,5 +1,6 @@
 """The hub restores patron religion bookkeeping from the episode folder."""
 
+import asyncio
 import json
 import os
 
@@ -64,6 +65,37 @@ async def test_rewind_persists_pruned_adoption_cooldown(make_hub):
     reopened = restart(hub)
     status = await reopened.call("religion_status", {})
     assert (status["mode"], status["next_adopt_year"]) == ("fixed", None)
+
+
+async def test_shutdown_during_publish_saves_the_published_religion(make_hub, monkeypatch):
+    hub = make_hub()
+    hub.bridge.convert(1, 3)
+    bus = hub.app.container.get("event_bus")
+    publish = bus.publish
+    written = asyncio.Event()
+    release = asyncio.Event()
+
+    async def pause_after_write(event):
+        await publish(event)
+        if event.type == "religion_adopted":
+            written.set()
+            await release.wait()
+
+    monkeypatch.setattr(bus, "publish", pause_after_write)
+    tick = asyncio.create_task(hub.tick(10))
+    try:
+        await asyncio.wait_for(written.wait(), timeout=2)
+        tick.cancel()
+    finally:
+        release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await tick
+
+    changes = hub.changes()
+    assert len(changes) == 1
+    reopened = restart(hub)
+    assert await reopened.tick(10) == 0
+    assert reopened.changes() == changes
 
 
 @pytest.mark.parametrize(
