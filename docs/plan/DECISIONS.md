@@ -71,6 +71,9 @@ Besides the pay-per-token `openai` and `anthropic` adapters, a god can run as `c
 - Claude Code gods run in a separate `CLAUDE_CONFIG_DIR` profile logged in with the subscription (isolates the user's own CLAUDE.md, settings and MCP servers); `--bare` is not used because it forces API-key auth.
 - The model is chosen once per wake; harness tool calls are logged with `via: mcp`.
 
+### D-19 A load that passes through "no world" is a new baseline — default (2026-12-05, user, Option A)
+Regen and the religion bonus pay each in-game year at most once per baseline (x15). A no-world poll (`GAME_REJECTED`, for example while a save loads) starts a new baseline, so replayed years after such a load can pay again, and a new world loaded without such a poll counts as a rewind until it passes the old year. Accepted: the cost is a little extra mana. Revisit only if live play shows a problem; the fix would be a world id from the bridge (C# and contract change).
+
 ## Open (needs the user)
 
 | Id | Question | Default used until answered | Blocks |
