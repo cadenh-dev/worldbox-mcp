@@ -2,17 +2,28 @@
 
 html,
 body {
+  height: 100%;
   margin: 0;
   background: transparent;
+}
+
+html {
   overflow: hidden;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 #stage {
   position: relative;
+  flex: none;
   width: 1920px;
   height: 1080px;
   background: transparent;
-  transform-origin: top left;
+  transform-origin: center;
 }
 
 #stage > div {
