@@ -58,7 +58,7 @@ TRAIT_KINDS = (
 OPPOSITE_KEPT = "strong"
 OPPOSITE_STRIPPED = "weak"
 # A trait that is not part of the pair, used to prove a plain add works.
-PLAIN_TRAIT = "quick"
+PLAIN_TRAIT = "shiny"
 
 LIVE_NAME = "AiGod Test"
 # Actor ids start at 1 in a new world. This bound finds a unit in a busy world fast.
@@ -213,7 +213,7 @@ async def run(bridge: Any, ask: Callable[[str], bool]) -> list[tuple[str, bool, 
         )
 
     if not {OPPOSITE_KEPT, OPPOSITE_STRIPPED, PLAIN_TRAIT} <= known_traits:
-        steps.append(("actor traits", False, "this check needs strong, weak and quick"))
+        steps.append(("actor traits", False, "this check needs strong, weak and shiny"))
         return steps
 
     # Everything else needs a loaded world.

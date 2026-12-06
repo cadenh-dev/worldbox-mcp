@@ -125,6 +125,28 @@ async def _recent_unit_ids(bridge: Any) -> list[int]:
     return ids
 
 
+async def _leader_ids_from_cities(bridge: Any) -> list[int]:
+    """Leader ids from `aigod_meta_get` of each city (first page only)."""
+    ids: list[int] = []
+    try:
+        page = await bridge.call("aigod_meta_list", {"type": "city", "limit": 50})
+    except Exception:  # noqa: BLE001 - fall back to the id scan
+        return ids
+    items = page.get("items") if isinstance(page, Mapping) else None
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, Mapping) or not isinstance(item.get("id"), int):
+            continue
+        try:
+            meta = await bridge.call("aigod_meta_get", {"type": "city", "id": item["id"]})
+        except Exception:  # noqa: BLE001 - try the next city
+            continue
+        extra = meta.get("extra") if isinstance(meta, Mapping) else None
+        leader = extra.get("leader_id") if isinstance(extra, Mapping) else None
+        if isinstance(leader, int):
+            ids.append(leader)
+    return ids
+
+
 async def _city_leaders(bridge: Any) -> AsyncIterator[tuple[int, str, int]]:
     """Living city leaders one at a time: id, name and the city each leads.
 
@@ -132,6 +154,9 @@ async def _city_leaders(bridge: Any) -> AsyncIterator[tuple[int, str, int]]:
     so a world whose first leader can write costs no more calls than finding that leader.
     """
     candidates = await _recent_unit_ids(bridge)
+    # City leaders named by the cities themselves: an old world's unit ids are far above
+    # MAX_ACTOR_SCAN, so the id scan alone finds nobody there.
+    candidates += await _leader_ids_from_cities(bridge)
     seen: set[int] = set()
     for actor_id in [*dict.fromkeys(candidates), *range(1, MAX_ACTOR_SCAN + 1)]:
         if actor_id in seen:

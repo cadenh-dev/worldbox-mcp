@@ -78,6 +78,7 @@ ACTOR_TRAITS: dict[str, TraitAsset] = {
         _trait("fertile", "health", ("infertile",)),
         _trait("infertile", "health", ("fertile",)),
         _trait("immortal", "health"),
+        _trait("shiny", "miscellaneous"),
     ]
 }
 

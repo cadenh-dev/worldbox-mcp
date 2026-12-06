@@ -503,6 +503,12 @@
   line-height: 1.25;
   color: var(--ink-primary);
   text-shadow: var(--pixel-text-shadow);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+/* `?thought=short`: the old two-line clamp. */
+.thoughts-short .god-thought-text {
   overflow: hidden;
   text-overflow: ellipsis;
   max-height: 2.5em;
@@ -510,8 +516,6 @@
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
-  overflow-wrap: anywhere;
-  word-break: break-word;
 }
 
 .god-thought-tail {

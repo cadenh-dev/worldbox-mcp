@@ -258,6 +258,9 @@ export function mount(layer, ws) {
   const godsById = new Map();
   const cardsById = new Map();
   const thoughtTracker = createThoughtTracker();
+  // `?thought=short` clamps the card thought to two lines; the default shows it all.
+  const thoughtMode = new URLSearchParams(location.search).get("thought");
+  document.documentElement.classList.toggle("thoughts-short", thoughtMode === "short");
 
   let activeSpeech = null;
   let returnTimer = null;

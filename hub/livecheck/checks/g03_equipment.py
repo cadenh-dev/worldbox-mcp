@@ -73,8 +73,35 @@ def _describe(rows: list[Mapping[str, Any]]) -> str:
     return ", ".join(f"{row['slot']}={row['item_id']}" for row in rows)
 
 
+async def _king_of_a_kingdom(bridge: Any) -> Mapping[str, Any] | None:
+    """The king of the first living kingdom that has one (kingdoms -> king_id -> actor)."""
+    try:
+        page = await bridge.call("aigod_meta_list", {"type": "kingdom", "limit": 50})
+    except Exception:  # noqa: BLE001 - fall back to the id scan
+        return None
+    items = page.get("items") if isinstance(page, Mapping) else None
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, Mapping) or not isinstance(item.get("id"), int):
+            continue
+        try:
+            meta = await bridge.call("aigod_meta_get", {"type": "kingdom", "id": item["id"]})
+            king_id = meta.get("extra", {}).get("king_id") if isinstance(meta, Mapping) else None
+            if not isinstance(king_id, int):
+                continue
+            detail = await bridge.call("aigod_actor_get", {"actor_id": king_id})
+        except Exception:  # noqa: BLE001 - try the next kingdom
+            continue
+        if isinstance(detail, Mapping) and detail.get("alive") is True and detail.get("is_king"):
+            return detail
+    return None
+
+
 async def _first_king(bridge: Any) -> tuple[Mapping[str, Any] | None, str]:
-    """The first living king, or the first living kingdom member as a fallback."""
+    """A living king (looked up through the kingdoms), else the first living
+    kingdom member that is not a boat."""
+    king = await _king_of_a_kingdom(bridge)
+    if king is not None:
+        return king, ""
     fallback = None
     for actor_id in range(1, MAX_ACTOR_ID_SCAN + 1):
         try:
@@ -86,7 +113,7 @@ async def _first_king(bridge: Any) -> tuple[Mapping[str, Any] | None, str]:
             return None, f"aigod_actor_get({actor_id}) failed: {error}"
         if not isinstance(detail, Mapping) or detail.get("alive") is not True:
             continue
-        if detail.get("kingdom_id") is None:
+        if detail.get("kingdom_id") is None or "boat" in (detail.get("traits") or []):
             continue
         if detail.get("is_king") is True:
             return detail, ""
