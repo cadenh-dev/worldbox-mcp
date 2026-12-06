@@ -17,7 +17,12 @@ _REPLACE_DELAY_S = 0.05
 
 
 def load(episode_path: Path) -> dict[str, Any]:
-    """Load the stored state or quarantine an unreadable or invalid file."""
+    """Load the stored state or quarantine an invalid file.
+
+    Only invalid content (bad UTF-8, bad JSON, wrong shape) is quarantined. Any other
+    `OSError` (for example a scanner holding the file) is raised, as in `aigod.rules.state`,
+    so a valid file is never moved aside or overwritten with an empty state.
+    """
     path = episode_path / _FILENAME
     try:
         text = path.read_text(encoding="utf-8")
@@ -27,7 +32,7 @@ def load(episode_path: Path) -> dict[str, Any]:
         _validate(data)
     except FileNotFoundError:
         return {}
-    except (OSError, ValueError, RecursionError) as exc:
+    except (ValueError, RecursionError) as exc:
         target = path.with_suffix(".json.corrupt")
         try:
             os.replace(path, target)

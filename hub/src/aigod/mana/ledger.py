@@ -309,7 +309,10 @@ class ManaLedger:
     # Regeneration.
 
     def set_regen_hook(self, hook: Callable[[int, int], Awaitable[None]]) -> None:
-        """Register a hook for the baseline and each paid yearly tick."""
+        """Register a hook for each year change: `(year, years_paid)`.
+
+        `years_paid` is 0 on a baseline, a rewind or a replayed year.
+        """
         self._regen_hook = hook
 
     async def observe_year(self, year: int) -> int:

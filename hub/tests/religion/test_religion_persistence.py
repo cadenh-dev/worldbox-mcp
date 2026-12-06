@@ -156,3 +156,22 @@ async def test_save_failure_keeps_paid_adoption_and_recovers_on_next_change(
             }
         },
     }
+
+
+def test_unreadable_religion_state_is_raised_not_quarantined(tmp_path, monkeypatch):
+    from aigod.religion import store
+
+    path = tmp_path / "religion.json"
+    path.write_text('{"version": 1, "gods": {}}', encoding="utf-8")
+    real_read_text = type(path).read_text
+
+    def locked(self, *args, **kwargs):
+        if self.name == "religion.json":
+            raise PermissionError("held by a scanner")
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(type(path), "read_text", locked)
+    with pytest.raises(PermissionError):
+        store.load(tmp_path)
+    assert path.exists()
+    assert not path.with_suffix(".json.corrupt").exists()
