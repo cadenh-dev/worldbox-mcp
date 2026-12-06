@@ -35,8 +35,6 @@ from aigod.contracts.studio import CharacterSheet, Voice
 
 HUB = Path(__file__).resolve().parents[2]
 VALID = HUB / "tests" / "fixtures" / "contracts" / "valid"
-LOCAL_VALID = Path(__file__).resolve().parent / "valid"
-VALID_FIXTURES = [*VALID.glob("*.json"), *LOCAL_VALID.glob("*.json")]
 INVALID = HUB / "tests" / "fixtures" / "contracts" / "invalid"
 SCHEMAS = HUB / "schemas"
 
@@ -46,15 +44,15 @@ def _models() -> dict[str, type[BaseModel]]:
 
 
 def test_every_model_has_a_valid_fixture() -> None:
-    assert sorted(path.stem for path in VALID_FIXTURES) == sorted(_models())
+    names = {model.__name__ for model in iter_models()}
+    files = {path.stem for path in VALID.glob("*.json")}
+    assert files == names
 
 
-@pytest.mark.parametrize(
-    "path", sorted(VALID_FIXTURES, key=lambda path: path.stem), ids=lambda p: p.stem
-)
-def test_valid_fixture_round_trips(path: Path) -> None:
-    model = _models()[path.stem]
-    original = model.model_validate_json(path.read_text(encoding="utf-8"))
+@pytest.mark.parametrize("name", sorted(_models()), ids=lambda name: name)
+def test_valid_fixture_round_trips(name: str) -> None:
+    model = _models()[name]
+    original = model.model_validate_json((VALID / f"{name}.json").read_text(encoding="utf-8"))
     again = model.model_validate_json(original.model_dump_json())
     assert again == original
 
