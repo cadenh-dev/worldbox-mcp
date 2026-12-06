@@ -262,14 +262,17 @@ class GodLoop:
             del self._seen_events[seq]
         self._dropped += dropped + overflow
 
-    async def _context(self, identity: GodIdentity, available: set[str]) -> list[Message]:
-        who = (await self._call(identity, "whoami", {})).data
-        await self._drain_events(identity)
-        instructions = [
+    def _base_instructions(self) -> str:
+        return (
             "You are playing WorldBox through the hub. Observe before acting and give an intent "
             "for actions. Use tools to affect the game or to speak. "
             "Use at most six tool calls this turn. Return without a tool call when done."
-        ]
+        )
+
+    async def _context(self, identity: GodIdentity, available: set[str]) -> list[Message]:
+        who = (await self._call(identity, "whoami", {})).data
+        await self._drain_events(identity)
+        instructions = [self._base_instructions()]
         if self.container.contains("prompt_packs") and identity.config.persona:
             packs = self.container.get("prompt_packs")
             try:

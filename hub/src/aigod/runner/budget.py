@@ -6,7 +6,7 @@ import asyncio
 import json
 import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
@@ -49,6 +49,8 @@ class Budget:
         self.path = path
         self._total = Decimal(0)
         self._spend: dict[str, Decimal] = {}
+        # Zero-cost rows per (god, model); cli_mcp wakes are counted from these (h17).
+        self._zero_rows: dict[tuple[str, str], int] = {}
         self._pending: dict[str, Decimal] = {}
         self._warned: set[str | None] = set()
         self._lock = asyncio.Lock()
@@ -80,7 +82,20 @@ class Budget:
                     logger.warning("Skipping invalid trailing line in runner_usage.jsonl")
                     return
                 self._add(god_id, amount)
+                if amount == 0:
+                    key = (god_id, record["model"])
+                    self._zero_rows[key] = self._zero_rows.get(key, 0) + 1
                 self._needs_newline = not line.endswith(b"\n")
+
+    def wake_count(self, god_id: str, models: Iterable[str]) -> int:
+        """Count the saved zero-cost rows of `god_id` for `models` (cli_mcp wakes)."""
+        return sum(self._zero_rows.get((god_id, model), 0) for model in set(models))
+
+    def record_wake(self, god_id: str, model: str) -> None:
+        """Save one `usd_delta: "0"` row for a cli_mcp wake (CONTRACTS section 10)."""
+        self._save(god_id, model, Decimal(0))
+        key = (god_id, model)
+        self._zero_rows[key] = self._zero_rows.get(key, 0) + 1
 
     def exhausted(self, god_id: str) -> str | None:
         if self._failed:

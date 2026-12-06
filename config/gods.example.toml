@@ -29,3 +29,28 @@ role = "director"
 token_env = "AIGOD_TOKEN_DIRECTOR"
 persona = "disaster_director"
 runner = { enabled = true, routine_model = "deepseek:deepseek-chat", major_model = "openai:CHOOSE_MODEL", budget_usd = 1.0, think_every_s = 20 }
+
+# A god on a local CLI harness (h17, see models.example.toml). Each wake starts the CLI with
+# an MCP config that points at the hub's /mcp; its tool calls use this god's own token and
+# are logged with via "mcp". budget_usd is not used; max_calls_per_episode caps the wakes.
+# [[god]]
+# id = "sol"
+# role = "god"
+# token_env = "AIGOD_TOKEN_SOL"
+# patron_kingdom = "auto"
+# patron_religion = "auto"
+# persona = "benevolent_gardener"
+# mana = { start = 100, max = 300, regen_per_year = 10 }
+# runner = { enabled = true, mode = "cli_mcp", routine_model = "claude-cli:sonnet", major_model = "claude-cli:opus", think_every_s = 60, max_calls_per_episode = 40 }
+
+# A god driven by an external MCP client (for example your own Claude Code session) with the
+# bearer from its token_env. The runner starts no loop for it.
+# [[god]]
+# id = "umbra"
+# role = "god"
+# token_env = "AIGOD_TOKEN_UMBRA"
+# patron_kingdom = "auto"
+# patron_religion = "auto"
+# persona = "chaotic_trickster"
+# mana = { start = 100, max = 300, regen_per_year = 10 }
+# runner = { enabled = true, mode = "mcp_external" }
