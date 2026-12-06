@@ -54,6 +54,13 @@ auto_apply_every_s = 30
 # [director]
 # zoom_scale = 1.25
 
+# x19 god thoughts on the overlay and as in-game bubbles; optional section.
+# [thoughts]
+# overlay = true
+# bubbles = true
+# bubble_duration_s = 6.0
+# min_interval_s = 8.0
+
 # a01/a02 audience chat adapters; optional section (chat is off by default).
 # [audience]
 # enabled = false

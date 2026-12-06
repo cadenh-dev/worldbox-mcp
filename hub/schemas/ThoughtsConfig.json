@@ -1,0 +1,31 @@
+{
+  "additionalProperties": false,
+  "description": "Optional `[thoughts]` in `config/hub.toml`.",
+  "properties": {
+    "bubble_duration_s": {
+      "default": 6.0,
+      "maximum": 60.0,
+      "minimum": 0.5,
+      "title": "Bubble Duration S",
+      "type": "number"
+    },
+    "bubbles": {
+      "default": true,
+      "title": "Bubbles",
+      "type": "boolean"
+    },
+    "min_interval_s": {
+      "default": 8.0,
+      "minimum": 0.0,
+      "title": "Min Interval S",
+      "type": "number"
+    },
+    "overlay": {
+      "default": true,
+      "title": "Overlay",
+      "type": "boolean"
+    }
+  },
+  "title": "ThoughtsConfig",
+  "type": "object"
+}

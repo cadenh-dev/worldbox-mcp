@@ -278,3 +278,41 @@ def test_fake_app_does_not_override_replayed_god_state(
     assert received[0]["gods"][0]["patron_kingdom_name"] == "Aletalda"
     assert received[0]["gods"][0]["cooldowns"] == {"major": 18}
     assert received[0]["gods"][0]["recent_actions"][0]["tool"] == "cast"
+
+
+def test_plain_fake_app_streams_initial_god_state_then_sample_thought(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(OVERLAY_TOKEN_ENV, TOKEN)
+    cfg = _config(tmp_path)
+    ignis_dir = Path(cfg.hub.data_dir) / "gods" / "ignis"
+    ignis_dir.mkdir(parents=True)
+    sheet = CharacterSheet(
+        god_id="ignis",
+        name="Ignis",
+        title="Architect of Ash",
+        domain="fire",
+        personality="proud",
+        appearance_prompt="ember",
+        color_hex="#E8572A",
+        voice={"engine": "kokoro", "voice_id": "am_adam"},
+        catchphrases=[],
+        portraits={},
+        created_with={"image_backend": "local_file", "model": "none"},
+        version=1,
+    )
+    (ignis_dir / "character.json").write_text(sheet.model_dump_json(), encoding="utf-8")
+
+    app = fakehub.build_fake_app(cfg, schedule=None, speed=1000.0)
+    with TestClient(app) as client, client.websocket_connect("/ws") as socket:
+        socket.send_json({"type": "hello", "page": "overlay", "token": TOKEN})
+        first = socket.receive_json()
+        second = socket.receive_json()
+
+    assert first["type"] == "god_state"
+    assert first["gods"][0]["thought"] is None
+    assert second["type"] == "god_state"
+    thought = second["gods"][0]["thought"]
+    assert thought is not None
+    assert thought["seq"] >= 1
+    assert thought["text"].strip() != ""

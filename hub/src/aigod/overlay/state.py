@@ -23,7 +23,13 @@ from aigod.contracts.common import Emotion, Role
 from aigod.contracts.config import TierName
 from aigod.contracts.errors import HubError
 from aigod.contracts.logs import ActionRecord
-from aigod.contracts.overlay import GodStateMessage, OverlayGod, OverlayMessage, _PatronReligion
+from aigod.contracts.overlay import (
+    GodStateMessage,
+    OverlayGod,
+    OverlayMessage,
+    _PatronReligion,
+    _Thought,
+)
 from aigod.contracts.studio import CharacterSheet
 from aigod.overlay.portraits import portrait_urls_for_god, portrait_urls_for_sheet
 from aigod.religion import service as religion_service
@@ -34,6 +40,7 @@ FALLBACK_COLOR = "#888888"
 DEFAULT_KINGDOM_CACHE_TTL_S = 10.0
 DEFAULT_KINGDOM_REFRESH_TIMEOUT_S = 1.5
 MAX_RECENT_ACTIONS = 3
+MAX_THOUGHT_QUERY = 20
 _WARN_THROTTLE_S = 60.0
 _SPEAKING_ROLES = frozenset({Role.god.value, Role.narrator.value, Role.director.value})
 _SHEET_CACHE: dict[Path, tuple[int, int, CharacterSheet | None]] = {}
@@ -69,6 +76,7 @@ class _WarningThrottle:
 
 _COOLDOWN_WARNINGS = _WarningThrottle()
 _ACTION_WARNINGS = _WarningThrottle()
+_THOUGHT_WARNINGS = _WarningThrottle()
 
 
 class KingdomNameCache:
@@ -195,6 +203,7 @@ async def build_god_state(
     bridge: object | None = None,
     decision_log: object | None = None,
     kingdom_cache: KingdomNameCache | None = None,
+    include_thoughts: bool = True,
 ) -> OverlayMessage:
     """One `god_state` for every enabled speaking identity in `registry`."""
     root = None if data_dir is None else Path(data_dir)
@@ -228,6 +237,7 @@ async def build_god_state(
             root,
             kingdom_names=kingdom_names,
             decision_log=decision_log,
+            include_thoughts=include_thoughts,
         )
         if god is not None:
             gods.append(god)
@@ -243,6 +253,7 @@ async def _one_god(
     *,
     kingdom_names: dict[int, str],
     decision_log: object | None,
+    include_thoughts: bool = True,
 ) -> OverlayGod | None:
     identity_portraits = _portraits(identity)
     sheet, portrait_urls = await asyncio.to_thread(
@@ -256,6 +267,7 @@ async def _one_god(
     patron_religion = _patron_religion(god_id)
     cooldowns = _cooldowns(ledger, god_id)
     recent_actions = _recent_actions(decision_log, god_id)
+    thought = _thought(decision_log, god_id) if include_thoughts else None
     try:
         return OverlayGod(
             god_id=god_id,
@@ -271,6 +283,7 @@ async def _one_god(
             portrait_urls=portrait_urls,
             cooldowns=cooldowns,
             recent_actions=recent_actions,  # type: ignore[arg-type]
+            thought=thought,
         )
     except ValidationError:
         logger.warning("skipped god_state row for %s", god_id)
@@ -484,19 +497,22 @@ def _cooldowns(ledger: object, god_id: str) -> dict[TierName, int]:
     return cooling
 
 
-def _recent_actions(
+def _query_actions(
     decision_log: object | None,
     god_id: str,
-) -> list[dict[str, object]]:
+    limit: int,
+    warnings: _WarningThrottle,
+    warning_message: str,
+) -> list[ActionRecord]:
     query = getattr(decision_log, "query", None)
     if not callable(query):
         return []
     try:
-        rows = query(god_id=god_id, limit=MAX_RECENT_ACTIONS)
+        rows = query(god_id=god_id, limit=limit)
     except Exception:
-        _ACTION_WARNINGS.warn(god_id, "recent actions lookup failed for %s", god_id)
+        warnings.warn(god_id, warning_message, god_id)
         return []
-    _ACTION_WARNINGS.clear(god_id)
+    warnings.clear(god_id)
     if not isinstance(rows, Sequence) or isinstance(rows, str | bytes):
         return []
     parsed: list[ActionRecord] = []
@@ -509,6 +525,20 @@ def _recent_actions(
             except ValidationError:
                 continue
     parsed.sort(key=lambda item: item.seq, reverse=True)
+    return parsed
+
+
+def _recent_actions(
+    decision_log: object | None,
+    god_id: str,
+) -> list[dict[str, object]]:
+    parsed = _query_actions(
+        decision_log,
+        god_id,
+        MAX_RECENT_ACTIONS,
+        _ACTION_WARNINGS,
+        "recent actions lookup failed for %s",
+    )
     return [
         {
             "tool": item.tool,
@@ -518,3 +548,29 @@ def _recent_actions(
         }
         for item in parsed[:MAX_RECENT_ACTIONS]
     ]
+
+
+def _thought(
+    decision_log: object | None,
+    god_id: str,
+) -> _Thought | None:
+    parsed = _query_actions(
+        decision_log,
+        god_id,
+        MAX_THOUGHT_QUERY,
+        _THOUGHT_WARNINGS,
+        "thought lookup failed for %s",
+    )
+    for item in parsed:
+        if not item.ok or not isinstance(item.intent, str):
+            continue
+        text = item.intent.strip()
+        if not text:
+            continue
+        return _Thought(
+            seq=item.seq,
+            tool=item.tool,
+            text=text,
+            year=item.year,
+        )
+    return None

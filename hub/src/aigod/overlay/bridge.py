@@ -81,6 +81,7 @@ async def god_state_loop(
     *,
     bridge: object | None = None,
     decision_log: object | None = None,
+    include_thoughts: bool = True,
 ) -> None:
     """Send a fresh `god_state` immediately, then again every `interval_s` seconds."""
     kingdom_cache = KingdomNameCache()
@@ -94,6 +95,7 @@ async def god_state_loop(
                     bridge=bridge,
                     decision_log=decision_log,
                     kingdom_cache=kingdom_cache,
+                    include_thoughts=include_thoughts,
                 )
                 await hub.send(message)
             except asyncio.CancelledError:
@@ -125,6 +127,8 @@ async def run_god_state(
         return
     bridge = _ContainerBridge(container) if container.contains("bridge_port") else None
     decision_log = container.get("decision_log") if container.contains("decision_log") else None
+    thoughts = container.get("thoughts_config") if container.contains("thoughts_config") else None
+    include_thoughts = True if thoughts is None else bool(getattr(thoughts, "overlay", True))
     await god_state_loop(
         hub,
         container.get("god_registry"),
@@ -133,6 +137,7 @@ async def run_god_state(
         GOD_STATE_INTERVAL_S,
         bridge=bridge,
         decision_log=decision_log,
+        include_thoughts=include_thoughts,
     )
 
 

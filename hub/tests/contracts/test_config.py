@@ -17,6 +17,7 @@ from aigod.contracts.config import (
     HubConfig,
     ImportanceConfig,
     ScenarioConfig,
+    ThoughtsConfig,
 )
 from aigod.core.config import load_hub_config
 
@@ -134,6 +135,67 @@ def test_director_rejects_invalid_zoom_scales(zoom_scale: object) -> None:
 def test_director_rejects_unknown_keys() -> None:
     with pytest.raises(ValidationError, match="extra_forbidden"):
         DirectorConfig.model_validate({"zoom": 1.25})
+
+
+@pytest.mark.parametrize("section", ["", "\n[thoughts]\n"], ids=["absent", "empty"])
+def test_hub_toml_thoughts_defaults_when_absent_or_empty(
+    config_dir: Path, tmp_path: Path, section: str
+) -> None:
+    hub_toml = (config_dir / "hub.toml").read_text(encoding="utf-8")
+    assert "thoughts" not in tomllib.loads(hub_toml)
+    config_path = tmp_path / "hub.toml"
+    config_path.write_text(hub_toml + section, encoding="utf-8")
+
+    thoughts = load_hub_config(config_path).thoughts
+    assert thoughts.overlay is True
+    assert thoughts.bubbles is True
+    assert thoughts.bubble_duration_s == 6.0
+    assert thoughts.min_interval_s == 8.0
+
+
+def test_thoughts_config_accepts_bounds() -> None:
+    cfg = ThoughtsConfig(
+        overlay=False,
+        bubbles=True,
+        bubble_duration_s=0.5,
+        min_interval_s=0.0,
+    )
+    assert cfg.overlay is False
+    assert cfg.bubbles is True
+    assert cfg.bubble_duration_s == 0.5
+    assert cfg.min_interval_s == 0.0
+    assert ThoughtsConfig(bubble_duration_s=60).bubble_duration_s == 60.0
+
+
+@pytest.mark.parametrize(
+    ("field", "bad_value"),
+    [
+        ("overlay", "true"),
+        ("overlay", 1),
+        ("bubbles", 0),
+        ("bubbles", "false"),
+        ("bubble_duration_s", 0.49),
+        ("bubble_duration_s", 60.1),
+        ("bubble_duration_s", float("nan")),
+        ("bubble_duration_s", float("inf")),
+        ("bubble_duration_s", float("-inf")),
+        ("bubble_duration_s", True),
+        ("bubble_duration_s", "6.0"),
+        ("min_interval_s", -0.1),
+        ("min_interval_s", float("nan")),
+        ("min_interval_s", float("inf")),
+        ("min_interval_s", False),
+        ("min_interval_s", "8.0"),
+    ],
+)
+def test_thoughts_config_rejects_invalid_values(field: str, bad_value: object) -> None:
+    with pytest.raises(ValidationError, match=field):
+        ThoughtsConfig.model_validate({field: bad_value})
+
+
+def test_thoughts_config_rejects_unknown_keys() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        ThoughtsConfig.model_validate({"enabled": True})
 
 
 def test_director_rejects_patron_and_mana() -> None:
