@@ -43,6 +43,7 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
         container.get("bridge_port"),
         container.get("event_bus") if container.contains("event_bus") else None,
         container.get("clock") if container.contains("clock") else None,
+        episode_path=container.get("episode").path if container.contains("episode") else None,
     )
     ledger.set_regen_hook(manager.observe_year)
     container.set("religion_manager", manager)

@@ -84,12 +84,12 @@ async def test_a_disabled_god_does_not_regen(
     assert await ledger.balance("nix") == 60
 
 
-async def test_a_year_going_back_resets_the_baseline(ledger: ManaLedger) -> None:
+async def test_a_year_going_back_preserves_the_baseline(ledger: ManaLedger) -> None:
     assert await ledger.observe_year(10) == 0
     assert await ledger.observe_year(10) == 0
-    assert await ledger.observe_year(3) == 0  # a new world started earlier
-    assert await ledger.observe_year(4) == 1
-    assert await ledger.balance("ignis") == 110
+    assert await ledger.observe_year(3) == 0
+    assert await ledger.observe_year(4) == 0
+    assert await ledger.balance("ignis") == 100
 
 
 async def test_a_world_that_is_not_ready_is_not_an_error(ledger: ManaLedger) -> None:
