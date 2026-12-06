@@ -76,29 +76,32 @@ The hub, the plugin build and the live setup must work on Windows and Linux PCs 
 | O-07 | Video formats to prioritize first (long documentary, Shorts, live stream) | long documentary first | phase order of p05–p11 |
 | O-08 | ~~Web-research target `antigravity:gemini-3.8-flash` is not offered~~ **Resolved 2026-12-03:** web research goes to `antigravity:gemini-4-hydrogen` (routing policy updated) | – | none |
 
-## O-03 answer sheet (to fill in by the user; added 2026-12-05, session 6)
+## O-03 answer sheet (to fill in by the user; revised 2026-12-05, session 6: local harnesses, no API keys)
 
-Fill in every `<…>`. The orchestrator copies the answers into the git-ignored config files (`config/gods.toml`, `config/models.toml`, `config/hub.toml`); keys go only into environment variables, never here. Field rules are in CONTRACTS.md §9.1, §9.2, §9.4, §9.5 and §9.6.
+User direction: AI gods and a04 command mode run through local CLI/MCP harnesses on subscriptions, not pay-per-token API keys. Needs h17-harness-runner (tasks/E2-hub-core.md). Fill in every `<…>`; the orchestrator copies the answers into the git-ignored `config/gods.toml`, `config/models.toml` and `config/hub.toml`. No API keys are needed or wanted for these entries.
 
-1. **Episode cost cap** (hub.toml `[runner] episode_budget_usd`, USD, > 0; the runner refuses to start at 0): `<e.g. 5.00>`
-2. **Per-god models and budgets** (gods.toml `runner = {…}`; one row per runner god; `budget_usd` > 0; the sum may exceed the episode cap, the cap still wins):
+1. **Gods** (gods.toml `runner = {…}`):
 
-   | god_id | routine_model (`<provider>:<model>`) | major_model (used for `prophesy`, `start_war`, `end_war` and major events) | budget_usd | think_every_s |
-   |---|---|---|---|---|
-   | ignis | `<…>` | `<…>` | `<…>` | `<20>` |
-   | mira | `<…>` | `<…>` | `<…>` | `<20>` |
-   | director | `<…>` | `<…>` | `<…>` | `<20>` |
+   | god_id | mode (`cli_mcp`, `mcp_external`, or off) | routine_model | major_model | think_every_s | max_calls_per_episode |
+   |---|---|---|---|---|---|
+   | ignis | `<…>` | `<e.g. claude-cli:sonnet>` | `<e.g. claude-cli:opus>` | `<e.g. 300>` | `<e.g. 40>` |
+   | mira | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` |
+   | director | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` |
 
-3. **Model table** (models.toml, one entry per model id named above):
+   `mcp_external` gods need only their token (`AIGOD_TOKEN_<ID>`), which you paste into the external client's MCP config; the model columns stay empty.
+2. **Harness tables** (models.toml `adapter = "cli"`, one per model id named above):
 
-   | model id | adapter (`openai` = OpenAI-compatible, or `anthropic`) | api_key_env (`OPENAI_API_KEY`, `DEEPSEEK_API_KEY`, `GEMINI_API_KEY` or `ANTHROPIC_API_KEY`) | base_url (openai adapter only) | max_input_tokens | input_usd_per_million | output_usd_per_million | disable_thinking? | output_token_parameter? |
-   |---|---|---|---|---|---|---|---|---|
-   | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` | `<…>` |
+   | model id | harness command (`claude`, `codex`, `kiro-cli`, `vibe`, `opencode`) | model name passed to the CLI | profile dir (`CLAUDE_CONFIG_DIR`, logged in once with `claude /login`) | timeout_s | max_actions_per_wake | max_parallel |
+   |---|---|---|---|---|---|---|
+   | `<claude-cli:sonnet>` | `<claude>` | `<sonnet>` | `<…>` | `<300>` | `<6>` | `<1>` |
+   | `<claude-cli:opus>` | `<claude>` | `<opus>` | `<same>` | `<300>` | `<6>` | `<1>` |
 
-   Prices: the provider's highest applicable rate (the runner reserves the worst case).
-4. **Voice command mode (a04)**: the models.toml id for `aigod voice --mode command --voice-model <id>`: `<…>` (may be one of the models above).
-5. **Benchmark (v01)**, optional now: `bench.toml` `[seats]` (god_id → model id, or `{routine, major}`) and `repeats` (1..50): `<…>`. The bench cap is `episode_budget_usd × runs`.
-6. **Keys set on this PC** (names only, as user environment variables): `<e.g. DEEPSEEK_API_KEY, ANTHROPIC_API_KEY>`.
+   Only `claude` has checked flags so far; the other harnesses are examples until a live check.
+3. **a04 voice command mode**: the model id for `--voice-model` (a `cli` table with `planner_command`): `<e.g. claude-cli:sonnet>`.
+4. **Episode cost cap**: `[runner] episode_budget_usd` may stay `0` when no god uses `mode = "api"`. Optional API gods later: `<none>`.
+5. **Benchmark (v01)**, optional and later: seats (god_id → model id) and `repeats`: `<…>`. Note: v01 compares models by USD; harness runs report $0, so v01 would compare by calls and outcomes only.
+
+Rate-limit guide: each wake is one CLI session of several model turns on the subscription that the `claude` login uses, shared with your own Claude Code use. Three gods at `think_every_s = 20` would start about 540 sessions an hour. Start with 300 s or more and a cap of about 30–60 wakes per god per episode, and use `max_parallel = 1`.
 
 ## O-09 Open: new episode replay and game session id (2026-12-04)
 - A new episode starts reading the chronicle from cursor 0, so up to 5000 older lines reach overlays and chapters on the first polls. Kept for now (the fake-world tests rely on it). Revisit after the first live runs: if stale events show, a new episode starts at the ring tail.

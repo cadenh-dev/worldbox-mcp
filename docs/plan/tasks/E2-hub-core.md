@@ -472,3 +472,48 @@ class ToolResult:
 **Commands**: `cd hub && uv run pytest -q tests/tools/test_act_gaps.py`; `make check`.
 
 **Live check (human)**: with the g03, g07 and g14 live checks: through MCP, `unequip` a unit's weapon, `recolor_kingdom` a kingdom (its map color changes), and `list_plots` while a plot runs.
+
+---
+
+## h17-harness-runner — Gods and voice commands through local CLI harnesses
+
+| Field | Value |
+|---|---|
+| Phase | follow-up (session 6, user request 2026-12-05) |
+| Role · depth | implementation · 4 (shared config contract, subprocesses, money/rate-limit guards) |
+| Target | Claude Zach · Opus 5.5 (`claudePersonal:claude-opus-5-5#effort=high`; user pick, HANDOFF §2.2 extra usage) |
+| Depends on | h14-runner, a04-voice-commands, x09 (all merged) |
+| Read | CONTRACTS.md §3.2 (`runner_stopped`), §4.1 (`via`), §7 (`LlmClient`), §8.1, §9.1 `[runner]`, §9.2, §9.4, §9.5, §10 (`runner_usage.jsonl`); DECISIONS D-09; `aigod.runner` (service, loop, budget, llm), `aigod.audience.voice.command`, `aigod.contracts.config` (`RunnerConfig`, `HubRunnerConfig`), `config/gods.example.toml`, `config/models.example.toml` |
+| Status | **draft — waits for the user's go on the contract changes outside §9** |
+
+**Objective.** Let a god's turns, and a04 command mode, run through a local CLI harness on the user's subscription (Claude Code first) instead of pay-per-token API keys, and let a god be marked as driven by an external MCP client. The hub keeps enforcing roles, mana, cooldowns and logging, because every tool call still goes through `/mcp` and the tool pipeline.
+
+**Facts checked on this PC (2026-12-05, `claude` 2.1.326):** `-p`, `--mcp-config`, `--strict-mcp-config`, `--allowedTools`, `--tools ""` (no built-in tools), `--permission-prompts none`, `--system-prompt-file`, `--model`, `--output-format json`, `--json-schema`, `--no-session-persistence` exist. `--max-turns` is **not** in `--help` (it may be hidden or gone; the hub must not rely on it). `--bare` would skip CLAUDE.md but forces `ANTHROPIC_API_KEY` auth, so it cannot be used with a subscription. Without it, the user-level `~/.claude/CLAUDE.md` still loads even from an empty temp dir; the isolation is a separate `CLAUDE_CONFIG_DIR` profile logged in once with the subscription. Installed: `claude`, `codex`, `kiro-cli`, `vibe`, `opencode`.
+
+**Write scope**: `hub/src/aigod/contracts/config.py` (`RunnerConfig`, `HubRunnerConfig` only), `hub/src/aigod/runner/**` (new `harness.py`), `hub/src/aigod/audience/voice/command.py` (`resolve_voice_llm` branch and a CLI planner client), `config/gods.example.toml`, `config/models.example.toml`, `hub/schemas/**` (regenerated files only), new tests under `hub/tests/runner/` and `hub/tests/audience/voice/` (unique names), the smallest edits to existing runner and voice tests whose pinned behavior an item changes.
+
+**Spec**
+1. **Modes (gods.toml `runner`).** New `mode = "api" | "cli_mcp" | "mcp_external"`, default `"api"` (today's behavior, unchanged).
+   - `api`: as today (`budget_usd > 0`, models with `adapter = openai|anthropic`).
+   - `cli_mcp`: `routine_model` and `major_model` must name `adapter = "cli"` tables; `think_every_s` required; new `max_calls_per_episode: int > 0` required; `budget_usd` optional (ignored).
+   - `mcp_external`: no model fields; the runner starts no loop and logs one INFO line naming the god as externally driven. The god needs a `token_env` (startup warning if the variable is unset). Same as `enabled = false` today, but explicit.
+2. **Harness tables (models.toml `adapter = "cli"`).** Fields: `command: [str]` (argv with placeholders `{model}`, `{mcp_config}`, `{mcp_url}`, `{token_env}`, `{system_prompt_file}`), optional `planner_command: [str]` (for a04, placeholders `{model}`, `{json_schema}`, `{system_prompt_file}`), `subscription: bool = true`, `env_set: {str: str}` (non-secret, for example `CLAUDE_CONFIG_DIR`), `env_strip: [str]`, `timeout_s` (default 300), `max_parallel` (default 1, per table, across gods), `max_actions_per_wake` (default 6, like `MAX_TOOL_CALLS`). `api_key_env` is omitted; price fields default to 0 and must be 0.
+3. **Wake (cli_mcp).** Every `think_every_s`, the god loop builds the same context as today (`whoami`, drained events, journal, persona) and:
+   - picks the model per wake: `major_model` when a buffered event has importance >= 70 or is in `MAJOR_EVENTS`, else `routine_model` (no mid-wake switch on `MAJOR_TOOLS`; a CLI turn cannot change model);
+   - writes, in a fresh empty temp dir, the system prompt file and a per-god MCP config `{"mcpServers": {"worldbox": {"type": "http", "url": "http://<hub host>:<port>/mcp", "headers": {"Authorization": "Bearer ${<token_env>}"}}}}` (no token value on disk; the CLI expands the variable);
+   - runs the command with cwd = that dir, the prompt (context JSON) on stdin, and the environment below; deletes the dir afterwards;
+   - watches `god_action` events for this god during the wake and kills the process tree after `max_actions_per_wake` calls or `timeout_s`;
+   - writes one `runner_usage.jsonl` line `{god_id, model, usd_delta: "0"}` per wake; at startup the count of these lines per god restores the call count, so `max_calls_per_episode` survives a hub restart;
+   - when the count reaches the cap: `runner_stopped` with reason `call_cap`. A non-zero exit or timeout is logged with the exit code only (never stdout, which may hold model output), retried with backoff 30 s, 60 s, 120 s ... up to 15 min; 5 failures in a row: `runner_stopped` reason `harness`. A missing executable at startup: reason `config`.
+4. **Environment.** Start from the hub's environment, then remove: every `*_API_KEY`, `*_AUTH_TOKEN` and `*_BASE_URL` variable, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `WORLDBOX_MCP_TOKEN`, `OBS_PASSWORD`, `TWITCH_*`, `YOUTUBE_*`, every `AIGOD_*` variable except this god's `token_env`, and the table's `env_strip`; then apply `env_set`. With `subscription = true` this guarantees the CLI cannot fall back to API billing, and a god never sees another god's or the human's token.
+5. **Startup checks.** `[runner] episode_budget_usd > 0` is required only when at least one enabled god uses `mode = "api"`. A `cli` table with a non-zero price, an `api_key_env`, or a `{mcp_config}`-less command for a cli_mcp god is a config error for that god (`runner_stopped` reason `config`).
+6. **a04 command mode.** `resolve_voice_llm` accepts a `cli` table that has `planner_command`. A `CliPlannerClient` implements `LlmClient.chat`: it renders the tool list and the quoted transcript into the prompt, runs `planner_command` (no MCP server, no tools, JSON output against a schema `{tool: str|null, args: object}`), and returns an `LlmResponse` with at most one tool call, so `plan()` and the y/N confirmation stay unchanged. The CLI never executes the tool. Same environment rules (item 4; the human has no god token, so every `AIGOD_*` is removed).
+7. **Examples.** `models.example.toml` gets a commented `claude-cli:sonnet` / `claude-cli:opus` pair (the checked flags above, `planner_command` included, `env_set = { CLAUDE_CONFIG_DIR = "CHOOSE_PATH" }`) and an untested, commented `codex-cli` example. `gods.example.toml` shows one `cli_mcp` god and one `mcp_external` god in comments.
+
+**Tests** (fake CLI = a small Python script run with `sys.executable` that records argv, cwd, env names and stdin to a file and can sleep, fail or exit): argv placeholder rendering; MCP config holds `${VAR}` and no token value; env stripping (API keys, other gods' tokens, dashboard token gone; own token and `env_set` present); per-wake model choice; timeout kills the process; the action cap kills after N fake `god_action` events; the call cap stops with `call_cap` and survives a restart through `runner_usage.jsonl`; `max_parallel = 1` serializes two gods; `mcp_external` starts no loop; `episode_budget_usd = 0` is fine with only cli_mcp gods and refused with an api god; config errors; a04 planner returns one allowed call, ignores an unknown tool name, and never runs a tool without `y`.
+
+**Acceptance**: all tests above; existing runner, bench and voice tests pass unchanged unless listed; `make check` passes; schemas regenerated (judge with `git diff --ignore-cr-at-eol`).
+
+**Commands**: `cd hub && uv run pytest -q tests/runner tests/audience tests/bench`; `make check`.
+
+**Live check (human)**: with one `cli_mcp` god on `claude-cli:sonnet` and a logged-in `CLAUDE_CONFIG_DIR` profile: the god acts in the game within one `think_every_s`; `decisions.jsonl` shows its calls (via `mcp`); no API key in its environment (the hub log prints the stripped variable names only); stop after `max_calls_per_episode` wakes with `runner_stopped` `call_cap`. a04: `aigod voice --mode command --voice-model claude-cli:sonnet` plans one call and runs it only after `y`.
