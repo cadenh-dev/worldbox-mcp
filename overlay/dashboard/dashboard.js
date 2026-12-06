@@ -507,7 +507,7 @@ function renderCosts() {
   }
 
   for (const row of costs) {
-    const billing = row.billing in billingLabels ? row.billing : "api";
+    const billing = Object.hasOwn(billingLabels, row.billing) ? row.billing : "api";
     const usd = Number(row.usd) || 0;
     const tokensIn = Number(row.tokens_in) || 0;
     const tokensOut = Number(row.tokens_out) || 0;

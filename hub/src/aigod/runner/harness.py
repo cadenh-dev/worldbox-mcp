@@ -21,12 +21,14 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import traceback
 from collections.abc import Awaitable, Callable, Iterable, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, BinaryIO, Literal
 
 from pydantic import Field, model_validator
 
@@ -37,7 +39,12 @@ from aigod.contracts.events import Event
 from aigod.core.container import ServiceContainer
 from aigod.gods.registry import GodIdentity
 from aigod.runner.budget import AccountingError, Budget
-from aigod.runner.harness_usage import HarnessUsageLog, HarnessUsageRecord, parse_claude_result
+from aigod.runner.harness_usage import (
+    MAX_STDOUT_BYTES,
+    HarnessUsageLog,
+    HarnessUsageRecord,
+    parse_claude_result,
+)
 from aigod.runner.loop import MAJOR_EVENTS, GodLoop
 
 logger = logging.getLogger(__name__)
@@ -245,6 +252,36 @@ def _spawn(
     )
 
 
+def _write_stdin(stream: BinaryIO, data: bytes) -> None:
+    # A child may exit before consuming all of its input.
+    with suppress(OSError), stream:
+        stream.write(data)
+
+
+class _CapturedStdout:
+    def __init__(self, stream: BinaryIO) -> None:
+        self._buffer = bytearray()
+        self._lock = threading.Lock()
+        self._reader = threading.Thread(target=self._drain, args=(stream,), daemon=True)
+        self._reader.start()
+
+    def _drain(self, stream: BinaryIO) -> None:
+        with suppress(OSError), stream:
+            fd = stream.fileno()
+            while chunk := os.read(fd, 64 * 1024):
+                with self._lock:
+                    remaining = MAX_STDOUT_BYTES + 1 - len(self._buffer)
+                    self._buffer.extend(chunk[:remaining])
+
+    def finish(self) -> bytes:
+        # A descendant can hold the pipe open after the harness exits.
+        self._reader.join(timeout=2)
+        with self._lock:
+            if len(self._buffer) > MAX_STDOUT_BYTES:
+                return b""
+            return bytes(self._buffer)
+
+
 async def run_harness(
     argv: list[str],
     *,
@@ -263,7 +300,14 @@ async def run_harness(
     if executable is None:
         raise HarnessMissing(argv[0])
     proc = _spawn([executable, *argv[1:]], cwd, env, capture_stdout)
-    io = asyncio.ensure_future(asyncio.to_thread(proc.communicate, stdin))
+    stdout = None
+    if capture_stdout:
+        assert proc.stdin is not None and proc.stdout is not None
+        stdout = _CapturedStdout(proc.stdout)
+        threading.Thread(target=_write_stdin, args=(proc.stdin, stdin), daemon=True).start()
+        io = asyncio.ensure_future(asyncio.to_thread(proc.wait))
+    else:
+        io = asyncio.ensure_future(asyncio.to_thread(proc.communicate, stdin))
     waiters: set[asyncio.Future[Any]] = {io}
     stop_task = asyncio.ensure_future(stop.wait()) if stop is not None else None
     if stop_task is not None:
@@ -273,8 +317,9 @@ async def run_harness(
             waiters, timeout=timeout_s, return_when=asyncio.FIRST_COMPLETED
         )
         if io in done:
-            out, _ = io.result()
-            return HarnessResult(proc.returncode, stdout=out or b"")
+            io.result()
+            out = b"" if stdout is None else await asyncio.to_thread(stdout.finish)
+            return HarnessResult(proc.returncode, stdout=out)
         stopped = stop_task is not None and stop_task in done
         await asyncio.to_thread(kill_tree, proc)
         try:

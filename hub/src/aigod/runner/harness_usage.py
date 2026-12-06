@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
+from threading import Lock
 from typing import Any, Literal
 
 from pydantic import Field, ValidationError
@@ -28,6 +30,8 @@ from aigod.contracts.common import ContractModel, GodId, WallTime
 logger = logging.getLogger(__name__)
 
 MAX_STDOUT_BYTES = 8 * 1024 * 1024
+_WARNED_LINES: set[tuple[Path, int]] = set()
+_WARNING_LOCK = Lock()
 # `usage` keys (a CLI turn) and `modelUsage` keys (a per-model breakdown).
 _USAGE_FIELDS = {
     "input_tokens": "tokens_in",
@@ -85,23 +89,23 @@ class HarnessUsageRecord(ContractModel):
 
 
 def _token(value: object) -> int | None:
-    """A token count: an int >= 0. A bool, a float, a string or a negative is invalid."""
-    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+    """A token count: an integer between zero and 2**53, inclusive."""
+    if isinstance(value, bool) or not isinstance(value, int) or not 0 <= value <= 2**53:
         return None
     return value
 
 
 def _money(value: object) -> Decimal | None:
-    """A price estimate: a finite number >= 0. Anything else is left out."""
+    """A price estimate between zero and one million USD, inclusive."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
     try:
         amount = Decimal(str(value))
     except (InvalidOperation, ValueError):
         return None
-    if not amount.is_finite() or amount < 0:
+    if not amount.is_finite() or not 0 <= amount <= 1_000_000:
         return None
-    return amount
+    return amount or Decimal(0)
 
 
 def _counts(payload: Mapping[str, Any], fields: Mapping[str, str]) -> dict[str, int] | None:
@@ -207,6 +211,15 @@ def parse_claude_result(stdout: bytes) -> HarnessUsage | None:
     )
 
 
+def _warn_invalid_line(path: Path, number: int) -> None:
+    key = (path, number)
+    with _WARNING_LOCK:
+        if key in _WARNED_LINES:
+            return
+        _WARNED_LINES.add(key)
+    logger.warning("Skipping invalid line %d in the harness usage log", number)
+
+
 def read_harness_usage(path: str | Path) -> list[HarnessUsageRecord]:
     """Read `harness_usage.jsonl`. A missing file is empty.
 
@@ -214,7 +227,8 @@ def read_harness_usage(path: str | Path) -> list[HarnessUsageRecord]:
     a torn final line (no trailing newline) is ignored.
     """
     try:
-        data = Path(path).read_bytes()
+        source = Path(os.path.abspath(path))
+        data = source.read_bytes()
     except FileNotFoundError:
         return []
     except OSError:
@@ -234,7 +248,7 @@ def read_harness_usage(path: str | Path) -> list[HarnessUsageRecord]:
         except ValidationError:
             if index == len(lines) - 1 and not complete:
                 continue
-            logger.warning("Skipping invalid line %d in the harness usage log", index + 1)
+            _warn_invalid_line(source, index + 1)
     return records
 
 
@@ -271,10 +285,14 @@ class HarnessUsageLog:
         self.path = Path(path)
 
     def append(self, record: HarnessUsageRecord) -> None:
-        line = record.model_dump_json() + "\n"
+        line = (record.model_dump_json() + "\n").encode("utf-8")
         try:
-            with self.path.open("ab") as stream:
-                stream.write(line.encode("utf-8"))
+            with self.path.open("a+b") as stream:
+                if stream.seek(0, os.SEEK_END):
+                    stream.seek(-1, os.SEEK_END)
+                    if stream.read(1) != b"\n":
+                        line = b"\n" + line
+                stream.write(line)
                 stream.flush()
         except OSError:
             logger.warning("Could not save harness usage for %s", record.god_id)

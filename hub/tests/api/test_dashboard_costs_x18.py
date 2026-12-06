@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import shutil
 import subprocess
@@ -22,7 +23,7 @@ from aigod.contracts.logs import ActionRecord, Via
 from aigod.core.app import HubApp, build_app
 from aigod.core.testing import FixedClock, write_test_importance
 from aigod.overlay.tokens import DASHBOARD_TOKEN_ENV, OVERLAY_TOKEN_ENV
-from aigod.runner.harness_usage import HarnessUsageLog, HarnessUsageRecord
+from aigod.runner.harness_usage import HarnessUsageLog, HarnessUsageRecord, parse_claude_result
 
 WALL = datetime(2026, 12, 6, 15, 0, 0, tzinfo=UTC)
 DASHBOARD_TOKEN = "x18-dashboard-token"
@@ -261,7 +262,6 @@ async def test_costs_rows_billing_tokens_wakes_notional_and_order(
     assert mira["wakes"] == 2 and mira["wakes_unreported"] == 1
     assert mira["notional_usd"] == pytest.approx(0.01)
     assert mira["usd"] == 0.0, "notional USD is never billed"
-    assert mira["budget_usd"] == 0.0
 
     umbra = by_id["umbra"]
     assert umbra["billing"] == "external"
@@ -273,7 +273,24 @@ async def test_costs_rows_billing_tokens_wakes_notional_and_order(
 
     zephyr = by_id["zephyr"]
     assert zephyr["billing"] == "none", "an id that left the registry and billed nothing"
-    assert zephyr["wakes"] is None
+    assert zephyr["wakes"] == 1
+    assert (zephyr["tokens_in"], zephyr["tokens_out"]) == (7, 8)
+    assert (zephyr["tokens_cache_read"], zephyr["tokens_cache_write"]) == (300, 40)
+    assert zephyr["notional_usd"] == pytest.approx(0.01)
+
+
+@pytest.mark.parametrize("god_id", ["mira", "umbra"])
+def test_non_api_billing_ignores_configured_budget(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge: FakeBridgeClient, god_id: str
+) -> None:
+    config = GODS_TOML.replace('mode = "cli_mcp"', 'mode = "cli_mcp"\nbudget_usd = 1')
+    config = config.replace('mode = "mcp_external"', 'mode = "mcp_external"\nbudget_usd = 1')
+    app = build_hub(tmp_path, monkeypatch, bridge, gods_toml=config)
+
+    with TestClient(app.http) as client:
+        rows = costs_of(client)
+
+    assert {row["god_id"]: row["budget_usd"] for row in rows}[god_id] is None
 
 
 @pytest.mark.asyncio
@@ -291,7 +308,7 @@ async def test_costs_without_a_harness_file_keep_todays_numbers(
     mira = by_id["mira"]
     assert mira["billing"] == "subscription"
     assert (mira["tokens_in"], mira["tokens_out"]) == (0, 0)
-    assert mira["wakes"] == 0 and mira["wakes_unreported"] == 0
+    assert mira["wakes"] is None and mira["wakes_unreported"] == 0
     assert mira["notional_usd"] is None
     assert by_id["ignis"]["usd"] == pytest.approx(0.5)
 
@@ -316,14 +333,17 @@ async def test_decision_sums_add_to_the_harness_sums(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("killed", [False, True], ids=["disabled", "killed"])
 async def test_a_disabled_runner_is_billing_none(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge: FakeBridgeClient
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge: FakeBridgeClient, killed: bool
 ) -> None:
     disabled = GODS_TOML.replace(
         'enabled = true\nmode = "cli_mcp"', 'enabled = false\nmode = "cli_mcp"'
     )
     assert disabled != GODS_TOML
-    app = build_hub(tmp_path, monkeypatch, bridge, gods_toml=disabled)
+    app = build_hub(tmp_path, monkeypatch, bridge, gods_toml=GODS_TOML if killed else disabled)
+    if killed:
+        app.container.get("god_registry").disable("mira")
     write_harness_rows(app, harness_row())
 
     with TestClient(app.http) as client:
@@ -331,8 +351,80 @@ async def test_a_disabled_runner_is_billing_none(
 
     mira = {row["god_id"]: row for row in rows}["mira"]
     assert mira["billing"] == "none"
-    assert mira["wakes"] is None, "harness sums belong to a subscription god"
-    assert mira["tokens_in"] == 0
+    assert mira["wakes"] == 1
+    assert (mira["tokens_in"], mira["tokens_out"]) == (500, 120)
+    assert mira["notional_usd"] == pytest.approx(0.01)
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["cli-result", "legacy-log"])
+def test_costs_with_two_huge_notional_values(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge: FakeBridgeClient, legacy: bool
+) -> None:
+    app = build_hub(tmp_path, monkeypatch, bridge)
+    notional = "1e308"
+    if not legacy:
+        usage = parse_claude_result(
+            b'{"type":"result","usage":{"input_tokens":500},"total_cost_usd":1e308}'
+        )
+        assert usage is not None
+        assert usage.tokens_in == 500
+        assert usage.notional_usd is None
+        notional = usage.notional_usd
+    row = harness_row(notional_usd=notional)
+    write_harness_rows(app, row, row)
+
+    with TestClient(app.http) as client:
+        rows = costs_of(client)
+
+    mira = {row["god_id"]: row for row in rows}["mira"]
+    assert mira["wakes"] == 2
+    assert mira["tokens_in"] == 1000
+    assert mira["notional_usd"] is None
+
+
+def test_costs_skip_a_bad_middle_line(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    bridge: FakeBridgeClient,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    app = build_hub(tmp_path, monkeypatch, bridge)
+    write_harness_rows(app, harness_row())
+    path = app.container.get("episode").path / "harness_usage.jsonl"
+    with path.open("ab") as stream:
+        stream.write(b"{broken\n")
+    write_harness_rows(app, harness_row(tokens_in=3, notional_usd="0.02"))
+
+    with TestClient(app.http) as client:
+        rows = costs_of(client)
+        assert costs_of(client) == rows
+
+    mira = {row["god_id"]: row for row in rows}["mira"]
+    assert mira["tokens_in"] == 503
+    assert mira["wakes"] == 2
+    assert mira["notional_usd"] == pytest.approx(0.03)
+    warnings = [
+        record
+        for record in caplog.records
+        if record.levelno == logging.WARNING and record.name == "aigod.runner.harness_usage"
+    ]
+    assert len(warnings) == 1
+
+
+@pytest.mark.asyncio
+async def test_costs_without_an_episode(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bridge: FakeBridgeClient
+) -> None:
+    app = build_hub(tmp_path, monkeypatch, bridge)
+    await app.container.get("decision_log").record(make_action(1, "ignis", usd=0.5))
+    monkeypatch.delitem(app.container._ports, "episode")
+
+    rows = costs_of(TestClient(app.http))
+
+    by_id = {row["god_id"]: row for row in rows}
+    assert by_id["ignis"]["usd"] == pytest.approx(0.5)
+    assert by_id["mira"]["wakes"] is None
+    assert by_id["mira"]["notional_usd"] is None
 
 
 # --- the contract body ----------------------------------------------------------------
@@ -384,6 +476,7 @@ def test_render_costs_uses_text_content_and_shows_billing() -> None:
     assert "innerHTML" not in body
     for needle in (
         "billing-badge",
+        "Object.hasOwn(billingLabels, row.billing)",
         "colSpan = 8",
         "without usage",
         "notional · not billed",

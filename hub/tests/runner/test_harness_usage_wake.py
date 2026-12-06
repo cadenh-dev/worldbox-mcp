@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
+import signal
 import sys
 import time
 from datetime import UTC, datetime
@@ -19,8 +21,8 @@ from aigod.core.app import build_app
 from aigod.core.config import load_hub_config
 from aigod.core.testing import TEST_GOD_TOKEN_ENV, FixedClock, make_test_config_dir
 from aigod.runner.budget import Budget
-from aigod.runner.harness import CliGodLoop, CliModelConfig
-from aigod.runner.harness_usage import HarnessUsageLog, read_harness_usage
+from aigod.runner.harness import CliGodLoop, CliModelConfig, render_argv, run_harness
+from aigod.runner.harness_usage import MAX_STDOUT_BYTES, HarnessUsageLog, read_harness_usage
 from aigod.runner.loop import GodLoop
 
 FAKE_CLI = Path(__file__).with_name("harness_fake_cli.py")
@@ -208,6 +210,59 @@ async def test_a_non_zero_exit_keeps_the_printed_tokens(cli_app, record) -> None
     [row] = rows(cli_app)
     assert row.outcome == "error" and row.reported is True
     assert row.tokens_in == 11
+
+
+async def test_a_wake_keeps_usage_when_a_grandchild_inherits_stdout(
+    cli_app, record, tmp_path, caplog
+) -> None:
+    pidfile = tmp_path / "grandchild.pid"
+    models = {
+        ROUTINE: cli_model(
+            record,
+            "--grandchild",
+            str(pidfile),
+            "--grandchild-sleep",
+            "30",
+            *usage_args(),
+            timeout_s=4.0,
+        ),
+        MAJOR: cli_model(record),
+    }
+    loop = make_loop(cli_app, models)
+    started = time.monotonic()
+    try:
+        # Bound the test on the old implementation too, then release its stdout pipe.
+        assert await asyncio.wait_for(loop.wake(identity(cli_app)), 3.0) is True
+        assert time.monotonic() - started < 3.0
+        [row] = rows(cli_app)
+        assert row.outcome == "ok" and row.reported is True
+        assert row.tokens_in == 11
+        assert "did not exit after kill" not in caplog.text
+    finally:
+        if pidfile.exists():
+            pid = int(pidfile.read_text(encoding="utf-8"))
+            os.kill(pid, signal.SIGTERM if sys.platform == "win32" else signal.SIGKILL)
+
+
+async def test_stdout_overflow_is_drained_and_discarded(cli_app, record, tmp_path) -> None:
+    chunks = MAX_STDOUT_BYTES // (64 * 1024) + 2
+    args = ("--stdout-chunks", str(chunks), *usage_args())
+    result = await run_harness(
+        render_argv(fake_command(record, *args), {"model": ROUTINE, "mcp_config": ""}),
+        cwd=tmp_path,
+        env=os.environ,
+        stdin=b"{}",
+        timeout_s=10,
+        capture_stdout=True,
+    )
+    assert result.exit_code == 0 and not result.timed_out
+    assert len(result.stdout) == 0
+
+    models = {ROUTINE: cli_model(record, *args), MAJOR: cli_model(record)}
+    loop = make_loop(cli_app, models)
+    assert await loop.wake(identity(cli_app))
+    [row] = rows(cli_app)
+    assert row.outcome == "ok" and row.reported is False
 
 
 async def test_a_timeout_writes_a_row_without_usage(cli_app, record) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import re
 from collections.abc import Callable, Mapping
@@ -331,7 +332,7 @@ _NO_HARNESS: dict[str, Any] = {
     "tokens_out": 0,
     "tokens_cache_read": 0,
     "tokens_cache_write": 0,
-    "wakes": 0,
+    "wakes": None,
     "wakes_unreported": 0,
     "notional_usd": None,
 }
@@ -356,21 +357,25 @@ def _cost_row(
 ) -> ApiCost:
     usd = float(entry.get("usd", 0.0))
     billing = _billing(registry, god_id, usd)
-    # Harness sums and the notional estimate belong to a subscription god only.
-    totals = harness.get(god_id, _NO_HARNESS) if billing == "subscription" else _NO_HARNESS
-    notional = totals["notional_usd"] if billing == "subscription" else None
+    totals = harness.get(god_id, _NO_HARNESS)
+    notional = totals["notional_usd"]
+    if notional is not None:
+        notional = float(notional)
+        if not math.isfinite(notional):
+            notional = None
+    budget = None if billing in {"subscription", "external"} else _god_budget(registry, god_id)
     return ApiCost(
         god_id=god_id,
         usd=usd,
         tokens_in=int(entry.get("tokens_in", 0)) + totals["tokens_in"],
         tokens_out=int(entry.get("tokens_out", 0)) + totals["tokens_out"],
-        budget_usd=_god_budget(registry, god_id),
+        budget_usd=budget,
         billing=billing,
         tokens_cache_read=totals["tokens_cache_read"],
         tokens_cache_write=totals["tokens_cache_write"],
-        wakes=totals["wakes"] if billing == "subscription" else None,
+        wakes=totals["wakes"],
         wakes_unreported=totals["wakes_unreported"],
-        notional_usd=None if notional is None else float(notional),
+        notional_usd=notional,
     )
 
 
@@ -389,7 +394,7 @@ def _billing(
     if identity.god_id == HUMAN_GOD_ID:
         return "none"
     runner = identity.config.runner
-    if runner is None or not runner.enabled:
+    if runner is None or not runner.enabled or not registry.is_enabled(god_id):
         return "none"
     if runner.mode == "cli_mcp":
         return "subscription"

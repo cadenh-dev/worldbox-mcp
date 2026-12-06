@@ -5,7 +5,8 @@ to `<dir>/runs.jsonl` with argv, cwd, the environment variable NAMES (never valu
 stdin, the files named by `--mcp-config` and `--system-prompt-file`, and start and end
 times. Options: `--sleep S`, `--exit N`, `--print TEXT` (stdout), `--usage TEXT`
 (stdout, a harness usage result), `--noise TEXT` (stdout and stderr),
-`--grandchild PIDFILE` (start a sleeping child first).
+`--grandchild PIDFILE` (start a sleeping child first), `--grandchild-sleep S`
+(override its sleep), `--stdout-chunks N` (write N blocks of 64 KiB before usage).
 Unknown arguments are recorded and ignored.
 """
 
@@ -43,7 +44,10 @@ def main() -> int:
     stdin = sys.stdin.read()
     grandchild = option(argv, "--grandchild")
     if grandchild is not None:
-        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(120)"])
+        duration = option(argv, "--grandchild-sleep") or "120"
+        child = subprocess.Popen(
+            [sys.executable, "-c", "import sys, time; time.sleep(float(sys.argv[1]))", duration]
+        )
         Path(grandchild).write_text(str(child.pid), encoding="utf-8")
     record = {
         "argv": argv,
@@ -68,6 +72,10 @@ def main() -> int:
     if printed is not None:
         sys.stdout.write(printed)
         sys.stdout.flush()
+    chunks = int(option(argv, "--stdout-chunks") or 0)
+    for _ in range(chunks):
+        sys.stdout.buffer.write(b"x" * (64 * 1024))
+    sys.stdout.buffer.flush()
     usage = option(argv, "--usage")
     if usage is not None:
         sys.stdout.write(usage)

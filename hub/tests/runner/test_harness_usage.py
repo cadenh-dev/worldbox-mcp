@@ -145,7 +145,7 @@ def test_unparseable_stdout_gives_none(stdout: bytes) -> None:
     assert parse_claude_result(stdout) is None
 
 
-@pytest.mark.parametrize("value", [True, -1, 1.5, "10"])
+@pytest.mark.parametrize("value", [True, -1, 1.5, "10", 2**53 + 1])
 def test_invalid_token_value_drops_the_whole_result(value: object) -> None:
     assert (
         parse_claude_result(encoded({"type": "result", "usage": {"input_tokens": value}})) is None
@@ -158,7 +158,7 @@ def test_invalid_model_usage_token_drops_the_whole_result() -> None:
     assert parse_claude_result(encoded(result)) is None
 
 
-@pytest.mark.parametrize("total", [float("nan"), -1.0, "expensive"])
+@pytest.mark.parametrize("total", [float("nan"), -1.0, "expensive", 1_000_001, 1e308])
 def test_invalid_notional_is_dropped_but_tokens_still_count(total: object) -> None:
     usage = parse_claude_result(encoded({**RESULT, "total_cost_usd": total}))
     assert usage is not None
@@ -170,6 +170,25 @@ def test_is_error_does_not_matter() -> None:
     usage = parse_claude_result(encoded({**RESULT, "is_error": True}))
     assert usage is not None
     assert usage.tokens_in == 1100
+
+
+def test_inclusive_bounds_and_per_model_price_limit() -> None:
+    result = {
+        "type": "result",
+        "total_cost_usd": 1_000_000,
+        "modelUsage": {MODEL_A: {"inputTokens": 2**53, "costUSD": 1_000_001}},
+    }
+    usage = parse_claude_result(encoded(result))
+    assert usage is not None
+    assert usage.tokens_in == 2**53
+    assert usage.notional_usd == Decimal(1_000_000)
+    assert usage.models[MODEL_A].notional_usd is None
+
+
+def test_negative_zero_cost_is_normalized() -> None:
+    usage = parse_claude_result(encoded({**RESULT, "total_cost_usd": -0.0}))
+    assert usage is not None
+    assert str(usage.notional_usd) == "0"
 
 
 def test_stdout_over_eight_mib_is_ignored() -> None:
@@ -193,7 +212,12 @@ def test_reader_skips_an_invalid_middle_line_with_one_warning(
     caplog.set_level(logging.WARNING)
     rows = read_harness_usage(path)
     assert [row.god_id for row in rows] == ["ignis", "mira"]
+    assert read_harness_usage(str(path)) == rows
     assert len(warnings_of(caplog)) == 1
+    other = path.with_name("other.jsonl")
+    other.write_bytes(path.read_bytes())
+    assert read_harness_usage(other) == rows
+    assert len(warnings_of(caplog)) == 2
 
 
 def test_reader_ignores_a_torn_final_line(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
@@ -238,6 +262,16 @@ def test_failed_write_logs_and_does_not_raise(
     caplog.set_level(logging.WARNING)
     log.append(HarnessUsageRecord.model_validate(record()))
     assert any("Could not save harness usage" in text for text in warnings_of(caplog))
+
+
+def test_append_repairs_a_torn_tail(tmp_path: Path) -> None:
+    path = tmp_path / "harness_usage.jsonl"
+    log = HarnessUsageLog(path)
+    log.append(HarnessUsageRecord.model_validate(record()))
+    with path.open("ab") as stream:
+        stream.write(b'{"god_id":"broken')
+    log.append(HarnessUsageRecord.model_validate(record(god_id="mira")))
+    assert [row.god_id for row in read_harness_usage(path)] == ["ignis", "mira"]
 
 
 # --- the summary ---------------------------------------------------------------------
