@@ -24,6 +24,8 @@ body {
   height: 1080px;
   background: transparent;
   transform-origin: center;
+  /* Keep the letterbox clean on non-16:9 windows (x16 review L2). */
+  overflow: hidden;
 }
 
 #stage > div {
