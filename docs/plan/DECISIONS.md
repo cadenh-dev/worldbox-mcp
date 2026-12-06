@@ -74,6 +74,9 @@ Besides the pay-per-token `openai` and `anthropic` adapters, a god can run as `c
 ### D-19 A load that passes through "no world" is a new baseline — default (2026-12-05, user, Option A)
 Regen and the religion bonus pay each in-game year at most once per baseline (x15). A no-world poll (`GAME_REJECTED`, for example while a save loads) starts a new baseline, so replayed years after such a load can pay again, and a new world loaded without such a poll counts as a rewind until it passes the old year. Accepted: the cost is a little extra mana. Revisit only if live play shows a problem; the fix would be a world id from the bridge (C# and contract change).
 
+### D-20 Local hosted image models are set aside for now — decided (2026-12-05, user)
+God portraits come from Antigravity (cloud) and reach the hub through the `local_file` backend (`data/gods/<id>/portraits_src/<emotion>.png`). No local image-model backend (ComfyUI or similar) is built for now. A bake-off ran on the Linux PC (RX 7900 XTX 24 GB, 31 GB RAM). Best local option: FLUX.2 [klein] 4B distilled + the Limbicnation pixel-art LoRA at 512 px, shown on a 128 pixel grid (about 1 s per image, 2 s per expression edit). Rejected: Qwen-Image 2512 / Edit 2511, Qwen-Image 2.1 and klein 9B (RAM and swap pressure, one OOM kill), SDXL + Pixel Art XL (wrong framing, weak expressions). Expression edits from one neutral image keep the identity; full-body and turnaround sheets drift. Only the klein 4B files are kept, in `~/AI/ComfyUI` outside the repo; results and scripts are in `~/AI/portrait-bakeoff/`. Cleanup of cloud images (pixel grid, palette) is planned with Chickxel (x22). Revisit if Antigravity quality or cost becomes a problem; compare it fairly by having Antigravity make the four emotions without a reference image.
+
 ## Open (needs the user)
 
 | Id | Question | Default used until answered | Blocks |
