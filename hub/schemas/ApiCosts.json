@@ -2,8 +2,19 @@
   "$defs": {
     "ApiCost": {
       "additionalProperties": false,
-      "description": "Spend recorded for one god. Fields match the money columns of `ActionRecord`.",
+      "description": "Spend recorded for one god. Fields match the money columns of `ActionRecord`.\n\n`billing` and the harness fields are x18 (CONTRACTS.md section 12). A subscription\ngod reports tokens from `harness_usage.jsonl` and its own price estimate as\n`notional_usd`: not billed, and never counted toward a budget or cap.",
       "properties": {
+        "billing": {
+          "default": "api",
+          "enum": [
+            "api",
+            "subscription",
+            "external",
+            "none"
+          ],
+          "title": "Billing",
+          "type": "string"
+        },
         "budget_usd": {
           "anyOf": [
             {
@@ -22,6 +33,31 @@
           "title": "God Id",
           "type": "string"
         },
+        "notional_usd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Notional Usd"
+        },
+        "tokens_cache_read": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Tokens Cache Read",
+          "type": "integer"
+        },
+        "tokens_cache_write": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Tokens Cache Write",
+          "type": "integer"
+        },
         "tokens_in": {
           "minimum": 0,
           "title": "Tokens In",
@@ -36,6 +72,25 @@
           "minimum": 0,
           "title": "Usd",
           "type": "number"
+        },
+        "wakes": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wakes"
+        },
+        "wakes_unreported": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Wakes Unreported",
+          "type": "integer"
         }
       },
       "required": [

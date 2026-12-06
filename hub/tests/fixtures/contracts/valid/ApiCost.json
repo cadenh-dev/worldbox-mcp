@@ -3,5 +3,11 @@
   "usd": 1.0,
   "tokens_in": 0,
   "tokens_out": 0,
-  "budget_usd": null
+  "budget_usd": null,
+  "billing": "subscription",
+  "tokens_cache_read": 12,
+  "tokens_cache_write": 34,
+  "wakes": 2,
+  "wakes_unreported": 1,
+  "notional_usd": 1.25
 }

@@ -483,17 +483,22 @@ function renderTimeRequests() {
 
 function renderCosts() {
   const costs = state.costs || [];
+  const billingLabels = { api: "API", subscription: "subscription", external: "external", none: "—" };
   dom.costsBody.replaceChildren();
 
   let totalUsd = 0;
   let totalIn = 0;
   let totalOut = 0;
+  let totalCacheRead = 0;
+  let totalCacheWrite = 0;
+  let totalNotional = 0;
+  let hasNotional = false;
 
   if (costs.length === 0) {
     dom.costsTotal.textContent = "$0.00";
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = 5;
+    td.colSpan = 8;
     td.className = "empty-note";
     td.textContent = "No spend recorded yet.";
     tr.appendChild(td);
@@ -502,9 +507,22 @@ function renderCosts() {
   }
 
   for (const row of costs) {
-    totalUsd += row.usd;
-    totalIn += row.tokens_in;
-    totalOut += row.tokens_out;
+    const billing = row.billing in billingLabels ? row.billing : "api";
+    const usd = Number(row.usd) || 0;
+    const tokensIn = Number(row.tokens_in) || 0;
+    const tokensOut = Number(row.tokens_out) || 0;
+    const cacheRead = Number(row.tokens_cache_read) || 0;
+    const cacheWrite = Number(row.tokens_cache_write) || 0;
+    const notional = row.notional_usd == null ? null : Number(row.notional_usd);
+    totalUsd += usd;
+    totalIn += tokensIn;
+    totalOut += tokensOut;
+    totalCacheRead += cacheRead;
+    totalCacheWrite += cacheWrite;
+    if (notional != null) {
+      hasNotional = true;
+      totalNotional += notional;
+    }
 
     const tr = document.createElement("tr");
 
@@ -519,26 +537,61 @@ function renderCosts() {
     godWrap.append(dot, label);
     godCell.appendChild(godWrap);
 
+    const billingCell = document.createElement("td");
+    const badge = document.createElement("span");
+    badge.className = `billing-badge billing-${billing}`;
+    badge.textContent = billingLabels[billing];
+    billingCell.appendChild(badge);
+
     const inCell = document.createElement("td");
     inCell.className = "num";
-    inCell.textContent = row.tokens_in.toLocaleString();
+    inCell.textContent = tokensIn.toLocaleString();
 
     const outCell = document.createElement("td");
     outCell.className = "num";
-    outCell.textContent = row.tokens_out.toLocaleString();
+    outCell.textContent = tokensOut.toLocaleString();
+
+    const cacheCell = document.createElement("td");
+    cacheCell.className = "num";
+    cacheCell.textContent = `${cacheRead.toLocaleString()} / ${cacheWrite.toLocaleString()}`;
+
+    const wakesCell = document.createElement("td");
+    wakesCell.className = "num";
+    if (row.wakes == null) {
+      wakesCell.textContent = "—";
+    } else {
+      const unreported = Number(row.wakes_unreported) || 0;
+      wakesCell.textContent =
+        unreported > 0 ? `${row.wakes} (${unreported} without usage)` : String(row.wakes);
+    }
 
     const usdCell = document.createElement("td");
     usdCell.className = "num";
-    usdCell.textContent = `$${row.usd.toFixed(4)}`;
+    if (billing === "external") {
+      usdCell.textContent = "—";
+      usdCell.title = "usage is not visible to the hub";
+    } else if (billing === "subscription") {
+      const billed = document.createElement("div");
+      billed.textContent = `$${usd.toFixed(4)}`;
+      usdCell.appendChild(billed);
+      if (notional != null) {
+        const note = document.createElement("div");
+        note.className = "cost-notional";
+        note.textContent = `~$${notional.toFixed(4)} notional · not billed`;
+        usdCell.appendChild(note);
+      }
+    } else {
+      usdCell.textContent = `$${usd.toFixed(4)}`;
+    }
 
     const budgetCell = document.createElement("td");
     budgetCell.className = "budget-cell";
     if (row.budget_usd != null && row.budget_usd > 0) {
-      const ratio = row.usd / row.budget_usd;
+      const ratio = usd / row.budget_usd;
       const pct = Math.max(0, Math.min(100, ratio * 100));
       const labelEl = document.createElement("div");
       labelEl.className = "budget-label";
-      labelEl.textContent = `$${row.usd.toFixed(2)} / $${row.budget_usd.toFixed(2)} (${Math.round(ratio * 100)}%)`;
+      labelEl.textContent = `$${usd.toFixed(2)} / $${row.budget_usd.toFixed(2)} (${Math.round(ratio * 100)}%)`;
       const track = document.createElement("div");
       track.className = "progress-track";
       const fill = document.createElement("div");
@@ -553,28 +606,44 @@ function renderCosts() {
       budgetCell.appendChild(labelEl);
     }
 
-    tr.append(godCell, inCell, outCell, usdCell, budgetCell);
+    tr.append(godCell, billingCell, inCell, outCell, cacheCell, wakesCell, usdCell, budgetCell);
     dom.costsBody.appendChild(tr);
   }
 
-  dom.costsTotal.textContent = `$${totalUsd.toFixed(4)}`;
+  dom.costsTotal.replaceChildren();
+  const billedTotal = document.createElement("span");
+  billedTotal.textContent = `$${totalUsd.toFixed(4)}`;
+  dom.costsTotal.appendChild(billedTotal);
+  if (hasNotional) {
+    const notionalTotal = document.createElement("span");
+    notionalTotal.className = "cost-notional";
+    notionalTotal.textContent = ` · ~$${totalNotional.toFixed(4)} notional`;
+    dom.costsTotal.appendChild(notionalTotal);
+  }
 
   const totalRow = document.createElement("tr");
   totalRow.className = "total-row";
   const tLabel = document.createElement("td");
   tLabel.textContent = "Total";
+  const tBilling = document.createElement("td");
+  tBilling.textContent = "";
   const tIn = document.createElement("td");
   tIn.className = "num";
   tIn.textContent = totalIn.toLocaleString();
   const tOut = document.createElement("td");
   tOut.className = "num";
   tOut.textContent = totalOut.toLocaleString();
+  const tCache = document.createElement("td");
+  tCache.className = "num";
+  tCache.textContent = `${totalCacheRead.toLocaleString()} / ${totalCacheWrite.toLocaleString()}`;
+  const tWakes = document.createElement("td");
+  tWakes.textContent = "";
   const tUsd = document.createElement("td");
   tUsd.className = "num";
   tUsd.textContent = `$${totalUsd.toFixed(4)}`;
-  const tBlank = document.createElement("td");
-  tBlank.textContent = "";
-  totalRow.append(tLabel, tIn, tOut, tUsd, tBlank);
+  const tBudget = document.createElement("td");
+  tBudget.textContent = "";
+  totalRow.append(tLabel, tBilling, tIn, tOut, tCache, tWakes, tUsd, tBudget);
   dom.costsBody.appendChild(totalRow);
 }
 

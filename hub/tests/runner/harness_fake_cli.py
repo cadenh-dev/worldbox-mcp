@@ -3,8 +3,9 @@
 Run it as `[sys.executable, this_file, --record <dir>, ...]`. It appends one JSON record
 to `<dir>/runs.jsonl` with argv, cwd, the environment variable NAMES (never values),
 stdin, the files named by `--mcp-config` and `--system-prompt-file`, and start and end
-times. Options: `--sleep S`, `--exit N`, `--print TEXT` (stdout), `--noise TEXT`
-(stdout and stderr), `--grandchild PIDFILE` (start a sleeping child first).
+times. Options: `--sleep S`, `--exit N`, `--print TEXT` (stdout), `--usage TEXT`
+(stdout, a harness usage result), `--noise TEXT` (stdout and stderr),
+`--grandchild PIDFILE` (start a sleeping child first).
 Unknown arguments are recorded and ignored.
 """
 
@@ -66,6 +67,10 @@ def main() -> int:
     printed = option(argv, "--print")
     if printed is not None:
         sys.stdout.write(printed)
+        sys.stdout.flush()
+    usage = option(argv, "--usage")
+    if usage is not None:
+        sys.stdout.write(usage)
         sys.stdout.flush()
     with (record_dir / "ends.jsonl").open("a", encoding="utf-8") as stream:
         stream.write(json.dumps({"started": started, "ended": time.time()}) + "\n")

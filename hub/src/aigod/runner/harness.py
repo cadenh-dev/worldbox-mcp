@@ -30,13 +30,14 @@ from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
-from aigod.contracts.common import ContractModel
+from aigod.contracts.common import ContractModel, utc_now
 from aigod.contracts.config import RunnerConfig
 from aigod.contracts.errors import HubError
 from aigod.contracts.events import Event
 from aigod.core.container import ServiceContainer
 from aigod.gods.registry import GodIdentity
 from aigod.runner.budget import AccountingError, Budget
+from aigod.runner.harness_usage import HarnessUsageLog, HarnessUsageRecord, parse_claude_result
 from aigod.runner.loop import MAJOR_EVENTS, GodLoop
 
 logger = logging.getLogger(__name__)
@@ -338,6 +339,7 @@ class CliGodLoop(GodLoop):
         cli_model_ids: Iterable[str] = (),
         also_strip: Iterable[str] = (),
         environ: Mapping[str, str] | None = None,
+        usage_log: HarnessUsageLog | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         super().__init__(container, god_id, config, {}, budget, sleep=sleep)
@@ -347,6 +349,7 @@ class CliGodLoop(GodLoop):
         self.mcp_url = mcp_url
         self.also_strip = tuple(also_strip)
         self.environ = environ
+        self.usage_log = usage_log
         self.max_calls = config.max_calls_per_episode
         self.calls = budget.wake_count(god_id, {*cli_model_ids, *models})
         self._env_logged = False
@@ -498,12 +501,40 @@ class CliGodLoop(GodLoop):
                         stdin=messages[1]["content"].encode("utf-8"),
                         timeout_s=config.timeout_s,
                         stop=stop,
+                        capture_stdout=True,
                     )
                 finally:
                     watcher.cancel()
                     await actions.aclose()
             finally:
                 shutil.rmtree(workdir, ignore_errors=True)
+            if self.usage_log is not None:
+                if result.stopped:
+                    outcome = "stopped"
+                elif result.timed_out:
+                    outcome = "timeout"
+                elif result.exit_code != 0:
+                    outcome = "error"
+                else:
+                    outcome = "ok"
+                # A killed process printed no result, so only ok and error carry usage.
+                usage = parse_claude_result(result.stdout) if outcome in {"ok", "error"} else None
+                self.usage_log.append(
+                    HarnessUsageRecord(
+                        god_id=self.god_id,
+                        model=model,
+                        wall_time=utc_now(),
+                        outcome=outcome,
+                        reported=usage is not None,
+                        tokens_in=usage.tokens_in if usage else 0,
+                        tokens_out=usage.tokens_out if usage else 0,
+                        tokens_cache_read=usage.tokens_cache_read if usage else 0,
+                        tokens_cache_write=usage.tokens_cache_write if usage else 0,
+                        num_turns=usage.num_turns if usage else None,
+                        notional_usd=usage.notional_usd if usage else None,
+                        models=usage.models if usage else None,
+                    )
+                )
         if result.stopped:
             logger.info(
                 "Runner %s harness stopped after %s actions",
