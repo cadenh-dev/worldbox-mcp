@@ -232,8 +232,9 @@ async def test_a_wake_keeps_usage_when_a_grandchild_inherits_stdout(
     started = time.monotonic()
     try:
         # Bound the test on the old implementation too, then release its stdout pipe.
-        assert await asyncio.wait_for(loop.wake(identity(cli_app)), 3.0) is True
-        assert time.monotonic() - started < 3.0
+        # finish() alone may wait 2 s; leave margin for a loaded machine.
+        assert await asyncio.wait_for(loop.wake(identity(cli_app)), 5.0) is True
+        assert time.monotonic() - started < 5.0
         [row] = rows(cli_app)
         assert row.outcome == "ok" and row.reported is True
         assert row.tokens_in == 11

@@ -570,7 +570,8 @@ function renderCosts() {
     if (billing === "external") {
       usdCell.textContent = "—";
       usdCell.title = "usage is not visible to the hub";
-    } else if (billing === "subscription") {
+    } else if (billing === "subscription" || notional != null) {
+      // A disabled or killed subscription god keeps its notional history.
       const billed = document.createElement("div");
       billed.textContent = `$${usd.toFixed(4)}`;
       usdCell.appendChild(billed);

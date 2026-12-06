@@ -274,7 +274,8 @@ class _CapturedStdout:
                     self._buffer.extend(chunk[:remaining])
 
     def finish(self) -> bytes:
-        # A descendant can hold the pipe open after the harness exits.
+        # A descendant can hold the pipe open after the harness exits. The daemon
+        # reader then keeps one fd and its buffer until that descendant exits.
         self._reader.join(timeout=2)
         with self._lock:
             if len(self._buffer) > MAX_STDOUT_BYTES:
