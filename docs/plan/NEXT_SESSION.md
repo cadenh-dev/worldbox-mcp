@@ -89,4 +89,4 @@ RULES
 - overlay: `overlay/tree/tree.css` has the x16 clip bug (only matters outside OBS); x16 has no centering regression test; x17 has no load-level bad-`zoom_scale` test.
 - Older deferred list in STATUS: x03, mid-action cancel refund, Windows bible flake, X-followups LOWs, h17/x15 review LOWs, optional D-19 world-id fix, UnlockEverything Linux default path for Windows `make deploy`.
 
-Codex (gpt-6.2-sol/astra) hit its usage limit on 2026-12-06; it resets on 2026-12-10. Until then tier A work goes to the pre-approved overflow (HANDOFF §2.1).
+Codex (gpt-6.2-sol/astra) hit its usage limit on 2026-12-06 and is reset again (user, end of session 8); HANDOFF §2 routes apply as written.
