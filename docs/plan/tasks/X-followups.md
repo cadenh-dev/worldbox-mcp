@@ -276,3 +276,25 @@ The user picked three bugs that would get in the way of the LIVE_TESTS pass. Eve
 **Commands**: `cd hub && uv run pytest -q tests/mana tests/religion tests/rules`; `make check`.
 
 **Live check (human)**: added to the r08 row in LIVE_TESTS: stop and restart the hub with `aigod serve --episode <folder>` after an `adopt_religion`: `religion_status` keeps `mode: fixed` and `next_adopt_year`; no new `religion_adopted` appears. Go to the main menu and load the same world: no new `religion_adopted`. Load an older save (year goes back) and let it pass the old year: `mana.jsonl` has no second `regen` or `religion` line for the replayed years.
+
+## x16-overlay-fit — Overlay stage fits and centers on large windows
+
+| Field | Value |
+|---|---|
+| Depth | 2 |
+| Target | Codex gpt-6.2-sol (high; user pick 2026-12-06) |
+| Depends on | o01, o02 |
+| Write scope | `overlay/overlay/overlay.css`, `overlay/overlay/main.js` (updateStageScale only), `hub/tests/overlay/**` |
+
+Live finding (session 7): on a window larger than 1920x1080 the up-scaled stage is clipped at 1080 CSS px because html and body both have `overflow: hidden` (body clips its own box). Fix: the whole stage is visible at any size (uniform contain scale), centered with even letterbox, transparent, no scrollbars; exactly scale(1) at 0,0 at 1920x1080 so OBS output does not change. Acceptance: headless screenshots at 1920x1080, 2560x1440, 3840x2160, 3440x1440, 1280x800; make check.
+
+## x17-camera-zoom-scale — Auto camera starts wider, tunable
+
+| Field | Value |
+|---|---|
+| Depth | 2 |
+| Target | Codex gpt-6.2-sol (high; user pick 2026-12-06) |
+| Depends on | p12 |
+| Write scope | `hub/src/aigod/director/**`, `hub/src/aigod/contracts/config.py` (HubConfig: new optional `director` section), `hub/schemas/**` (regenerated), `config/hub.toml` (add the commented section), `hub/tests/director/**`, `hub/tests/contracts/**` |
+
+User request (session 7): the auto camera's shots are too close. CONTRACTS 9.1 `[director] zoom_scale` (default 1.25 when absent; finite, 0.5..3.0). Every event shot (EVENT_ZOOMS, PREFIX_ZOOMS, DEFAULT_ZOOM) and the speech shot (SPEECH_ZOOM) is multiplied by zoom_scale and capped at WIDE_ZOOM; the whole-map shot stays WIDE_ZOOM. The base table in shots.py stays as written (the scale is applied when a shot is built). Tests: default 1.25 gives speech 20, king_killed 25, default 35, kingdom_destroyed 60 (capped); zoom_scale 1.0 gives today's numbers; out-of-range or non-finite values are a config error; a hub.toml without the section loads. Acceptance: make check (schemas regenerated, no drift).

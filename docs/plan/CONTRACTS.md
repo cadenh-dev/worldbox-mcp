@@ -397,6 +397,7 @@ Every acting tool accepts an optional `intent` string (§4.1). The `human` role 
 [tts]      engine = "kokoro"   device = "auto"   live_playback = false     # device: auto | cpu | cuda
 [images]   backend = "local_file"   model = ""      # model: openai_images only; empty = the backend default
 [timectl]  turns = false   turn_timeout_s = 60   auto_apply_every_s = 30   # h07; D-11
+[director] zoom_scale = 1.25   # x17; optional section (default when absent: 1.25). Multiplies every auto-director event and speech shot zoom (p12 shots.py); the whole-map shot stays WIDE_ZOOM and a scaled zoom is capped at WIDE_ZOOM. Finite, 0.5..3.0; bigger = more map
 [runner]   episode_budget_usd = 0.0   models_file = "models.toml"   # h14; optional section (default: absent). The runner refuses to start any god loop unless episode_budget_usd > 0 and every enabled runner god has budget_usd > 0 and no CHOOSE_MODEL placeholder (h17: episode_budget_usd > 0 and budget_usd > 0 apply only to `mode = "api"` gods; with only `cli_mcp` or `mcp_external` gods episode_budget_usd may be 0); models_file is relative to the config folder
 [audience] enabled = false   platforms = []   command_prefix = "!"   user_cooldown_s = 5.0   banned_users = []   twitch_channel = ""   youtube_video_id = ""   youtube_mode = "auto"   youtube_poll_interval_s = 5.0   # a01, a02; optional section (absent = these defaults, so chat is off)
 ```
