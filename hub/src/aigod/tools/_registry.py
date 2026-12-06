@@ -20,7 +20,10 @@ from aigod.gods.permissions import ROLE_GROUPS, can_use
 from aigod.gods.registry import GodIdentity
 
 INTENT_MAX_LENGTH = 300
-INTENT_DESCRIPTION = "Optional reason for taking this action, recorded in the decision log."
+INTENT_DESCRIPTION = (
+    "Your reason for this action in one or two short sentences. "
+    "Always give it: viewers see it as your thought, and it is recorded in the decision log."
+)
 _TOOL_GROUPS = frozenset().union(*ROLE_GROUPS.values())
 _TOOL_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
 

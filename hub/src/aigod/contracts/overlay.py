@@ -58,6 +58,15 @@ class _PatronReligion(ContractModel):
     color_hex: ColorHex | None = None
 
 
+class _Thought(ContractModel):
+    """Latest acting-tool intent on a god card."""
+
+    seq: int = Field(ge=1)
+    tool: str = Field(min_length=1)
+    text: str = Field(min_length=1, max_length=300)
+    year: int | None = None
+
+
 class OverlayGod(ContractModel):
     """One god on the overlay.
 
@@ -77,6 +86,7 @@ class OverlayGod(ContractModel):
     portrait_urls: dict[Emotion, str]
     cooldowns: dict[TierName, Annotated[int, Field(ge=1)]] = Field(default_factory=dict)
     recent_actions: list[_RecentAction] = Field(default_factory=list, max_length=3)
+    thought: _Thought | None = None
 
 
 class GodStateMessage(ContractModel):

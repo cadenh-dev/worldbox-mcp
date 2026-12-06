@@ -1,0 +1,6 @@
+{
+  "overlay": true,
+  "bubbles": true,
+  "bubble_duration_s": 6.0,
+  "min_interval_s": 8.0
+}

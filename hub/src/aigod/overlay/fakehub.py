@@ -21,6 +21,7 @@ from aigod.contracts.overlay import (
     OverlayMessage,
     SpeakEndMessage,
     SpeakStartMessage,
+    _Thought,
 )
 from aigod.contracts.studio import CharacterSheet
 from aigod.overlay.paths import overlay_static_root
@@ -95,6 +96,16 @@ def synthesize_god_state(
 
     if not gods:
         return None
+    gods[0] = gods[0].model_copy(
+        update={
+            "thought": _Thought(
+                seq=1,
+                tool="cast",
+                text="The mortal realm grows too quiet; a spark shall test their resolve.",
+                year=140,
+            )
+        }
+    )
     return OverlayMessage(GodStateMessage(type="god_state", gods=gods))
 
 

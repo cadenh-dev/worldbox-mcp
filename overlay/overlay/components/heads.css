@@ -456,3 +456,100 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+
+.god-thought {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 0;
+  right: 0;
+  z-index: 3;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border-radius: 0;
+  border: 2px solid var(--god-color);
+  background: var(--stone-bg);
+  box-shadow:
+    inset 2px 2px 0 0 var(--pixel-highlight-frame),
+    inset -2px -2px 0 0 var(--stone-border-dark),
+    0 -2px 0 0 var(--stone-border-dark),
+    0 2px 0 0 var(--stone-border-dark),
+    -2px 0 0 0 var(--stone-border-dark),
+    2px 0 0 0 var(--stone-border-dark),
+    3px 3px 0 0 var(--pixel-drop-shadow);
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px);
+  transition:
+    opacity 250ms steps(4, end),
+    transform 250ms steps(4, end),
+    visibility 0s linear 250ms;
+}
+
+.god-thought.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+  transition:
+    opacity 200ms steps(4, end),
+    transform 200ms steps(4, end),
+    visibility 0s linear 0s;
+}
+
+.god-thought-text {
+  font-family: var(--font-pixel);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.25;
+  color: var(--ink-primary);
+  text-shadow: var(--pixel-text-shadow);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-height: 2.5em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.god-thought-tail {
+  position: absolute;
+  left: 20px;
+  top: 100%;
+  width: 14px;
+  height: 12px;
+  pointer-events: none;
+}
+
+.god-thought-dot {
+  position: absolute;
+  display: block;
+  border-radius: 0;
+  background: var(--stone-bg);
+  border: 2px solid var(--god-color);
+  box-shadow: 2px 2px 0 0 var(--stone-border-dark);
+}
+
+.god-thought-dot--lg {
+  left: 0;
+  top: 2px;
+  width: 6px;
+  height: 6px;
+}
+
+.god-thought-dot--sm {
+  left: 7px;
+  top: 9px;
+  width: 4px;
+  height: 4px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .god-thought,
+  .god-thought.is-visible {
+    transform: none;
+    transition: none;
+  }
+}

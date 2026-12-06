@@ -27,7 +27,10 @@ async def help_tool(ctx: ToolContext, _args: BaseModel) -> ToolResult:
     tools = registry.list_for(ctx.god)
     instructions = "Use whoami to check your role and patron. Use the tools listed below."
     if any(tool.acting for tool in tools):
-        instructions += " Observe the world before acting and pass intent to record your reason."
+        instructions += (
+            " Observe the world before acting; acting tools should always pass intent"
+            " so viewers see your thought and it is recorded."
+        )
     return ToolResult({"text": instructions, "tools": [tool.name for tool in tools]})
 
 

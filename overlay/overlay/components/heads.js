@@ -2,6 +2,7 @@ const MAX_GODS = 4;
 const MAX_RECENT_ACTIONS = 3;
 const NEUTRAL_RETURN_MS = 300;
 const RELIGION_FLASH_MS = 600;
+const THOUGHT_DURATION_MS = 30000;
 const PORTRAIT_RETRY_MS = 60000;
 const SINE_HZ = 3;
 const MAX_BOUNCE_PX = 8;
@@ -254,6 +255,7 @@ export function mount(layer, ws) {
   let godsOrder = [];
   const godsById = new Map();
   const cardsById = new Map();
+  const seenThoughtSeqByGod = new Map();
 
   let activeSpeech = null;
   let returnTimer = null;
@@ -265,6 +267,20 @@ export function mount(layer, ws) {
     const root = document.createElement("div");
     root.className = "god-card";
     root.dataset.godId = godId;
+
+    const thoughtEl = document.createElement("div");
+    thoughtEl.className = "god-thought";
+    thoughtEl.setAttribute("aria-hidden", "true");
+    const thoughtTextEl = document.createElement("div");
+    thoughtTextEl.className = "god-thought-text";
+    const thoughtTailEl = document.createElement("div");
+    thoughtTailEl.className = "god-thought-tail";
+    const thoughtDotLgEl = document.createElement("span");
+    thoughtDotLgEl.className = "god-thought-dot god-thought-dot--lg";
+    const thoughtDotSmEl = document.createElement("span");
+    thoughtDotSmEl.className = "god-thought-dot god-thought-dot--sm";
+    thoughtTailEl.append(thoughtDotLgEl, thoughtDotSmEl);
+    thoughtEl.append(thoughtTextEl, thoughtTailEl);
 
     const bounceEl = document.createElement("div");
     bounceEl.className = "god-portrait-bounce";
@@ -324,10 +340,13 @@ export function mount(layer, ws) {
     actionsEl.className = "god-actions";
     actionsEl.hidden = true;
 
-    root.append(bounceEl, plateEl, manaBarEl, cooldownsEl, actionsEl);
+    root.append(thoughtEl, bounceEl, plateEl, manaBarEl, cooldownsEl, actionsEl);
 
     const card = {
       root,
+      thoughtEl,
+      thoughtTextEl,
+      thoughtTimer: null,
       bounceEl,
       imgEl,
       discEl,
@@ -368,6 +387,63 @@ export function mount(layer, ws) {
     });
 
     return card;
+  }
+
+  function clearThoughtTimer(card) {
+    if (card.thoughtTimer !== null) {
+      clearTimeout(card.thoughtTimer);
+      card.thoughtTimer = null;
+    }
+  }
+
+  function hideThought(card) {
+    clearThoughtTimer(card);
+    card.thoughtEl.classList.remove("is-visible");
+    card.thoughtEl.setAttribute("aria-hidden", "true");
+  }
+
+  function showThought(card, text) {
+    clearThoughtTimer(card);
+    card.thoughtTextEl.textContent = text;
+    card.thoughtEl.classList.add("is-visible");
+    card.thoughtEl.setAttribute("aria-hidden", "false");
+    card.thoughtTimer = setTimeout(() => {
+      card.thoughtTimer = null;
+      card.thoughtEl.classList.remove("is-visible");
+      card.thoughtEl.setAttribute("aria-hidden", "true");
+    }, THOUGHT_DURATION_MS);
+  }
+
+  function updateCardThought(card, god, isInitialState) {
+    const raw = god?.thought;
+    const text =
+      raw &&
+      typeof raw === "object" &&
+      typeof raw.seq === "number" &&
+      Number.isFinite(raw.seq) &&
+      raw.seq >= 1 &&
+      typeof raw.text === "string"
+        ? raw.text.trim()
+        : "";
+    const seq = text ? Math.floor(raw.seq) : null;
+
+    if (isInitialState) {
+      seenThoughtSeqByGod.set(god.god_id, seq);
+      hideThought(card);
+      return;
+    }
+
+    if (seq === null) {
+      seenThoughtSeqByGod.set(god.god_id, null);
+      hideThought(card);
+      return;
+    }
+
+    const prevSeq = seenThoughtSeqByGod.get(god.god_id);
+    if (seq !== prevSeq) {
+      seenThoughtSeqByGod.set(god.god_id, seq);
+      showThought(card, text);
+    }
   }
 
   function updateCardImage(card, god, emotion) {
@@ -543,7 +619,7 @@ export function mount(layer, ws) {
     }
   }
 
-  function renderDock() {
+  function renderDock(isInitialState = false) {
     const activeSet = new Set(godsOrder);
     for (const [godId, card] of cardsById.entries()) {
       if (!activeSet.has(godId)) {
@@ -551,6 +627,7 @@ export function mount(layer, ws) {
           clearTimeout(card.religionFlashTimer);
           card.religionFlashTimer = null;
         }
+        clearThoughtTimer(card);
         card.root.remove();
         cardsById.delete(godId);
       }
@@ -580,6 +657,9 @@ export function mount(layer, ws) {
           }
         }
         updateCardDetails(card, god);
+        if (hasGodState) {
+          updateCardThought(card, god, isInitialState);
+        }
         for (const emotion of EMOTIONS) {
           const url = god.portrait_urls?.[emotion];
           if (typeof url !== "string" || !url || card.preloadedUrls.has(url)) continue;
@@ -792,6 +872,7 @@ export function mount(layer, ws) {
     if (!msg || !Array.isArray(msg.gods)) {
       return;
     }
+    const isInitialState = !hasGodState;
     hasGodState = true;
     const valid = new Map();
     for (const god of msg.gods) {
@@ -811,7 +892,7 @@ export function mount(layer, ws) {
       godsOrder.push(god.god_id);
       godsById.set(god.god_id, god);
     }
-    renderDock();
+    renderDock(isInitialState);
   });
 
   function endSpeech() {
@@ -877,6 +958,9 @@ export function mount(layer, ws) {
     }
     stopBounce();
     activeSpeech = null;
+    for (const card of cardsById.values()) {
+      hideThought(card);
+    }
     applySpeechState();
   });
 }

@@ -306,6 +306,37 @@
       "title": "SnapshotsConfig",
       "type": "object"
     },
+    "ThoughtsConfig": {
+      "additionalProperties": false,
+      "description": "Optional `[thoughts]` in `config/hub.toml`.",
+      "properties": {
+        "bubble_duration_s": {
+          "default": 6.0,
+          "maximum": 60.0,
+          "minimum": 0.5,
+          "title": "Bubble Duration S",
+          "type": "number"
+        },
+        "bubbles": {
+          "default": true,
+          "title": "Bubbles",
+          "type": "boolean"
+        },
+        "min_interval_s": {
+          "default": 8.0,
+          "minimum": 0.0,
+          "title": "Min Interval S",
+          "type": "number"
+        },
+        "overlay": {
+          "default": true,
+          "title": "Overlay",
+          "type": "boolean"
+        }
+      },
+      "title": "ThoughtsConfig",
+      "type": "object"
+    },
     "TimectlConfig": {
       "additionalProperties": false,
       "description": "`[timectl]` in `config/hub.toml` (h07; DECISIONS D-11).\n\n`turns` enables round-robin turn-taking over the enabled gods.\n`turn_timeout_s` is how long a god may hold the turn without acting.\n`auto_apply_every_s` rate-limits the automatic application of\n`request_time_change` when no director is enabled.",
@@ -403,6 +434,9 @@
     },
     "snapshots": {
       "$ref": "#/$defs/SnapshotsConfig"
+    },
+    "thoughts": {
+      "$ref": "#/$defs/ThoughtsConfig"
     },
     "timectl": {
       "$ref": "#/$defs/TimectlConfig"

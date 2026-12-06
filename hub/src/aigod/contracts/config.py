@@ -153,6 +153,15 @@ class DirectorConfig(ContractModel):
     )
 
 
+class ThoughtsConfig(ContractModel):
+    """Optional `[thoughts]` in `config/hub.toml`."""
+
+    overlay: bool = Field(default=True, strict=True)
+    bubbles: bool = Field(default=True, strict=True)
+    bubble_duration_s: float = Field(default=6.0, ge=0.5, le=60.0, allow_inf_nan=False, strict=True)
+    min_interval_s: float = Field(default=8.0, ge=0.0, allow_inf_nan=False, strict=True)
+
+
 class HubRunnerConfig(ContractModel):
     """Optional `[runner]` in `config/hub.toml`."""
 
@@ -228,6 +237,7 @@ class HubConfig(ContractModel):
     images: ImagesConfig
     timectl: TimectlConfig = Field(default_factory=TimectlConfig)
     director: DirectorConfig = Field(default_factory=DirectorConfig)
+    thoughts: ThoughtsConfig = Field(default_factory=ThoughtsConfig)
     runner: HubRunnerConfig | None = None
     audience: AudienceConfig = Field(default_factory=AudienceConfig)
 
