@@ -77,6 +77,7 @@ export function connect({ page, token, handlers }) {
 
     socket.addEventListener("open", () => {
       socket.send(JSON.stringify({ type: "hello", page, token }));
+      emit({ type: "connected" });
       clearResetTimer();
       resetTimer = setTimeout(() => {
         resetTimer = null;

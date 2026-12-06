@@ -131,6 +131,47 @@ async def test_god_state_thought_selection_rules(tmp_path: Path) -> None:
     )
 
 
+async def test_god_state_thought_narrator_director_and_no_human(tmp_path: Path) -> None:
+    log = DecisionLog(SimpleNamespace(path=tmp_path))
+    await log.record(
+        _action(1, "herald", "speak", role=Role.narrator, intent="Chronicle the storm.", year=145)
+    )
+    await log.record(
+        _action(2, "director", "camera", role=Role.director, intent="Zoom out to coast.", year=146)
+    )
+    await log.record(
+        _action(3, "human", "cast", role=Role.human, intent="Human blessing.", year=147)
+    )
+
+    registry = _StubRegistry(
+        [
+            _identity("herald", role="narrator"),
+            _identity("director", role="director"),
+            _identity("human", role="human"),
+        ]
+    )
+    msg = await build_god_state(registry, _StubLedger(), decision_log=log)
+    OverlayMessage.model_validate(msg.model_dump())
+    assert isinstance(msg.root, GodStateMessage)
+
+    by_id = {god.god_id: god for god in msg.root.gods}
+    assert set(by_id) == {"herald", "director"}
+    assert by_id["herald"].role == Role.narrator
+    assert by_id["herald"].thought == _Thought(
+        seq=1,
+        tool="speak",
+        text="Chronicle the storm.",
+        year=145,
+    )
+    assert by_id["director"].role == Role.director
+    assert by_id["director"].thought == _Thought(
+        seq=2,
+        tool="camera",
+        text="Zoom out to coast.",
+        year=146,
+    )
+
+
 async def test_god_state_thought_only_looks_at_last_20_records(tmp_path: Path) -> None:
     log = DecisionLog(SimpleNamespace(path=tmp_path))
     await log.record(_action(1, "ignis", "cast", intent="Old forgotten thought"))
@@ -259,13 +300,22 @@ def test_fakehub_synthesize_god_state_includes_sample_thought(tmp_path: Path) ->
 
 
 def test_heads_js_uses_text_content_only_and_passes_node_check() -> None:
-    heads_js = overlay_static_root() / "overlay" / "components" / "heads.js"
+    root = overlay_static_root()
+    heads_js = root / "overlay" / "components" / "heads.js"
+    thought_seen_js = root / "overlay" / "components" / "thoughtSeen.js"
+    ws_js = root / "shared" / "ws.js"
+
     source = heads_js.read_text(encoding="utf-8")
     assert "innerHTML" not in source
     assert "outerHTML" not in source
     assert "thoughtTextEl.textContent" in source
 
+    thought_seen_source = thought_seen_js.read_text(encoding="utf-8")
+    assert "innerHTML" not in thought_seen_source
+    assert "outerHTML" not in thought_seen_source
+
     node = shutil.which("node")
     if node is not None:
-        result = subprocess.run([node, "--check", str(heads_js)], capture_output=True, text=True)
-        assert result.returncode == 0, result.stderr
+        for path in (heads_js, thought_seen_js, ws_js):
+            result = subprocess.run([node, "--check", str(path)], capture_output=True, text=True)
+            assert result.returncode == 0, result.stderr

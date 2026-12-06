@@ -1,3 +1,5 @@
+import { createThoughtTracker } from "./thoughtSeen.js";
+
 const MAX_GODS = 4;
 const MAX_RECENT_ACTIONS = 3;
 const NEUTRAL_RETURN_MS = 300;
@@ -255,7 +257,7 @@ export function mount(layer, ws) {
   let godsOrder = [];
   const godsById = new Map();
   const cardsById = new Map();
-  const seenThoughtSeqByGod = new Map();
+  const thoughtTracker = createThoughtTracker();
 
   let activeSpeech = null;
   let returnTimer = null;
@@ -414,35 +416,17 @@ export function mount(layer, ws) {
     }, THOUGHT_DURATION_MS);
   }
 
-  function updateCardThought(card, god, isInitialState) {
-    const raw = god?.thought;
-    const text =
-      raw &&
-      typeof raw === "object" &&
-      typeof raw.seq === "number" &&
-      Number.isFinite(raw.seq) &&
-      raw.seq >= 1 &&
-      typeof raw.text === "string"
-        ? raw.text.trim()
-        : "";
-    const seq = text ? Math.floor(raw.seq) : null;
-
-    if (isInitialState) {
-      seenThoughtSeqByGod.set(god.god_id, seq);
-      hideThought(card);
-      return;
-    }
-
-    if (seq === null) {
-      seenThoughtSeqByGod.set(god.god_id, null);
-      hideThought(card);
-      return;
-    }
-
-    const prevSeq = seenThoughtSeqByGod.get(god.god_id);
-    if (seq !== prevSeq) {
-      seenThoughtSeqByGod.set(god.god_id, seq);
-      showThought(card, text);
+  function applyThoughtActions(actions) {
+    for (const action of actions) {
+      const card = cardsById.get(action.godId);
+      if (!card) {
+        continue;
+      }
+      if (action.type === "show") {
+        showThought(card, action.text);
+      } else if (action.type === "hide") {
+        hideThought(card);
+      }
     }
   }
 
@@ -619,7 +603,7 @@ export function mount(layer, ws) {
     }
   }
 
-  function renderDock(isInitialState = false) {
+  function renderDock() {
     const activeSet = new Set(godsOrder);
     for (const [godId, card] of cardsById.entries()) {
       if (!activeSet.has(godId)) {
@@ -657,9 +641,6 @@ export function mount(layer, ws) {
           }
         }
         updateCardDetails(card, god);
-        if (hasGodState) {
-          updateCardThought(card, god, isInitialState);
-        }
         for (const emotion of EMOTIONS) {
           const url = god.portrait_urls?.[emotion];
           if (typeof url !== "string" || !url || card.preloadedUrls.has(url)) continue;
@@ -868,11 +849,14 @@ export function mount(layer, ws) {
     renderDock();
   }
 
+  ws.on("connected", () => {
+    thoughtTracker.markConnected();
+  });
+
   ws.on("god_state", (msg) => {
     if (!msg || !Array.isArray(msg.gods)) {
       return;
     }
-    const isInitialState = !hasGodState;
     hasGodState = true;
     const valid = new Map();
     for (const god of msg.gods) {
@@ -883,16 +867,19 @@ export function mount(layer, ws) {
     const nextGods = [...valid.values()]
       .sort((a, b) => dockPriority(a) - dockPriority(b))
       .slice(0, MAX_GODS);
+    const thoughtActions = thoughtTracker.applyGodState(nextGods);
     const state = JSON.stringify(nextGods);
-    if (state === lastState) return;
-    lastState = state;
-    godsOrder = [];
-    godsById.clear();
-    for (const god of nextGods) {
-      godsOrder.push(god.god_id);
-      godsById.set(god.god_id, god);
+    if (state !== lastState) {
+      lastState = state;
+      godsOrder = [];
+      godsById.clear();
+      for (const god of nextGods) {
+        godsOrder.push(god.god_id);
+        godsById.set(god.god_id, god);
+      }
+      renderDock();
     }
-    renderDock(isInitialState);
+    applyThoughtActions(thoughtActions);
   });
 
   function endSpeech() {
