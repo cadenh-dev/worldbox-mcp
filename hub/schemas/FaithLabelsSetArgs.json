@@ -1,0 +1,32 @@
+{
+  "additionalProperties": false,
+  "description": "Full snapshot of patron and worshipper labels for the native windows.",
+  "properties": {
+    "kingdoms": {
+      "additionalProperties": false,
+      "default": {},
+      "maxProperties": 256,
+      "patternProperties": {
+        "^[0-9]*[1-9][0-9]*$": {
+          "type": "string"
+        }
+      },
+      "title": "Kingdoms",
+      "type": "object"
+    },
+    "religions": {
+      "additionalProperties": false,
+      "default": {},
+      "maxProperties": 256,
+      "patternProperties": {
+        "^[0-9]*[1-9][0-9]*$": {
+          "type": "string"
+        }
+      },
+      "title": "Religions",
+      "type": "object"
+    }
+  },
+  "title": "FaithLabelsSetArgs",
+  "type": "object"
+}

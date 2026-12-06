@@ -6,9 +6,9 @@ JSON each command returns.
 
 from __future__ import annotations
 
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, StringConstraints, field_validator, model_validator
 
 from aigod.contracts.common import ColorHex, ContractModel, MetaType
 
@@ -434,6 +434,54 @@ class MarkerClearResult(ContractModel):
     """`aigod_marker_clear` result."""
 
     cleared: int = Field(ge=0)
+
+
+class FaithLabelsSetArgs(ContractModel):
+    """Full snapshot of patron and worshipper labels for the native windows."""
+
+    kingdoms: dict[
+        Annotated[str, StringConstraints(pattern=r"^[0-9]*[1-9][0-9]*$", strict=True)],
+        Annotated[str, StringConstraints(strict=True)],
+    ] = Field(
+        default={}, max_length=256, strict=True, json_schema_extra={"additionalProperties": False}
+    )
+    religions: dict[
+        Annotated[str, StringConstraints(pattern=r"^[0-9]*[1-9][0-9]*$", strict=True)],
+        Annotated[str, StringConstraints(strict=True)],
+    ] = Field(
+        default={}, max_length=256, strict=True, json_schema_extra={"additionalProperties": False}
+    )
+
+    @field_validator("kingdoms", "religions")
+    @classmethod
+    def _validate_labels(cls, labels: dict[str, str]) -> dict[str, str]:
+        result = {}
+        for key, value in labels.items():
+            digits = key.lstrip("0")
+            if len(digits) > 19 or int(digits) > 2**63 - 1:
+                raise ValueError("keys must be positive decimal int64 ids")
+            # Match .NET String.Trim, including NEL and the Unicode space separators.
+            label = value.strip(
+                " \t\n\r\v\f\x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004"
+                "\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029"
+                "\u202f\u205f\u3000"
+            )
+            if not 1 <= len(label.encode("utf-16-le", errors="surrogatepass")) // 2 <= 96 or any(
+                ch in "<>" or ch < "\x20" or "\x7f" <= ch <= "\x9f" for ch in label
+            ):
+                raise ValueError(
+                    f"label for {digits} must have 1..96 UTF-16 code units after trimming "
+                    "and contain no control characters or angle brackets"
+                )
+            result[digits] = label
+        return result
+
+
+class FaithLabelsSetResult(ContractModel):
+    """Counts stored by `aigod_faith_labels_set`."""
+
+    kingdoms: int = Field(ge=0, le=256, strict=True)
+    religions: int = Field(ge=0, le=256, strict=True)
 
 
 class MapGrid(ContractModel):
