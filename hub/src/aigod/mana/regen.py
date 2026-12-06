@@ -1,10 +1,10 @@
 """Yearly mana regeneration. CONTRACTS.md section 7, h06-mana item 4.
 
 The task polls `aigod_world_time` every `REGEN_POLL_S` seconds. The first
-answer sets the baseline year; every later in-game year after that pays
+answer sets the baseline year. Years beyond the paid-through year pay
 `regen_per_year` to each enabled god with a mana pool, capped at its maximum.
-`ManaLedger.observe_year` does the work, so the ledger keeps one year for both
-the task and the `mana.jsonl` lines.
+`ManaLedger.observe_year` tracks the last observed year and the paid-through
+year separately so a rewind cannot replay payments.
 """
 
 from __future__ import annotations

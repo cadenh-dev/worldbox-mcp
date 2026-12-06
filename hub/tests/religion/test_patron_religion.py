@@ -356,11 +356,7 @@ async def test_baseline_after_forget_year_resolves_without_stale_kingdoms(make_h
     assert await hub.tick(2) == 0
 
     assert service.current("ignis") is None
-    assert [
-        (row["caused_by"], row["params"]["religion_id"], row["params"]["previous_religion_id"])
-        for row in hub.changes()
-        if row["year"] == 2
-    ] == [("nix", 3, None)]
+    assert not any(row["year"] == 2 for row in hub.changes())
     hub.bridge.world.year = 2
     restored = await hub.call("adopt_religion", {"religion_id": None})
     assert restored["religion"] is None

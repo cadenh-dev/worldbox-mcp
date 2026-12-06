@@ -140,6 +140,7 @@ class ManaLedger:
         self._quotes: dict[tuple[str, str, int], deque[TierName]] = {}
         self._next_id = 1
         self._year: int | None = None
+        self._paid_through: int | None = None
         self._regen_lock = asyncio.Lock()
         self._regen_hook: Callable[[int, int], Awaitable[None]] | None = None
         for identity in registry.identities():
@@ -173,13 +174,9 @@ class ManaLedger:
         return self._year
 
     def forget_year(self) -> None:
-        """Drop the regen baseline, so the next poll starts a new one.
-
-        The regen task calls this when the game reports no world: after a load
-        the year can be later than the last one seen, and the god must not be
-        paid for the whole gap.
-        """
+        """Clear the last year and the paid-through year after a no-world poll."""
         self._year = None
+        self._paid_through = None
 
     def price(
         self,
@@ -312,32 +309,46 @@ class ManaLedger:
     # Regeneration.
 
     def set_regen_hook(self, hook: Callable[[int, int], Awaitable[None]]) -> None:
-        """Register a hook for the baseline and each paid yearly tick."""
+        """Register a hook for each year change: `(year, years_paid)`.
+
+        `years_paid` is 0 on a baseline, a rewind or a replayed year.
+        """
         self._regen_hook = hook
 
     async def observe_year(self, year: int) -> int:
-        """Note the in-game year and pay regen for each year that passed.
+        """Pay regen only for years beyond the current baseline's high-water mark.
 
-        Returns the number of years paid: 0 before the first observation, for a
-        repeated year, and for a new world that went back in time.
+        The hook receives the observed year and number of years paid on every
+        change, including the baseline, rewinds, and replays that pay zero.
+        Repeated observations of the same year skip the hook.
         """
         async with self._regen_lock:
-            async with self._lock:
-                previous = self._year
+            if year == self._year:
+                return 0
+            paid_through = self._paid_through
+            years = 0
+            if paid_through is None or year <= paid_through:
                 self._year = year
-                if previous is not None and year <= previous:
-                    return 0
-                years = 0 if previous is None else year - previous
-                if years:
-                    for god_id, pool in self._pools.items():
-                        if pool.regen_per_year <= 0 or not self._enabled(god_id):
-                            continue
-                        before = self._balances.get(god_id, 0)
-                        after = min(pool.max, before + pool.regen_per_year * years)
-                        if after == before:
-                            continue
-                        self._balances[god_id] = after
-                        await self._record(god_id, ManaKind.regen, after - before, None)
+                if paid_through is None:
+                    self._paid_through = year
+            else:
+                async with self._lock:
+                    self._year = year
+                    # A no-world poll can clear the baseline while we wait for the lock.
+                    paid_through = self._paid_through
+                    years = 0 if paid_through is None else year - paid_through
+                    # Claim these years before any balance change can yield to cancellation.
+                    self._paid_through = year
+                    if years:
+                        for god_id, pool in self._pools.items():
+                            if pool.regen_per_year <= 0 or not self._enabled(god_id):
+                                continue
+                            before = self._balances.get(god_id, 0)
+                            after = min(pool.max, before + pool.regen_per_year * years)
+                            if after == before:
+                                continue
+                            self._balances[god_id] = after
+                            await self._record(god_id, ManaKind.regen, after - before, None)
             if self._regen_hook is not None:
                 await self._regen_hook(year, years)
             return years
