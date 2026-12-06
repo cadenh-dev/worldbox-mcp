@@ -25,6 +25,7 @@ from aigod.contracts.ports import BridgePort, Clock, EventBus, OverlaySink, TtsE
 from aigod.contracts.studio import Audience, CharacterSheet, CueKind, Focus, SpeechRequest
 from aigod.core.container import ServiceContainer
 from aigod.core.episode import Episode
+from aigod.gods.registry import HUMAN_GOD_ID
 from aigod.studio.cues.log import CueLog
 from aigod.studio.speech.playback import PlaybackRunner, play_wav
 from aigod.studio.tts import MAX_SPEECH_CHARS, clean_text, default_voice, wav_duration
@@ -35,6 +36,8 @@ DEFAULT_RATE_LIMIT_S = 8.0
 DEFAULT_MAX_QUEUE_SIZE = 6
 DEFAULT_SPEAKER_COLOR = "#FFFFFF"
 GOD_SPOKE_IMPORTANCE = 35
+# Above the runner minimum (40), below the ticker and news minimum (50).
+HUMAN_SPOKE_IMPORTANCE = 45
 MARKER_MAX_TEXT = 120
 MARKER_MIN_DURATION_S = 0.5
 MARKER_MAX_DURATION_S = 60.0
@@ -567,7 +570,9 @@ class SpeechQueue:
             },
             caused_by=item.god_id,
             attribution=Attribution.direct,
-            importance=GOD_SPOKE_IMPORTANCE,
+            importance=(
+                HUMAN_SPOKE_IMPORTANCE if item.god_id == HUMAN_GOD_ID else GOD_SPOKE_IMPORTANCE
+            ),
         )
         try:
             await event_bus.publish(event)
