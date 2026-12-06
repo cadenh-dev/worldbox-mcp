@@ -140,6 +140,7 @@ def provide(container: ServiceContainer, config: HubConfig) -> None:
         container.get("clock"),
         cue_log=_cue_log(container),
         is_director=_director_checker(container),
+        zoom_scale=config.director.zoom_scale,
     )
     container.set(DIRECTOR_ACTIVITY_PORT, director)
     container.add_task(lambda: _run_auto_director(container, director))

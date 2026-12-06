@@ -142,6 +142,17 @@ class TimectlConfig(ContractModel):
     auto_apply_every_s: float = Field(default=30, gt=0, allow_inf_nan=False)
 
 
+DEFAULT_ZOOM_SCALE = 1.25
+
+
+class DirectorConfig(ContractModel):
+    """Optional `[director]` in `config/hub.toml`."""
+
+    zoom_scale: float = Field(
+        default=DEFAULT_ZOOM_SCALE, ge=0.5, le=3.0, allow_inf_nan=False, strict=True
+    )
+
+
 class HubRunnerConfig(ContractModel):
     """Optional `[runner]` in `config/hub.toml`."""
 
@@ -216,6 +227,7 @@ class HubConfig(ContractModel):
     tts: TtsConfig
     images: ImagesConfig
     timectl: TimectlConfig = Field(default_factory=TimectlConfig)
+    director: DirectorConfig = Field(default_factory=DirectorConfig)
     runner: HubRunnerConfig | None = None
     audience: AudienceConfig = Field(default_factory=AudienceConfig)
 

@@ -27,7 +27,6 @@ from aigod.director.shots import (
     DEFAULT_ZOOM,
     GLIDE_S,
     HOLD_S,
-    SPEECH_ZOOM,
     WIDE_ZOOM,
     zoom_for_event,
 )
@@ -95,7 +94,7 @@ async def test_picks_the_highest_importance_target_from_a_scripted_stream(
     assert calls[1]["x"] == 50
     assert calls[1]["y"] == 60
     assert calls[1]["duration_s"] == GLIDE_S
-    assert calls[1]["zoom"] == zoom_for_event("king_killed")
+    assert calls[1]["zoom"] == 25.0
 
 
 async def test_newest_target_wins_between_events_of_equal_importance(
@@ -198,7 +197,7 @@ async def test_speech_with_focus_holds_the_shot_for_the_length_of_the_line(
 ) -> None:
     await director.handle(speech_event(1, x=20, y=25, duration_s=10))
     assert len(moves(bridge_port)) == 1
-    assert moves(bridge_port)[0]["zoom"] == SPEECH_ZOOM
+    assert moves(bridge_port)[0]["zoom"] == 20.0
 
     now.advance(2)
     await director.handle(make_event(2, importance=95, x=30, y=40))
@@ -237,7 +236,7 @@ async def test_a_line_during_a_glide_is_shown_when_the_glide_ends(
     calls = moves(bridge_port)
     assert len(calls) == 2
     assert (calls[1]["x"], calls[1]["y"]) == (20, 25)
-    assert calls[1]["zoom"] == SPEECH_ZOOM
+    assert calls[1]["zoom"] == 20.0
 
     # The queued line still owns the camera until the line is over (t = 11).
     now.advance(0.3)

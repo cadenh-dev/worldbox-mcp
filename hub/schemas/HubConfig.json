@@ -106,6 +106,21 @@
       "title": "BridgeConfig",
       "type": "object"
     },
+    "DirectorConfig": {
+      "additionalProperties": false,
+      "description": "Optional `[director]` in `config/hub.toml`.",
+      "properties": {
+        "zoom_scale": {
+          "default": 1.25,
+          "maximum": 3.0,
+          "minimum": 0.5,
+          "title": "Zoom Scale",
+          "type": "number"
+        }
+      },
+      "title": "DirectorConfig",
+      "type": "object"
+    },
     "EventsConfig": {
       "additionalProperties": false,
       "description": "`[events]` in `config/hub.toml`.",
@@ -356,6 +371,9 @@
     },
     "bridge": {
       "$ref": "#/$defs/BridgeConfig"
+    },
+    "director": {
+      "$ref": "#/$defs/DirectorConfig"
     },
     "events": {
       "$ref": "#/$defs/EventsConfig"

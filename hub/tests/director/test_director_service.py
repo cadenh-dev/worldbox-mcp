@@ -15,9 +15,10 @@ from support import (
     gods_file,
     hub_config,
     make_event,
+    speech_event,
 )
 
-from aigod.contracts.config import ImportanceConfig
+from aigod.contracts.config import DirectorConfig, ImportanceConfig
 from aigod.contracts.errors import HubError, HubErrorCode
 from aigod.contracts.logs import Via
 from aigod.contracts.studio import Cue, CueKind
@@ -205,6 +206,43 @@ async def test_provide_stores_the_automatic_director_as_the_activity_port(
     container.set("bridge_port", bridge_port)
     provide(container, hub_config(tmp_path))
     assert isinstance(container.get(DIRECTOR_ACTIVITY_PORT), AutoDirector)
+
+
+@pytest.mark.parametrize(
+    ("event_type", "default_zoom", "unscaled_zoom"),
+    [
+        ("god_spoke", 20.0, 16.0),
+        ("king_killed", 25.0, 20.0),
+        ("something_new", 35.0, 28.0),
+        ("worldlog_disaster_meteor", 37.5, 30.0),
+        ("kingdom_destroyed", 60.0, 52.0),
+    ],
+)
+@pytest.mark.parametrize("zoom_scale", [None, 1.0], ids=["default-scale", "unit-scale"])
+async def test_provide_applies_the_configured_zoom_to_auto_camera_moves(
+    episode: Episode,
+    clock: FixedClock,
+    bridge_port: RecordingBridge,
+    tmp_path: Path,
+    event_type: str,
+    default_zoom: float,
+    unscaled_zoom: float,
+    zoom_scale: float | None,
+) -> None:
+    container = service_container(episode, clock)
+    container.set("bridge_port", bridge_port)
+    config = hub_config(tmp_path)
+    if zoom_scale is not None:
+        config.director = DirectorConfig(zoom_scale=zoom_scale)
+    provide(container, config)
+
+    event = speech_event() if event_type == "god_spoke" else make_event(type=event_type)
+    await container.get(DIRECTOR_ACTIVITY_PORT).handle(event)
+
+    (move,) = bridge_port.args_of("aigod_camera_move")
+    expected = default_zoom if zoom_scale is None else unscaled_zoom
+    assert move["zoom"] == expected
+    assert cues_written(episode)[0].params["zoom"] == expected
 
 
 async def test_the_task_leaves_the_camera_to_a_director_god(

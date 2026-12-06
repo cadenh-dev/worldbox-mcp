@@ -49,6 +49,11 @@ model = ""
 turns = false
 turn_timeout_s = 60
 auto_apply_every_s = 30
+
+# Higher values show more map in automatic event and speech shots (0.5 to 3.0).
+# [director]
+# zoom_scale = 1.25
+
 # a01/a02 audience chat adapters; optional section (chat is off by default).
 # [audience]
 # enabled = false

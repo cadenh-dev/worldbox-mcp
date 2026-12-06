@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from aigod.contracts.config import DEFAULT_ZOOM_SCALE
 from aigod.contracts.events import Event
 
 # Seconds the camera takes to glide to a new shot.
@@ -48,7 +49,7 @@ PREFIX_ZOOMS: tuple[tuple[str, float], ...] = (("worldlog_disaster_", 30.0),)
 
 
 def zoom_for_event(event_type: str) -> float:
-    """The zoom a shot of `event_type` uses, or `DEFAULT_ZOOM`."""
+    """The base zoom for `event_type`, or `DEFAULT_ZOOM`."""
     zoom = EVENT_ZOOMS.get(event_type)
     if zoom is not None:
         return zoom
@@ -78,14 +79,14 @@ class Shot:
         return self.reason == "wide"
 
 
-def event_shot(event: Event) -> Shot | None:
+def event_shot(event: Event, *, zoom_scale: float = DEFAULT_ZOOM_SCALE) -> Shot | None:
     """The shot for an important event, or None when it has no tile."""
     if event.x is None or event.y is None:
         return None
     return Shot(
         x=float(event.x),
         y=float(event.y),
-        zoom=zoom_for_event(event.type),
+        zoom=min(WIDE_ZOOM, zoom_for_event(event.type) * zoom_scale),
         reason="event",
         seq=event.seq,
         importance=event.importance,
@@ -94,7 +95,7 @@ def event_shot(event: Event) -> Shot | None:
     )
 
 
-def speech_shot(event: Event) -> Shot | None:
+def speech_shot(event: Event, *, zoom_scale: float = DEFAULT_ZOOM_SCALE) -> Shot | None:
     """The shot for a spoken line with a focus tile, or None.
 
     The shot holds for the length of the line: `god_spoke` carries
@@ -105,7 +106,7 @@ def speech_shot(event: Event) -> Shot | None:
     return Shot(
         x=float(event.x),
         y=float(event.y),
-        zoom=SPEECH_ZOOM,
+        zoom=min(WIDE_ZOOM, SPEECH_ZOOM * zoom_scale),
         hold_s=_line_length(event),
         reason="speech",
         seq=event.seq,
