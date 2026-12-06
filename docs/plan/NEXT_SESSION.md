@@ -30,9 +30,13 @@ STATE AFTER SESSION 9
 - Failing live: h12 (stats points all year 3 -> x23; also blocks r08 prayers) and the p07
   atlas (UI leak, window aspect -> x25).
 
+GOAL: finish the mod without streaming (STATUS "Road to done"). x23 is the only broken
+core feature; the milestones M2-M4 then run on the Linux PC. Everything else is polish
+the user picks.
+
 ORDER (ask the user to pick; default order below)
-1. x23-stats-years (blocks h12 and prayers). Start with a read-only research unit on a COPY
-   of stats.s3db (never the real file): the time column unit, any world/session id, what a
+1. x23-stats-years (REQUIRED for done; blocks h12 and prayers). Start with a read-only
+   research unit on a COPY of stats.s3db (never the real file): the time column unit, any world/session id, what a
    world load does. Then the fix with fixture-db tests.
 2. x24-full-thoughts (user decision): marker text 120 -> 300 for bubbles (CONTRACTS + C#
    + hub trim), bubble style closer to the overlay thought, and whether the overlay toggle
@@ -42,10 +46,12 @@ ORDER (ask the user to pick; default order below)
 4. x29-live-settings (user request; needs a design unit), x28-zoom-default (ask the user
    how 1.5 felt first).
 5. At the end: STATUS, HANDOFF §9 "Session 10", LIVE_TESTS rows for the new WPs, and
-   NEXT_SESSION.md for the next Linux live pass (retest h12, r08 prayer, p07 atlas, the
-   x24 bubble, x26 rows, plus open rows: a04 voice, x13 portrait/titles/tree, o08 cooldown
-   chip and rename refresh, o09 badge flash, x18 cap-stopped wake, x20 rows vanish on load,
-   g11 display mode).
+   NEXT_SESSION.md for the next Linux live pass. That pass is the "done" pass: retest h12
+   and the r08 prayer step, then the milestones M2 (20 min OBS recording), M3 (aigod export
+   --resolve into DaVinci Resolve) and M4 (unattended 300-year run within the cost cap),
+   plus whatever polish was built (p07 atlas, x24 bubble, x26 rows) and the open rows:
+   a04 voice, x13 portrait/titles/tree, o08 cooldown chip and rename refresh, o09 badge
+   flash, x18 cap-stopped wake, x20 rows vanish on load, g11 display mode.
 
 RULES
 - Every subagent is a T3 subagent (delegate_task), never the native Agent tool.

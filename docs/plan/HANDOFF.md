@@ -279,3 +279,4 @@ STATUS.md is the live tracker. Running units are listed there with their target;
   - `pkill -f 'aigod serve …'` also matches the calling shell; the shell exits 1 but the hub still stops. Wait for "Finished server process" in the log, not with `pgrep -f` (it matches itself).
   - To exercise god tools without waiting for a wake, call the hub MCP with the god's token (mcp 2.x `Client` + `streamable_http_client`, `httpx2` client; result has `is_error`, tools have `input_schema`).
   - `uv run --locked --extra tts` for every hub command while the TTS hub runs (ruff and pytest too), else uv drops the extra from the shared venv.
+  - Definition of done without streaming (user question at the end of session 9): x23 fixed, h12 and the r08 prayer retested, milestones M2-M4 passed, open live rows run. Tracked in STATUS "Road to done"; x24-x30 and x03 are optional polish.
