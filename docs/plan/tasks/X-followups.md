@@ -419,6 +419,109 @@ Draft (session 7): user question: the mod adds nothing to the game's own UI abou
 
 AiGodBridge and UnlockEverything are BepInEx plugins, so WorldBox's mod manager (NeoModLoader, `worldbox/Mods/`) does not list them. Expected behavior. Options: leave as is (default), or package a NeoModLoader stub/info mod. Ask the user before any work. **Decided 2026-12-06 (session 8, user): leave as is. Closed, no work.**
 
+### x22-chickxel-setup — Set up Chickxel for portrait cleanup (user request)
+
+| Field | Value |
+|---|---|
+| Depth | 1–2 |
+| Target | local Linux PC task first; a WP only if automation is wanted |
+| Depends on | c02 (`local_file` backend), DECISIONS D-20 |
+| State | needs-refine |
+
+User request (2026-12-05): set up Chickxel (chickxel.com; free, source-available desktop pixel-art editor for Windows, macOS and Linux). Its homepage lists "Turning images into pixel art" (Pixelate), recolouring with a palette (Lospec palette import), frames/layers/skins and PNG sprite-sheet export, plus an "AI chat" that works with a local Claude Code or Codex. Planned use: clean up Antigravity portraits (true pixel grid, one palette per god or a shared WorldBox-like Lospec palette, hand touch-ups), and optionally build talk/blink frame strips. Output stays `data/gods/<id>/portraits_src/<emotion>.png`, so the hub needs no change (`aigod portraits <id> --force`). Steps: install on the Linux PC; read the GitHub LICENSE; test pixelate + palette on the Antigravity images for ignis and mira at a 128 grid (the bake-off favourite; never below 96); check for batch or command-line use. Decide in refine: manual tool only (default), or a WP that scripts it. No new repo dependency without asking.
+
+## Session 9 follow-ups (2026-12-06, Linux PC live pass) — drafts, `needs-refine`
+
+Evidence: STATUS rows (session 9 notes) and episode `data/s7/episodes/20261206-062315-s9-live` on the Linux PC.
+
+### x23-stats-years — Stats points all carry year 3 (h12; blocks prayers)
+
+| Field | Value |
+|---|---|
+| Depth | 2–3 |
+| Target | Python (`aigod.stats`) |
+| Depends on | h12, r03 |
+| State | needs-refine |
+
+Live (session 9, world at year ~200 after two loads): `stats_series {meta: Kingdom, id: 2, field: population}` returns `[[3,190],[3,200],…,[3,297]]` with `interval 0`; `history_summary()` and `history_summary(kingdom_id=2)` return all null. The real `stats.s3db` exists and updates (3.9 MB). The bridge's world time converts correctly (game_time 6234 = year 104), so the stats file stores its time column in another unit or per world/load. Prayers (r03) read 5-year windows from the same reader, so no prayer appeared all episode and the r08 prayer step could not run. Refine: inspect a COPY of stats.s3db (never the real file) for the time column and any world/session id; decide the mapping (GAME_API §4); tests with a fixture db; LIVE_TESTS h12 retest. Check also whether a world load starts new rows.
+
+### x24-full-thoughts — The whole thought on the card and the in-game bubble (user decision)
+
+| Field | Value |
+|---|---|
+| Depth | 3 |
+| Target | C# (g12 marker) + overlay + CONTRACTS 2.12/11 |
+| Depends on | x19, g12 |
+| State | needs-refine |
+
+User (session 9): the card and the in-game bubble must show the whole thought; make it a toggle in the browser overlay. Done on the Linux PC (parent fix): the overlay card shows the full intent by default, `?thought=short` restores the 2-line clamp (overlay/components/heads.js, heads.css). Open: (1) `aigod_marker_show` text is capped at 120 (CONTRACTS, C#); raise to 300 for bubbles with wider wrapping and more lines, and stop `trim_bubble_text` at 120; (2) decide whether the overlay toggle also controls the bubble (needs a hub setting the page can change, see x29); (3) user annoyance: the in-game bubble style differs from the overlay thought style; align colors/frame (pixel frame, god color border). Intents are 150–250 chars in practice (tool schema allows 300).
+
+### x25-atlas-clean — p07 atlas leaks UI and uses the window aspect
+
+| Field | Value |
+|---|---|
+| Depth | 2 |
+| Target | Python (p07) + maybe g11 |
+| Depends on | p07, g11 |
+| State | needs-refine |
+
+Live (session 9): `images/atlas.png` shows the WorldLog notification list (top left) and the version string (bottom right); it is captured at the window size (3440x1440 ultrawide), so the map fills the middle ~40% with sky around it. Refine: hide the WorldLog panel and version label (find the UI objects; GAME_API), crop the atlas to the map bounds or fit the camera to the map aspect. Thumbnail is fine (1280x720, readable title; only one portrait shown: check the two-god case).
+
+### x26-faith-rows-placeholder — "Patron god: ???" for kingdoms without a god (user wish)
+
+| Field | Value |
+|---|---|
+| Depth | 1–2 |
+| Target | C# (x20) + CONTRACTS 2.15 |
+| Depends on | x20 |
+| State | needs-refine |
+
+User (session 9): an unlabeled kingdom should show "Patron god: ???" like the vanilla deity row, instead of no row. Decide the same for "Worshipped by" on a religion without gods. Small change in the x20 postfix; live check in the x20 row.
+
+### x27-plot-cancel-contract — Second cancel and validation order (g07)
+
+| Field | Value |
+|---|---|
+| Depth | 1–2 |
+| Target | CONTRACTS 2.6 + C# or fake + livecheck |
+| Depends on | g07 |
+| State | needs-refine |
+
+Live (session 9): (1) after `aigod_plot_cancel` the game drops the plot at once, so a second cancel is `BAD_ARGS` "plot N not found"; CONTRACTS 2.6 says `GAME_REJECTED` for a plot that is not active. Decide: change the contract (default: BAD_ARGS is fine, a gone plot is unknown) or keep a small cancelled-id set in C#. (2) C# checks the author before the type; the fake checks the type first, and g07's livecheck uses author 1 for the typo step (gone in an old world). Align the fake with C# and let the livecheck use the found author.
+
+### x28-zoom-default — Director zoom_scale default 1.5 (user feedback)
+
+| Field | Value |
+|---|---|
+| Depth | 1 |
+| Target | Python + CONTRACTS 9.1 |
+| Depends on | x17 |
+| State | needs-refine |
+
+User (session 9): 1.25 is still a little too close. The Linux PC's local `data/s7/config/hub.toml` now has `[director] zoom_scale = 1.5`; ask the user after more play, then change the default (and the commented block in config/hub.toml).
+
+### x29-live-settings — Change settings from the browser (user request)
+
+| Field | Value |
+|---|---|
+| Depth | 3–4 |
+| Target | hub API + dashboard (+ overlay) |
+| Depends on | o06, x19, x17 |
+| State | needs-refine |
+
+User (session 9): config settings should be adjustable in the game or the browser, not only in TOML with a restart. Candidates: `[thoughts]` (overlay, bubbles, duration, full/short), `[director] zoom_scale`, god runner on/off and `think_every_s`. Refine: which settings may change at runtime, a dashboard settings panel (dashboard token), persistence (write back to TOML or an episode override file), and how services pick up changes. An in-game panel is a larger C# option (x20 research).
+
+### x30-livecheck-robustness — Live check scripts that fit old, busy worlds
+
+| Field | Value |
+|---|---|
+| Depth | 2 |
+| Target | `hub/livecheck/checks/*`, LIVE_TESTS.md |
+| Depends on | – |
+| State | needs-refine |
+
+Session 9 lessons. Fixed on the Linux PC: g02 plain trait `shiny` (not `quick`), g03 king via kingdoms (skips boats), g09 city leaders via cities. Still open: (1) g04 and g12 ask the human for a debug Unit Info id; find the spawned unit by name through the bridge instead (the orchestrator did this by scanning ids). (2) g04 and g10 measure walking while the game may be paused; check `aigod_world_time.paused` first and ask to unpause. (3) g06 alliance step fails when every kingdom but one is in an alliance; create the pair after a rebellion or pick kingdoms of a smaller alliance. (4) g12 far-zoom step should set the camera zoom itself. (5) g11 display-mode step needs a pointer to the kingdoms layer's display-mode control. (6) LIVE_TESTS pointers: where the plots window is, the book shelf is in the language window's books section. (7) The overlay loader probes `/overlay/components/thoughtSeen.css` (404 on every load); skip helper modules. (8) Old worlds have actor ids far above the 600/5000 scan limits; prefer kingdom/city reads everywhere.
+
 ### Not WPs (local Linux PC tasks)
 
-- Portrait generator bake-off: ComfyUI on ROCm (RX 7900 XTX 24 GB) in `~/AI/ComfyUI`, outside the repo; setups FLUX.2 [klein] + pixel LoRA, Qwen-Image + Qwen-Image-Edit, SDXL + Pixel Art XL baseline; one shared pixelate post-step; outputs into `data/gods/<id>/portraits_src/`; keep the best 1–2 models, delete the rest. Research unit ran 2026-12-06 (see STATUS).
+- Portrait generator bake-off: done 2026-12-05 and set aside (DECISIONS D-20). Outputs and scripts in `~/AI/portrait-bakeoff/` (portfolio.html, emotions.html, compare.html; the shared pixelate script was removed by the user's choice, Chickxel replaces it). Only FLUX.2 [klein] 4B + Limbicnation LoRA kept in `~/AI/ComfyUI/models` (16 GB).

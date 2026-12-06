@@ -270,3 +270,12 @@ STATUS.md is the live tracker. Running units are listed there with their target;
   - PowerShell 5.1 `Set-Content -Encoding utf8` writes a BOM; edit files with the Edit tool or Python.
   - Bubble/thought lookups: the pipeline reserves an ActionRecord seq at call start and writes the record at the end, so never match "newest seq above a high-water mark" against god_action events; match tool + args and keep a handled set (x19).
   - Tests that wait for a call count race with hub state that is briefly empty (r08 re-resolve); wait for content with a timeout (x20). Reproduce suspected flakes with 10 parallel pytest processes.
+- Session 9 (2026-12-06, Linux PC CadenCachy, live pass; orchestrator Claude Opus 5.5 in T3). All 17 C# livechecks passed (f04, g01-g15, x20 -> accepted-live); hub rows x14-x19, r08 adopt, h16b, o08/o09 main parts passed; h12 FAIL and p07 atlas FAIL (x23, x25). Lessons:
+  - Drive interactive livechecks from the agent: run `aigod livecheck <wp>` in the background with stdin from a FIFO (`mkfifo`, keep it open with a long `sleep > fifo`), read the log, relay each question, `echo y > fifo`. Never auto-answer a step that asks the human to DO something (session 9 lost g11's display-mode step that way).
+  - Find ids yourself instead of asking for debug Unit Info: scan `aigod_actor_get` in parallel batches from a recent id, or read kingdom `king_id` / city `leader_id` via `aigod_meta_get`. Old worlds have actor ids far above 600/5000.
+  - The human often leaves the game paused; check `aigod_world_time.paused` before steps that need movement or years, and say "unpause" first.
+  - Point the camera for the human (`aigod_camera_follow` / `aigod_camera_move`) and re-show short visuals by hand (`aigod_marker_show`) when they missed them. No bridge command opens game windows; give the click path.
+  - Save the human's world first (`worldbox_save_world folder=aigod_<tag>`) before a check that loads or changes worlds (g01, g06 rebellion, g09 book).
+  - `pkill -f 'aigod serve …'` also matches the calling shell; the shell exits 1 but the hub still stops. Wait for "Finished server process" in the log, not with `pgrep -f` (it matches itself).
+  - To exercise god tools without waiting for a wake, call the hub MCP with the god's token (mcp 2.x `Client` + `streamable_http_client`, `httpx2` client; result has `is_error`, tools have `input_schema`).
+  - `uv run --locked --extra tts` for every hub command while the TTS hub runs (ruff and pytest too), else uv drops the extra from the shared venv.
