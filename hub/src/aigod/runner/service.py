@@ -23,6 +23,7 @@ from aigod.runner.harness import (
     hub_mcp_url,
     is_cli_table,
 )
+from aigod.runner.harness_usage import HarnessUsageLog
 from aigod.runner.llm import (
     AnthropicClient,
     LlmRequestError,
@@ -159,6 +160,7 @@ def _add_cli_loops(
     cli_model_ids = [model for model, entry in table.items() if is_cli_table(entry)]
     token_envs = {identity.config.token_env for identity in registry.identities()}
     mcp_url = hub_mcp_url(config.hub.host, config.hub.port)
+    usage_log = HarnessUsageLog(container.get("episode").path / "harness_usage.jsonl")
     for god_id, (runner, models) in gods.items():
         loop = CliGodLoop(
             container,
@@ -170,6 +172,7 @@ def _add_cli_loops(
             mcp_url=mcp_url,
             cli_model_ids=cli_model_ids,
             also_strip=token_envs,
+            usage_log=usage_log,
         )
         container.add_task(loop.run)
 

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import os
 import re
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 from starlette.requests import Request
@@ -42,6 +43,7 @@ from aigod.core.episode import Episode, JsonlReader
 from aigod.decisions.log import DecisionLog
 from aigod.gods.registry import HUMAN_GOD_ID, GodIdentity, GodRegistry
 from aigod.overlay.tokens import DASHBOARD_TOKEN_ENV, accepted_token
+from aigod.runner.harness_usage import read_harness_usage, summarize
 from aigod.studio.characters.store import CharacterStore
 from aigod.timectl.arbiter import TimeArbiter
 
@@ -308,19 +310,97 @@ async def _get_costs(container: ServiceContainer) -> dict[str, Any]:
         return ApiCosts(costs=[]).model_dump(mode="json")
     registry: GodRegistry | None = _optional(container, "god_registry")
     summary = decision_log.costs()
-    costs: list[ApiCost] = []
-    for god_id, entry in summary.items():
-        budget_usd = _god_budget(registry, god_id)
-        costs.append(
-            ApiCost(
-                god_id=god_id,
-                usd=float(entry.get("usd", 0.0)),
-                tokens_in=int(entry.get("tokens_in", 0)),
-                tokens_out=int(entry.get("tokens_out", 0)),
-                budget_usd=budget_usd,
-            )
-        )
+    harness = await _harness_totals(container)
+    costs: list[ApiCost] = [
+        _cost_row(god_id, entry, registry, harness) for god_id, entry in summary.items()
+    ]
+    for identity in registry.identities() if registry is not None else []:
+        runner = identity.config.runner
+        if identity.god_id in summary or runner is None:
+            continue
+        if runner.mode not in {"cli_mcp", "mcp_external"}:
+            continue
+        costs.append(_cost_row(identity.god_id, {}, registry, harness))
+    listed = {row.god_id for row in costs}
+    for god_id in sorted(set(harness) - listed):
+        costs.append(_cost_row(god_id, {}, registry, harness))
     return ApiCosts(costs=costs).model_dump(mode="json")
+
+
+_NO_HARNESS: dict[str, Any] = {
+    "tokens_in": 0,
+    "tokens_out": 0,
+    "tokens_cache_read": 0,
+    "tokens_cache_write": 0,
+    "wakes": None,
+    "wakes_unreported": 0,
+    "notional_usd": None,
+}
+
+
+async def _harness_totals(container: ServiceContainer) -> dict[str, dict[str, Any]]:
+    """`harness_usage.jsonl` sums per god. The file is small, so it is read per request."""
+    episode: Episode | None = _optional(container, "episode")
+    if episode is None:
+        return {}
+    records = await asyncio.to_thread(
+        read_harness_usage, Path(episode.path) / "harness_usage.jsonl"
+    )
+    return summarize(records)
+
+
+def _cost_row(
+    god_id: str,
+    entry: Mapping[str, int | float],
+    registry: GodRegistry | None,
+    harness: Mapping[str, dict[str, Any]],
+) -> ApiCost:
+    usd = float(entry.get("usd", 0.0))
+    billing = _billing(registry, god_id, usd)
+    totals = harness.get(god_id, _NO_HARNESS)
+    notional = totals["notional_usd"]
+    if notional is not None:
+        notional = float(notional)
+        if not math.isfinite(notional):
+            notional = None
+    budget = None if billing in {"subscription", "external"} else _god_budget(registry, god_id)
+    return ApiCost(
+        god_id=god_id,
+        usd=usd,
+        tokens_in=int(entry.get("tokens_in", 0)) + totals["tokens_in"],
+        tokens_out=int(entry.get("tokens_out", 0)) + totals["tokens_out"],
+        budget_usd=budget,
+        billing=billing,
+        tokens_cache_read=totals["tokens_cache_read"],
+        tokens_cache_write=totals["tokens_cache_write"],
+        wakes=totals["wakes"],
+        wakes_unreported=totals["wakes_unreported"],
+        notional_usd=notional,
+    )
+
+
+def _billing(
+    registry: GodRegistry | None, god_id: str, usd: float
+) -> Literal["api", "subscription", "external", "none"]:
+    """How a god pays (CONTRACTS.md section 12)."""
+    identity: GodIdentity | None = None
+    if registry is not None:
+        try:
+            identity = registry.get(god_id)
+        except HubError:
+            identity = None
+    if identity is None:
+        return "api" if usd > 0 else "none"
+    if identity.god_id == HUMAN_GOD_ID:
+        return "none"
+    runner = identity.config.runner
+    if runner is None or not runner.enabled or not registry.is_enabled(god_id):
+        return "none"
+    if runner.mode == "cli_mcp":
+        return "subscription"
+    if runner.mode == "api":
+        return "api"
+    return "external"
 
 
 def _god_budget(registry: GodRegistry | None, god_id: str) -> float | None:

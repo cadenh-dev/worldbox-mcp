@@ -477,6 +477,12 @@ async def test_costs_sums_and_budget_usd(
         "tokens_in": 0,
         "tokens_out": 0,
         "budget_usd": None,
+        "billing": "none",
+        "tokens_cache_read": 0,
+        "tokens_cache_write": 0,
+        "wakes": None,
+        "wakes_unreported": 0,
+        "notional_usd": None,
     }
 
 

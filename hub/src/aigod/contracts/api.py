@@ -112,13 +112,24 @@ class ApiDecisions(ContractModel):
 
 
 class ApiCost(ContractModel):
-    """Spend recorded for one god. Fields match the money columns of `ActionRecord`."""
+    """Spend recorded for one god. Fields match the money columns of `ActionRecord`.
+
+    `billing` and the harness fields are x18 (CONTRACTS.md section 12). A subscription
+    god reports tokens from `harness_usage.jsonl` and its own price estimate as
+    `notional_usd`: not billed, and never counted toward a budget or cap.
+    """
 
     god_id: GodId
     usd: float = Field(ge=0)
     tokens_in: int = Field(ge=0)
     tokens_out: int = Field(ge=0)
     budget_usd: float | None = Field(default=None, ge=0)
+    billing: Literal["api", "subscription", "external", "none"] = "api"
+    tokens_cache_read: int = Field(default=0, ge=0)
+    tokens_cache_write: int = Field(default=0, ge=0)
+    wakes: int | None = Field(default=None, ge=0)
+    wakes_unreported: int = Field(default=0, ge=0)
+    notional_usd: float | None = Field(default=None, ge=0, allow_inf_nan=False)
 
 
 class ApiCosts(ContractModel):

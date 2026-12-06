@@ -20,6 +20,13 @@ from aigod.contracts.export_schemas import iter_models
 FIELD_VALUES: dict[str, Any] = {
     "save_name": "aigod_20261203-194000-last-pantheon_0001",
     "legend": {"k": "kingdom"},
+    # x18: the ApiCost fixture shows a subscription row (CONTRACTS.md section 12).
+    "billing": "subscription",
+    "tokens_cache_read": 12,
+    "tokens_cache_write": 34,
+    "wakes": 2,
+    "wakes_unreported": 1,
+    "notional_usd": 1.25,
 }
 
 _SPECIAL = {
