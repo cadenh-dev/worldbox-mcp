@@ -34,9 +34,14 @@ from aigod.overlay.tokens import DASHBOARD_TOKEN_ENV, OVERLAY_TOKEN_ENV, has_any
 _FALLBACK_COLORS = ("#E8572A", "#44AAFF", "#57C878", "#D9A441")
 
 
+_SAMPLE_THOUGHT_DELAY_S = 2.0
+
+
 def synthesize_god_state(
     data_dir: str | Path,
     schedule: list[Scheduled] | None = None,
+    *,
+    include_thought: bool = True,
 ) -> OverlayMessage | None:
     """Build a `god_state` from `data/gods/*/character.json` or replay god ids."""
     root = Path(data_dir)
@@ -96,17 +101,29 @@ def synthesize_god_state(
 
     if not gods:
         return None
-    gods[0] = gods[0].model_copy(
-        update={
-            "thought": _Thought(
-                seq=1,
-                tool="cast",
-                text="The mortal realm grows too quiet; a spark shall test their resolve.",
-                year=140,
-            )
-        }
-    )
+    if include_thought:
+        gods[0] = gods[0].model_copy(
+            update={
+                "thought": _Thought(
+                    seq=1,
+                    tool="cast",
+                    text="The mortal realm grows too quiet; a spark shall test their resolve.",
+                    year=140,
+                )
+            }
+        )
     return OverlayMessage(GodStateMessage(type="god_state", gods=gods))
+
+
+def _plain_thought_schedule(data_dir: str | Path) -> list[Scheduled] | None:
+    initial = synthesize_god_state(data_dir, include_thought=False)
+    with_thought = synthesize_god_state(data_dir, include_thought=True)
+    if initial is None or with_thought is None:
+        return None
+    return [
+        Scheduled(at_s=0.0, order=0, message=initial),
+        Scheduled(at_s=_SAMPLE_THOUGHT_DELAY_S, order=1, message=with_thought),
+    ]
 
 
 def build_fake_app(
@@ -128,15 +145,20 @@ def build_fake_app(
     has_replayed_god_state = bool(
         schedule and any(isinstance(item.message.root, GodStateMessage) for item in schedule)
     )
-    initial_state = None if has_replayed_god_state else synthesize_god_state(data_dir, schedule)
+    if schedule is None:
+        initial_state = None
+        active_schedule = _plain_thought_schedule(data_dir)
+    else:
+        initial_state = None if has_replayed_god_state else synthesize_god_state(data_dir, schedule)
+        active_schedule = schedule
 
     @asynccontextmanager
     async def lifespan(_app: Starlette) -> AsyncIterator[None]:
         if initial_state is not None:
             await hub.send(initial_state)
         task: asyncio.Task[None] | None = None
-        if schedule:
-            task = asyncio.create_task(_run_replay(hub, schedule, speed, loop=loop))
+        if active_schedule:
+            task = asyncio.create_task(_run_replay(hub, active_schedule, speed, loop=loop))
         try:
             yield
         finally:

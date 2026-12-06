@@ -49,12 +49,10 @@ export function createThoughtTracker() {
       return actions;
     }
 
-    const activeIds = new Set();
     for (const god of list) {
       if (!god || typeof god.god_id !== "string") {
         continue;
       }
-      activeIds.add(god.god_id);
       const parsed = parseThought(god.thought);
       const nextSeq = parsed ? parsed.seq : null;
       const prevSeq = seenSeqByGod.get(god.god_id);
@@ -68,12 +66,6 @@ export function createThoughtTracker() {
       if (nextSeq !== prevSeq) {
         seenSeqByGod.set(god.god_id, nextSeq);
         actions.push({ godId: god.god_id, type: "show", text: parsed.text, seq: nextSeq });
-      }
-    }
-
-    for (const godId of Array.from(seenSeqByGod.keys())) {
-      if (!activeIds.has(godId)) {
-        seenSeqByGod.delete(godId);
       }
     }
 

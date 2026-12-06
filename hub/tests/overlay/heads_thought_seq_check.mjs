@@ -115,6 +115,38 @@ const { createThoughtTracker, parseThought } = await import(thoughtSeenUrl);
     ]),
     [],
   );
+
+  // Missing from current god_state (e.g. bumped out of 4-card dock) preserves seen seq.
+  assert.deepEqual(
+    tracker.applyGodState([
+      { god_id: "ignis", thought: { seq: 9, text: "Before bump" } },
+      { god_id: "mira", thought: { seq: 2, text: "Mira offline thought" } },
+    ]),
+    [{ godId: "ignis", type: "show", text: "Before bump", seq: 9 }],
+  );
+  assert.deepEqual(
+    tracker.applyGodState([
+      { god_id: "mira", thought: { seq: 2, text: "Mira offline thought" } },
+    ]),
+    [],
+  );
+  assert.equal(tracker.seenSeq("ignis"), 9);
+  // Returning with same seq does not re-show.
+  assert.deepEqual(
+    tracker.applyGodState([
+      { god_id: "ignis", thought: { seq: 9, text: "Before bump" } },
+      { god_id: "mira", thought: { seq: 2, text: "Mira offline thought" } },
+    ]),
+    [],
+  );
+  // Returning with a new seq shows.
+  assert.deepEqual(
+    tracker.applyGodState([
+      { god_id: "ignis", thought: { seq: 10, text: "After bump" } },
+      { god_id: "mira", thought: { seq: 2, text: "Mira offline thought" } },
+    ]),
+    [{ godId: "ignis", type: "show", text: "After bump", seq: 10 }],
+  );
 }
 
 // 2. End-to-end ws.js + heads.js wiring with a fake WebSocket and minimal DOM stub.
@@ -419,6 +451,35 @@ try {
   env.sockets[2].dispatch("message", { data: env.godStatePayload(17, "After identical replay") });
   assert.equal(thoughtTextEl.textContent, "After identical replay");
   assert.equal(thoughtEl.classList.contains("is-visible"), true);
+
+  // Bumping ignis out of the 4-card dock and back must not re-show seq=17.
+  const fourOtherGods = ["god_a", "god_b", "god_c", "god_d"].map((id) => ({
+    god_id: id,
+    role: "god",
+    name: id,
+    color_hex: "#44AAFF",
+    mana: 100,
+    mana_max: 300,
+    portrait_urls: {},
+    thought: null,
+  }));
+  env.sockets[2].dispatch("message", {
+    data: JSON.stringify({ type: "god_state", gods: fourOtherGods }),
+  });
+  assert.equal(
+    layer.children.some((el) => el.dataset.godId === "ignis"),
+    false,
+  );
+  env.sockets[2].dispatch("message", { data: env.godStatePayload(17, "After identical replay") });
+  const returnedCard = layer.findByClass("god-card");
+  assert.ok(returnedCard);
+  assert.equal(returnedCard.dataset.godId, "ignis");
+  assert.equal(returnedCard.findByClass("god-thought").classList.contains("is-visible"), false);
+
+  // A new seq=18 after returning DOES show.
+  env.sockets[2].dispatch("message", { data: env.godStatePayload(18, "Back in dock") });
+  assert.equal(returnedCard.findByClass("god-thought").classList.contains("is-visible"), true);
+  assert.equal(returnedCard.findByClass("god-thought-text").textContent, "Back in dock");
 
   assert.deepEqual(env.consoleErrors, []);
 } finally {

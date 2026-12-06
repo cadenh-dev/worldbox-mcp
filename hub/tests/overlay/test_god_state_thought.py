@@ -298,6 +298,11 @@ def test_fakehub_synthesize_god_state_includes_sample_thought(tmp_path: Path) ->
     assert thoughts[0].seq >= 1
     assert thoughts[0].text != ""
 
+    without_thought = fakehub.synthesize_god_state(data_dir, schedule, include_thought=False)
+    assert without_thought is not None
+    assert isinstance(without_thought.root, GodStateMessage)
+    assert all(god.thought is None for god in without_thought.root.gods)
+
 
 def test_heads_js_uses_text_content_only_and_passes_node_check() -> None:
     root = overlay_static_root()

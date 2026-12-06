@@ -7,7 +7,8 @@ import contextlib
 import inspect
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections import deque
+from collections.abc import Callable, Collection, Mapping, Sequence
 from typing import Any
 
 from pydantic import ValidationError
@@ -25,7 +26,8 @@ logger = logging.getLogger(__name__)
 # Runs after speech (35) and news (40).
 PRIORITY = 45
 
-THOUGHT_QUERY_LIMIT = 5
+THOUGHT_QUERY_LIMIT = 128
+MAX_HANDLED_SEQS = 256
 BUBBLE_MAX_TEXT = 120
 DEFAULT_SPEAKER_COLOR = "#FFFFFF"
 _WARN_THROTTLE_S = 60.0
@@ -80,30 +82,54 @@ def is_enabled_god(registry: Any, god_id: str | None) -> bool:
     return value == Role.god.value
 
 
+def _coerce_action_record(row: object) -> ActionRecord | None:
+    if isinstance(row, ActionRecord):
+        return row
+    if isinstance(row, Mapping):
+        try:
+            return ActionRecord.model_validate(row)
+        except ValidationError:
+            return None
+    return None
+
+
+def _highest_seq(decision_log: Any) -> int:
+    try:
+        rows = decision_log.query(limit=1)
+    except Exception:
+        logger.warning("thought startup query failed; starting from seq 0")
+        return 0
+    if not isinstance(rows, Sequence) or isinstance(rows, str | bytes):
+        return 0
+    highest = 0
+    for row in rows:
+        record = _coerce_action_record(row)
+        if record is not None:
+            highest = max(highest, record.seq)
+    return highest
+
+
 def pick_thought_record(
     rows: Sequence[object],
     *,
     god_id: str,
     tool: str,
-    after_seq: int,
+    args: Mapping[str, Any],
+    after_seq: int = 0,
+    handled_seqs: Collection[int] = (),
 ) -> ActionRecord | None:
-    """Return newest `ok` record for `god_id` and `tool` with `seq > after_seq` and intent."""
+    """Return oldest `ok` record matching `god_id`, `tool`, and `args`."""
+    expected_args = dict(args)
     parsed: list[ActionRecord] = []
     for row in rows:
-        if isinstance(row, ActionRecord) and row.god_id == god_id:
-            parsed.append(row)
-        elif isinstance(row, Mapping) and row.get("god_id") == god_id:
-            try:
-                parsed.append(ActionRecord.model_validate(row))
-            except ValidationError:
-                continue
-    parsed.sort(key=lambda item: item.seq, reverse=True)
+        record = _coerce_action_record(row)
+        if record is not None and record.god_id == god_id:
+            parsed.append(record)
+    parsed.sort(key=lambda item: item.seq)
     for item in parsed:
-        if item.seq <= after_seq:
+        if item.seq <= after_seq or item.seq in handled_seqs:
             continue
-        if not item.ok or item.tool != tool or not isinstance(item.intent, str):
-            continue
-        if item.intent.strip() == "":
+        if not item.ok or item.tool != tool or item.args != expected_args:
             continue
         return item
     return None
@@ -133,7 +159,9 @@ class ThoughtsService:
         self._min_interval_s = float(min_interval_s)
         self._monotonic = monotonic
 
-        self._last_seq: dict[str, int] = {}
+        self._start_seq: int = _highest_seq(decision_log)
+        self._handled_seqs: dict[str, set[int]] = {}
+        self._handled_order: dict[str, deque[int]] = {}
         self._last_bubble_at: dict[str, float] = {}
         self._disabled = False
         self._warn = _WarningThrottle(monotonic=monotonic)
@@ -176,12 +204,19 @@ class ThoughtsService:
         assert isinstance(god_id, str)
         if not _is_int(event.x) or not _is_int(event.y):
             return
-        tool = event.params.get("tool") if isinstance(event.params, Mapping) else None
-        if not isinstance(tool, str) or not tool:
+        if not isinstance(event.params, Mapping):
+            return
+        tool = event.params.get("tool")
+        raw_args = event.params.get("args")
+        if not isinstance(tool, str) or not tool or not isinstance(raw_args, Mapping):
             return
 
         try:
-            rows = self._decision_log.query(god_id=god_id, limit=THOUGHT_QUERY_LIMIT)
+            rows = self._decision_log.query(
+                god_id=god_id,
+                after_seq=self._start_seq,
+                limit=THOUGHT_QUERY_LIMIT,
+            )
         except Exception:
             self._warn.warn(("query", god_id), "thought query failed for %s", god_id)
             return
@@ -189,11 +224,20 @@ class ThoughtsService:
         if not isinstance(rows, Sequence) or isinstance(rows, str | bytes):
             return
 
-        after_seq = self._last_seq.get(god_id, 0)
-        record = pick_thought_record(rows, god_id=god_id, tool=tool, after_seq=after_seq)
+        record = pick_thought_record(
+            rows,
+            god_id=god_id,
+            tool=tool,
+            args=raw_args,
+            after_seq=self._start_seq,
+            handled_seqs=self._handled_seqs.get(god_id, ()),
+        )
         if record is None:
             return
-        self._last_seq[god_id] = record.seq
+        self._mark_handled(god_id, record.seq)
+
+        if not isinstance(record.intent, str) or record.intent.strip() == "":
+            return
 
         now = self._monotonic()
         last_at = self._last_bubble_at.get(god_id)
@@ -238,6 +282,16 @@ class ThoughtsService:
         self._warn.clear("marker")
         self._warn.clear("marker_unexpected")
         self._last_bubble_at[god_id] = now
+
+    def _mark_handled(self, god_id: str, seq: int) -> None:
+        seen = self._handled_seqs.setdefault(god_id, set())
+        if seq in seen:
+            return
+        order = self._handled_order.setdefault(god_id, deque())
+        while len(order) >= MAX_HANDLED_SEQS:
+            seen.discard(order.popleft())
+        order.append(seq)
+        seen.add(seq)
 
     def _speaker_color(self, god_id: str) -> str:
         store = self._character_store
