@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import tomllib
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -10,12 +11,14 @@ from pydantic import ValidationError
 from aigod.contracts.config import (
     DEFAULT_IMPORTANCE,
     BalanceConfig,
+    DirectorConfig,
     GodConfig,
     GodsFile,
     HubConfig,
     ImportanceConfig,
     ScenarioConfig,
 )
+from aigod.core.config import load_hub_config
 
 SCENARIO = """
 id = "last_pantheon"
@@ -103,6 +106,34 @@ def test_hub_balance_and_importance_parse(config_dir) -> None:
     assert importance.importance["kingdom_destroyed"] == 90
     assert importance.importance["god_spoke"] == 35
     assert "worldlog_disaster_*" in importance.attribution["disaster"]
+
+
+@pytest.mark.parametrize("section", ["", "\n[director]\n"], ids=["absent", "empty"])
+def test_hub_toml_defaults_to_wider_auto_shots(
+    config_dir: Path, tmp_path: Path, section: str
+) -> None:
+    hub_toml = (config_dir / "hub.toml").read_text(encoding="utf-8")
+    assert "director" not in tomllib.loads(hub_toml)
+    config_path = tmp_path / "hub.toml"
+    config_path.write_text(hub_toml + section, encoding="utf-8")
+
+    assert load_hub_config(config_path).director.zoom_scale == 1.25
+
+
+@pytest.mark.parametrize("zoom_scale", [0.5, 1, 3.0])
+def test_director_accepts_numeric_zoom_scales_in_range(zoom_scale: float) -> None:
+    assert DirectorConfig(zoom_scale=zoom_scale).zoom_scale == zoom_scale
+
+
+@pytest.mark.parametrize("zoom_scale", [0.4, 3.5, float("nan"), float("inf"), True, "1.25"])
+def test_director_rejects_invalid_zoom_scales(zoom_scale: object) -> None:
+    with pytest.raises(ValidationError, match="zoom_scale"):
+        DirectorConfig.model_validate({"zoom_scale": zoom_scale})
+
+
+def test_director_rejects_unknown_keys() -> None:
+    with pytest.raises(ValidationError, match="extra_forbidden"):
+        DirectorConfig.model_validate({"zoom": 1.25})
 
 
 def test_director_rejects_patron_and_mana() -> None:

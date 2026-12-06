@@ -36,6 +36,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
+from aigod.contracts.config import DEFAULT_ZOOM_SCALE
 from aigod.contracts.errors import HubError
 from aigod.contracts.events import Event, HubEventType
 from aigod.contracts.ports import BridgePort, Clock, EventBus
@@ -108,6 +109,7 @@ class AutoDirector:
         is_director: Callable[[str], bool] | None = None,
         now: Callable[[], float] | None = None,
         cooldown_s: float = COOLDOWN_S,
+        zoom_scale: float = DEFAULT_ZOOM_SCALE,
     ) -> None:
         self._bridge = bridge
         self._clock = clock
@@ -115,6 +117,7 @@ class AutoDirector:
         self._is_director = is_director if is_director is not None else _never
         self._now = time.monotonic if now is None else now
         self._cooldown_s = cooldown_s
+        self._zoom_scale = zoom_scale
         self._pending: list[tuple[float, Shot]] = []
         self._last_move_at: float | None = None
         self._glide_until = float("-inf")
@@ -175,7 +178,7 @@ class AutoDirector:
             self._last_event_at = now
             await self._take_speech(event, now)
             return
-        shot = event_shot(event)
+        shot = event_shot(event, zoom_scale=self._zoom_scale)
         if shot is None:
             return
         self._last_event_at = now
@@ -202,7 +205,7 @@ class AutoDirector:
 
     async def _take_speech(self, event: Event, now: float) -> None:
         """Show a speaking god, and hold that shot for the length of the line."""
-        shot = speech_shot(event)
+        shot = speech_shot(event, zoom_scale=self._zoom_scale)
         if shot is None:
             return
         if self._blocked(now, speech=True):

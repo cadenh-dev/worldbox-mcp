@@ -1,0 +1,15 @@
+{
+  "additionalProperties": false,
+  "description": "Optional `[director]` in `config/hub.toml`.",
+  "properties": {
+    "zoom_scale": {
+      "default": 1.25,
+      "maximum": 3.0,
+      "minimum": 0.5,
+      "title": "Zoom Scale",
+      "type": "number"
+    }
+  },
+  "title": "DirectorConfig",
+  "type": "object"
+}
