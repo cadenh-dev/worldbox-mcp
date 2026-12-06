@@ -33,3 +33,43 @@ api_key_env = "ANTHROPIC_API_KEY"
 max_input_tokens = 100000
 input_usd_per_million = 1.0
 output_usd_per_million = 5.0
+
+# Local CLI harnesses (h17, DECISIONS D-18): a cli_mcp god or the voice planner runs on your
+# subscription instead of an API key. The hub strips API keys, *_AUTH_TOKEN, *_BASE_URL,
+# TWITCH_*, YOUTUBE_* and other tokens from the CLI's environment, so it cannot fall back to
+# API billing. Prices stay 0; there is no api_key_env. The hub enforces timeout_s and
+# max_actions_per_wake itself. Placeholders: {model} (the part after "claude-cli:"),
+# {mcp_config}, {mcp_url}, {token_env}, {system_prompt_file}; planner_command also takes
+# {json_schema}. The prompt goes on stdin.
+# Log the separate Claude Code profile in once with the subscription:
+#   CLAUDE_CONFIG_DIR=<your path> claude      then /login
+#
+# [models."claude-cli:sonnet"]
+# adapter = "cli"
+# command = ["claude", "-p", "--model", "{model}", "--mcp-config", "{mcp_config}", "--strict-mcp-config", "--allowedTools", "mcp__worldbox", "--tools", "", "--permission-prompts", "none", "--system-prompt-file", "{system_prompt_file}", "--output-format", "json", "--no-session-persistence"]
+# planner_command = ["claude", "-p", "--model", "{model}", "--strict-mcp-config", "--tools", "", "--permission-prompts", "none", "--system-prompt-file", "{system_prompt_file}", "--output-format", "json", "--json-schema", "{json_schema}", "--no-session-persistence"]
+# subscription = true
+# env_set = { CLAUDE_CONFIG_DIR = "CHOOSE_PATH" }
+# timeout_s = 300
+# max_parallel = 1
+# max_actions_per_wake = 6
+#
+# [models."claude-cli:opus"]
+# adapter = "cli"
+# command = ["claude", "-p", "--model", "{model}", "--mcp-config", "{mcp_config}", "--strict-mcp-config", "--allowedTools", "mcp__worldbox", "--tools", "", "--permission-prompts", "none", "--system-prompt-file", "{system_prompt_file}", "--output-format", "json", "--no-session-persistence"]
+# planner_command = ["claude", "-p", "--model", "{model}", "--strict-mcp-config", "--tools", "", "--permission-prompts", "none", "--system-prompt-file", "{system_prompt_file}", "--output-format", "json", "--json-schema", "{json_schema}", "--no-session-persistence"]
+# subscription = true
+# env_set = { CLAUDE_CONFIG_DIR = "CHOOSE_PATH" }
+# timeout_s = 300
+# max_parallel = 1
+# max_actions_per_wake = 6
+#
+# Untested example for the Codex CLI. Codex reads MCP servers from its own config, not from a
+# JSON file, and the hub refuses a cli_mcp god whose command has no {mcp_config}. So use this
+# table only as a voice planner until a live check confirms a god command.
+# [models."codex-cli:CHOOSE_MODEL"]
+# adapter = "cli"
+# command = ["codex", "exec", "--model", "{model}", "-c", "mcp_servers.worldbox.url=\"{mcp_url}\"", "-c", "mcp_servers.worldbox.bearer_token_env_var=\"{token_env}\"", "-"]
+# planner_command = ["codex", "exec", "--model", "{model}", "--skip-git-repo-check", "-"]
+# subscription = true
+# env_set = { CODEX_HOME = "CHOOSE_PATH" }

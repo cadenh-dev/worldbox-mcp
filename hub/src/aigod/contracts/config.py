@@ -235,20 +235,43 @@ class ManaPool(ContractModel):
 
 
 class RunnerConfig(ContractModel):
-    """Optional model loop for any role."""
+    """Optional model loop for any role.
+
+    `mode` (h17): `api` runs pay-per-token models; `cli_mcp` runs a local CLI harness
+    on each wake; `mcp_external` starts no loop because an external MCP client drives
+    the god.
+    """
 
     enabled: bool
+    mode: Literal["api", "cli_mcp", "mcp_external"] = "api"
     routine_model: str | None = Field(default=None, min_length=1)
     major_model: str | None = Field(default=None, min_length=1)
     budget_usd: float = Field(default=0.0, ge=0)
     think_every_s: float | None = Field(default=None, gt=0, allow_inf_nan=False)
+    max_calls_per_episode: int | None = Field(default=None, gt=0, strict=True)
 
     @model_validator(mode="after")
     def enabled_requires_settings(self) -> RunnerConfig:
+        if self.mode == "mcp_external":
+            extra = [
+                name
+                for name in ("routine_model", "major_model", "max_calls_per_episode")
+                if getattr(self, name) is not None
+            ]
+            if extra:
+                raise ValueError(f"mcp_external runner takes no {', '.join(extra)}")
+            return self
+        if self.mode == "api" and self.max_calls_per_episode is not None:
+            raise ValueError("max_calls_per_episode applies only to mode cli_mcp")
         if self.enabled:
+            required = (
+                ("routine_model", "major_model", "think_every_s", "max_calls_per_episode")
+                if self.mode == "cli_mcp"
+                else ("routine_model", "major_model", "budget_usd", "think_every_s")
+            )
             missing = [
                 name
-                for name in ("routine_model", "major_model", "budget_usd", "think_every_s")
+                for name in required
                 if name not in self.model_fields_set or getattr(self, name) is None
             ]
             if missing:

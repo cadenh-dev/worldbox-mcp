@@ -1,6 +1,6 @@
 {
   "additionalProperties": false,
-  "description": "Optional model loop for any role.",
+  "description": "Optional model loop for any role.\n\n`mode` (h17): `api` runs pay-per-token models; `cli_mcp` runs a local CLI harness\non each wake; `mcp_external` starts no loop because an external MCP client drives\nthe god.",
   "properties": {
     "budget_usd": {
       "default": 0.0,
@@ -24,6 +24,29 @@
       ],
       "default": null,
       "title": "Major Model"
+    },
+    "max_calls_per_episode": {
+      "anyOf": [
+        {
+          "exclusiveMinimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Max Calls Per Episode"
+    },
+    "mode": {
+      "default": "api",
+      "enum": [
+        "api",
+        "cli_mcp",
+        "mcp_external"
+      ],
+      "title": "Mode",
+      "type": "string"
     },
     "routine_model": {
       "anyOf": [
