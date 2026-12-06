@@ -484,9 +484,11 @@ class ToolResult:
 | Target | Claude Zach · Opus 5.5 (`claudePersonal:claude-opus-5-5#effort=high`; user pick, HANDOFF §2.2 extra usage) |
 | Depends on | h14-runner, a04-voice-commands, x09 (all merged) |
 | Read | CONTRACTS.md §3.2 (`runner_stopped`), §4.1 (`via`), §7 (`LlmClient`), §8.1, §9.1 `[runner]`, §9.2, §9.4, §9.5, §10 (`runner_usage.jsonl`); DECISIONS D-09; `aigod.runner` (service, loop, budget, llm), `aigod.audience.voice.command`, `aigod.contracts.config` (`RunnerConfig`, `HubRunnerConfig`), `config/gods.example.toml`, `config/models.example.toml` |
-| Status | **draft — waits for the user's go on the contract changes outside §9** |
+| Status | approved by the user 2026-12-05; contract text committed (CONTRACTS §3.2, §9.1, §9.2, §9.5, §10; DECISIONS D-18) |
 
 **Objective.** Let a god's turns, and a04 command mode, run through a local CLI harness on the user's subscription (Claude Code first) instead of pay-per-token API keys, and let a god be marked as driven by an external MCP client. The hub keeps enforcing roles, mana, cooldowns and logging, because every tool call still goes through `/mcp` and the tool pipeline.
+
+**Token in the MCP config (user decision):** keep `${<token_env>}` in the `headers` as the only path; Claude Code expands `${VAR}` in MCP JSON `headers` and `url`. Do not build a token-file fallback now; it comes only if the live check hits `UNAUTHORIZED`.
 
 **Facts checked on this PC (2026-12-05, `claude` 2.1.326):** `-p`, `--mcp-config`, `--strict-mcp-config`, `--allowedTools`, `--tools ""` (no built-in tools), `--permission-prompts none`, `--system-prompt-file`, `--model`, `--output-format json`, `--json-schema`, `--no-session-persistence` exist. `--max-turns` is **not** in `--help` (it may be hidden or gone; the hub must not rely on it). `--bare` would skip CLAUDE.md but forces `ANTHROPIC_API_KEY` auth, so it cannot be used with a subscription. Without it, the user-level `~/.claude/CLAUDE.md` still loads even from an empty temp dir; the isolation is a separate `CLAUDE_CONFIG_DIR` profile logged in once with the subscription. Installed: `claude`, `codex`, `kiro-cli`, `vibe`, `opencode`.
 

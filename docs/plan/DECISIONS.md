@@ -63,6 +63,14 @@ A game event is attributed to a god when the god acted within 20 tiles and 2 in-
 ### D-17 Runs on Windows and Linux; a GPU is optional — decided
 The hub, the plugin build and the live setup must work on Windows and Linux PCs (2026-12-04, user). Paths are resolved per OS (`"auto"` in hub.toml, an OS-conditional `WorldBoxDir` in the csproj); nothing hard-codes one machine. Local models (TTS first) use a CUDA GPU when present and fall back to CPU. The Windows mini PC is the build and test machine for agents, not the only target.
 
+### D-18 Gods and voice commands may run on local subscription harnesses — decided (2026-12-05, user)
+Besides the pay-per-token `openai` and `anthropic` adapters, a god can run as `cli_mcp` (the h14 runner starts a local CLI such as `claude -p` on each wake with a per-god MCP config pointing at `/mcp`) or as `mcp_external` (an external MCP client drives it; the runner starts no loop). a04 command mode may use a CLI harness as a planner that returns one tool call as JSON and never runs it. Rules (h17):
+- The CLI subprocess never sees provider credentials or another identity's token: the hub strips them (CONTRACTS §9.5), so a subscription harness cannot fall back to API billing.
+- The MCP config names the bearer as `${<token_env>}`; the token value is never written to disk. A temp-file fallback is built only if the live check shows the CLI does not expand it.
+- The hub enforces `timeout_s` and `max_actions_per_wake` itself and does not rely on CLI turn flags (`claude` 2.1.326 does not list `--max-turns`). `max_calls_per_episode` caps wakes and survives a hub restart (`runner_usage.jsonl` rows with `usd_delta: "0"`).
+- Claude Code gods run in a separate `CLAUDE_CONFIG_DIR` profile logged in with the subscription (isolates the user's own CLAUDE.md, settings and MCP servers); `--bare` is not used because it forces API-key auth.
+- The model is chosen once per wake; harness tool calls are logged with `via: mcp`.
+
 ## Open (needs the user)
 
 | Id | Question | Default used until answered | Blocks |
